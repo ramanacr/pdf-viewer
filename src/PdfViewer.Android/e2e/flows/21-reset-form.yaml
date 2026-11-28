@@ -1,8 +1,19 @@
 # doc: sample
+# expect-file: *.xfdf
+# expect-grep: <xfdf
+# expect-absent: E2E Tester
 appId: io.github.ramanacr.pdfviewer
 ---
 - runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+# Fill a field first (the reset's own result is only a toast), reset, and export the values.
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Import form data" } }
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "form.xfdf" } }
+- extendedWaitUntil: { visible: "(?i).*1 field filled.*", timeout: 120000 }
+- tapOn: "(?i)^ok$"
 - runFlow: { file: ../common/tool.yaml, env: { TOOL: "Reset form" } }
 - extendedWaitUntil: { visible: "Reset the form\\?", timeout: 60000 }
 - tapOn: "(?i)^reset$"
-- extendedWaitUntil: { visible: "(?i).*(field.* reset|already has its default).*", timeout: 120000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Export form data" } }
+- extendedWaitUntil: { visible: "Export form data as", timeout: 60000 }
+- tapOn: "XFDF.*"
+- runFlow: ../common/save-quiet.yaml

@@ -4,7 +4,7 @@
 # Usage: e2e/run.sh [--install <apk>] [flow-name-filter]
 # Each flow names, in its header comments, the document it starts on (# doc: sample|scan|none) and,
 # for tools that save a file, what the file must be (# expect-file: <glob in /sdcard/Download>,
-# # expect-grep: <regex the file must contain>). Files are checked on the host, not on screen.
+# # expect-grep: <regex the file must contain>, # expect-absent: <regex it must not contain>). Files are checked on the host, not on screen.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../../.." && pwd)"
 ADB="${ADB:-adb}"; MAESTRO="${MAESTRO:-maestro}"
@@ -40,7 +40,7 @@ pass=0; fail=0
 for flow in "$HERE"/flows/*.yaml; do
   name=$(basename "$flow" .yaml)
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
-  doc=$(sed -n 's/^# doc: *//p' "$flow"); glob=$(sed -n 's/^# expect-file: *//p' "$flow"); grepre=$(sed -n 's/^# expect-grep: *//p' "$flow")
+  doc=$(sed -n 's/^# doc: *//p' "$flow"); glob=$(sed -n 's/^# expect-file: *//p' "$flow"); grepre=$(sed -n 's/^# expect-grep: *//p' "$flow"); absent=$(sed -n 's/^# expect-absent: *//p' "$flow")
   # The device shell reads the glob: names have spaces and parentheses ("… (protected).pdf").
   glob=$(printf '%s' "$glob" | sed 's/[() ]/\\&/g')
   # A clean start on the flow's document; files a flow is to make must not be there before it.
@@ -67,6 +67,7 @@ for flow in "$HERE"/flows/*.yaml; do
       "$ADB" pull "$file" "$OUT/$name.out" >/dev/null 2>&1
       [ -s "$OUT/$name.out" ] || reason="empty file $file"
       [ -z "$reason" ] && [ -n "$grepre" ] && ! grep -aqE "$grepre" "$OUT/$name.out" && reason="file lacks /$grepre/"
+      [ -z "$reason" ] && [ -n "$absent" ] && grep -aqE "$absent" "$OUT/$name.out" && reason="file has /$absent/"
     fi
   fi
   crash=$("$ADB" logcat -d | grep -E 'FATAL EXCEPTION|E AndroidRuntime|F monodroid' | head -3)
