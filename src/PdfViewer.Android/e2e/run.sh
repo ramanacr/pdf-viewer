@@ -57,7 +57,11 @@ for flow in "$HERE"/flows/*.yaml; do
     [ -z "$reason" ] && reason="maestro failed (see $OUT/$name.log)"
   fi
   if [ -z "$reason" ] && [ -n "$glob" ]; then
-    file=$("$ADB" shell "ls /sdcard/Download/$glob 2>/dev/null" | head -1 | tr -d '\r')
+    # Tools that only toast their result may still be writing when the flow ends: wait for the file.
+    for _ in $(seq 30); do
+      file=$("$ADB" shell "ls /sdcard/Download/$glob 2>/dev/null" | head -1 | tr -d '\r')
+      [ -n "$file" ] && break; sleep 2
+    done; sleep 1
     if [ -z "$file" ]; then reason="no file /sdcard/Download/$glob"
     else
       "$ADB" pull "$file" "$OUT/$name.out" >/dev/null 2>&1

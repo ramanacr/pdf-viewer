@@ -1,0 +1,17 @@
+# Android's save dialog: SAVE, for tools that only toast the result (a toast is too brief to wait for: the host checks the file).
+# The dialog opens in the folder last browsed (a flow that picked a fixture leaves it in
+# Documents/pdfviewer-e2e), so it is sent to Downloads first, where the host looks for the file.
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "(?i)save", timeout: 60000 }
+- tapOn: "Show roots"
+- tapOn: "Downloads"
+- extendedWaitUntil: { visible: "(?i)^save$", timeout: 60000 }
+- tapOn: "(?i)^save$"
+# A tap while the folder is still loading can be lost: tap again while the dialog is still there.
+- repeat:
+    while: { visible: "(?i)^save$" }
+    times: 6
+    commands:
+      - tapOn: "(?i)^save$"
+- extendedWaitUntil: { visible: "(?i)(1 / [0-9]+|.*PDF Viewer.*)", timeout: 60000 }
