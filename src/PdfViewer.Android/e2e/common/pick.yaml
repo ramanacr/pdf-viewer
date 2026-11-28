@@ -16,5 +16,5 @@ appId: io.github.ramanacr.pdfviewer
 - tapOn: "Android SDK built for x86_64"
 - tapOn: "Documents"
 - tapOn: "pdfviewer-e2e"
-- extendedWaitUntil: { visible: "${FILE}", timeout: 60000 }
+- scrollUntilVisible: { element: { text: "${FILE}" }, direction: DOWN, timeout: 60000 }
 - tapOn: "${FILE}"

@@ -1,0 +1,15 @@
+# doc: none
+# expect-file: e2e-picture.pdf
+# expect-grep: /Subtype */Image
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "(?i).*open a pdf.*", timeout: 120000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "PDF from pictures" } }
+- extendedWaitUntil: { visible: "Choose pictures", timeout: 60000 }
+- tapOn: "Choose pictures"
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "e2e-picture.png" } }
+- extendedWaitUntil: { visible: "Pages follow this order.*", timeout: 120000 }
+- tapOn: "(?i)^next$"
+- extendedWaitUntil: { visible: "Page size", timeout: 30000 }
+- tapOn: "(?i)make pdf"
+- runFlow: ../common/save.yaml

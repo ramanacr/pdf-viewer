@@ -1,0 +1,14 @@
+# doc: none
+# expect-file: Combined.pdf
+# expect-grep: /Outlines
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "(?i).*open a pdf.*", timeout: 120000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Combine files" } }
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "e2e-picture.png" } }
+- extendedWaitUntil: { visible: "Pages follow this order.*", timeout: 120000 }
+- tapOn: "(?i)add more….*"
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "scan.pdf" } }
+- extendedWaitUntil: { visible: "2\\. scan.pdf", timeout: 120000 }
+- tapOn: "(?i)^combine$"
+- runFlow: ../common/save.yaml

@@ -38,6 +38,15 @@ if [ ! -s "$OUT/test.pfx" ] && command -v openssl >/dev/null; then
     -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 >/dev/null 2>&1
 fi
 [ -s "$OUT/test.pfx" ] && "$ADB" push "$OUT/test.pfx" "$FIX/test.pfx" >/dev/null
+# A picture and a text file for the Create flows (PDF from pictures / a text file, Combine).
+python3 -c "
+from PIL import Image, ImageDraw
+im = Image.new('RGB', (600, 400), (240, 240, 255)); d = ImageDraw.Draw(im)
+d.rectangle((40, 40, 560, 360), outline=(200, 0, 50), width=8); d.text((80, 180), 'E2E picture', fill=(0, 0, 0))
+im.save('$OUT/e2e-picture.png')" || exit 1
+printf 'E2E text file\nSecond line of the text.\n' > "$OUT/e2e-note.txt"
+push "$OUT/e2e-picture.png" e2e-picture.png
+"$ADB" push "$OUT/e2e-note.txt" "$FIX/e2e-note.txt" >/dev/null
 sleep 3
 media_id() { "$ADB" shell content query --uri content://media/external/file --projection _id --where "\"_data LIKE '%/pdfviewer-e2e/$1'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r'; }
 ID_sample=$(media_id SampleDocument.pdf); ID_scan=$(media_id scan.pdf)
