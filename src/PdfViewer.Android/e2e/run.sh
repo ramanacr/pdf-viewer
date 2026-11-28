@@ -31,6 +31,13 @@ cat > "$OUT/form.xfdf" <<'XF'
 <xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve"><f href="SampleDocument.pdf"/><fields><field name="name"><value>E2E Tester</value></field></fields></xfdf>
 XF
 "$ADB" push "$OUT/form.xfdf" "$FIX/form.xfdf" >/dev/null
+# A throw-away certificate (password "test") for the signing flow; legacy ciphers load everywhere.
+if [ ! -s "$OUT/test.pfx" ] && command -v openssl >/dev/null; then
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$OUT/test.key" -out "$OUT/test.crt" -days 3650 -subj "/CN=E2E Signer" >/dev/null 2>&1 &&
+  openssl pkcs12 -export -inkey "$OUT/test.key" -in "$OUT/test.crt" -out "$OUT/test.pfx" -passout pass:test \
+    -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 >/dev/null 2>&1
+fi
+[ -s "$OUT/test.pfx" ] && "$ADB" push "$OUT/test.pfx" "$FIX/test.pfx" >/dev/null
 sleep 3
 media_id() { "$ADB" shell content query --uri content://media/external/file --projection _id --where "\"_data LIKE '%/pdfviewer-e2e/$1'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r'; }
 ID_sample=$(media_id SampleDocument.pdf); ID_scan=$(media_id scan.pdf)

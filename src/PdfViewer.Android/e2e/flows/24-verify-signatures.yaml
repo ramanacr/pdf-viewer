@@ -1,0 +1,21 @@
+# doc: sample
+# expect-file: * (signed).pdf
+# expect-grep: /ByteRange
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Sign" } }
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "test.pfx" } }
+- extendedWaitUntil: { visible: "Certificate password", timeout: 60000 }
+- tapOn: "Password"
+- inputText: "test"
+- tapOn: "(?i)^continue$"
+- extendedWaitUntil: { visible: "Signing as.*", timeout: 120000 }
+- tapOn: "(?i)sign and save"
+- runFlow: ../common/save.yaml
+# The "Saved" dialog's Open it opens the signed copy; Verify signatures then reports on it.
+- tapOn: "(?i)open it"
+- extendedWaitUntil: { visible: "1 / 7", timeout: 180000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Verify signatures" } }
+- extendedWaitUntil: { visible: "(?s).*E2E Signer.*", timeout: 240000 }
+- assertVisible: "(?s).*intact since it was signed.*"
