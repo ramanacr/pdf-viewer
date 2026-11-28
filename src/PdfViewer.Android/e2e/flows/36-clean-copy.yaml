@@ -1,0 +1,9 @@
+# doc: attached
+# expect-file: * (clean).pdf
+# expect-grep: %PDF
+# expect-absent: /EmbeddedFile
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Save clean copy" } }
+- runFlow: ../common/save.yaml

@@ -4,5 +4,10 @@ appId: io.github.ramanacr.pdfviewer
 - tapOn: "⋮"
 - tapOn: "Tools…"
 - extendedWaitUntil: { visible: "Pages", timeout: 30000 }
-- scrollUntilVisible: { element: { text: "${TOOL}" }, direction: DOWN, timeout: 60000, visibilityPercentage: 100 }
+# Explicit swipes: scrollUntilVisible's own gestures were not always taken by the sheet on a slow emulator.
+- repeat:
+    while: { notVisible: "${TOOL}" }
+    times: 15
+    commands:
+      - swipe: { start: "50%,75%", end: "50%,30%", duration: 700 }
 - tapOn: "${TOOL}"

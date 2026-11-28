@@ -2,7 +2,7 @@
 # Runs the Maestro scenarios against a connected device or emulator and prints one line per flow:
 #   PASS <flow>   or   FAIL <flow>: <reason>   (with a screenshot path and the app's crash lines)
 # Usage: e2e/run.sh [--install <apk>] [flow-name-filter]
-# Each flow names, in its header comments, the document it starts on (# doc: sample|scan|none) and,
+# Each flow names, in its header comments, the document it starts on (# doc: sample|scan|attached|none) and,
 # for tools that save a file, what the file must be (# expect-file: <glob in /sdcard/Download>,
 # # expect-grep: <regex the file must contain>, # expect-absent: <regex it must not contain>). Files are checked on the host, not on screen.
 set -u
@@ -22,9 +22,11 @@ FILTER="${1:-}"
 FIX=/sdcard/Documents/pdfviewer-e2e
 "$ADB" shell mkdir -p "$FIX"
 python3 "$HERE/make_scan.py" "$OUT/scan.pdf" || exit 1
+python3 "$HERE/make_attached.py" "$ROOT/samples/SampleDocument.pdf" "$OUT/attached.pdf" || exit 1
 push() { "$ADB" push "$1" "$FIX/$2" >/dev/null && "$ADB" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$FIX/$2" >/dev/null; }
 push "$ROOT/samples/SampleDocument.pdf" SampleDocument.pdf
 push "$OUT/scan.pdf" scan.pdf
+push "$OUT/attached.pdf" attached.pdf
 # Form data to import (flow 20): fills the sample's "name" field.
 cat > "$OUT/form.xfdf" <<'XF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -49,7 +51,7 @@ push "$OUT/e2e-picture.png" e2e-picture.png
 "$ADB" push "$OUT/e2e-note.txt" "$FIX/e2e-note.txt" >/dev/null
 sleep 3
 media_id() { "$ADB" shell content query --uri content://media/external/file --projection _id --where "\"_data LIKE '%/pdfviewer-e2e/$1'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r'; }
-ID_sample=$(media_id SampleDocument.pdf); ID_scan=$(media_id scan.pdf)
+ID_sample=$(media_id SampleDocument.pdf); ID_scan=$(media_id scan.pdf); ID_attached=$(media_id attached.pdf)
 [ -n "$ID_sample" ] && [ -n "$ID_scan" ] || { echo "fixtures not in the media store"; exit 1; }
 
 pass=0; fail=0
@@ -65,6 +67,7 @@ for flow in "$HERE"/flows/*.yaml; do
   case "$doc" in
     sample) "$ADB" shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID_sample" -t application/pdf --grant-read-uri-permission -n "$ACTIVITY" >/dev/null ;;
     scan)   "$ADB" shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID_scan" -t application/pdf --grant-read-uri-permission -n "$ACTIVITY" >/dev/null ;;
+    attached) "$ADB" shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID_attached" -t application/pdf --grant-read-uri-permission -n "$ACTIVITY" >/dev/null ;;
     *)      "$ADB" shell am start -n "$ACTIVITY" >/dev/null ;;
   esac
   reason=""

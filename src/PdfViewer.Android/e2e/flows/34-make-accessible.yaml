@@ -1,0 +1,10 @@
+# doc: sample
+# expect-file: * (accessible).pdf
+# expect-grep: /StructTreeRoot
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Make accessible" } }
+- extendedWaitUntil: { visible: "Tag and save", timeout: 120000 }
+- tapOn: "Tag and save"
+- runFlow: ../common/save.yaml

@@ -1,0 +1,10 @@
+# doc: attached
+# expect-file: e2e-attachment.txt
+# expect-grep: Embedded by the e2e fixture
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Embedded files" } }
+- extendedWaitUntil: { visible: "Embedded files \\(1\\)", timeout: 60000 }
+- tapOn: "e2e-attachment.txt.*"
+- runFlow: ../common/save-quiet.yaml
