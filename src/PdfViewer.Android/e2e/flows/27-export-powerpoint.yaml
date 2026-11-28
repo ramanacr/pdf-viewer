@@ -1,0 +1,8 @@
+# doc: sample
+# expect-file: *.pptx
+# expect-grep: ppt/presentation.xml
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Export to PowerPoint" } }
+- runFlow: ../common/save.yaml

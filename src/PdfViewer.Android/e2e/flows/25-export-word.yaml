@@ -1,0 +1,8 @@
+# doc: sample
+# expect-file: *.docx
+# expect-grep: word/document.xml
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Export to Word" } }
+- runFlow: ../common/save.yaml
