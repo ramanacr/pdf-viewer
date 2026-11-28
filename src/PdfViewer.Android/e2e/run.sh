@@ -54,11 +54,12 @@ media_id() { "$ADB" shell content query --uri content://media/external/file --pr
 ID_sample=$(media_id SampleDocument.pdf); ID_scan=$(media_id scan.pdf); ID_attached=$(media_id attached.pdf)
 [ -n "$ID_sample" ] && [ -n "$ID_scan" ] || { echo "fixtures not in the media store"; exit 1; }
 
-pass=0; fail=0
+pass=0; fail=0; bugs=0
 for flow in "$HERE"/flows/*.yaml; do
   name=$(basename "$flow" .yaml)
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
   doc=$(sed -n 's/^# doc: *//p' "$flow"); glob=$(sed -n 's/^# expect-file: *//p' "$flow"); grepre=$(sed -n 's/^# expect-grep: *//p' "$flow"); absent=$(sed -n 's/^# expect-absent: *//p' "$flow")
+  tasks=$(sed -n 's/^# expect-tasks: *//p' "$flow"); known=$(sed -n 's/^# known-bug: *//p' "$flow")
   # The device shell reads the glob: names have spaces and parentheses ("… (protected).pdf").
   glob=$(printf '%s' "$glob" | sed 's/[() ]/\\&/g')
   # A clean start on the flow's document; files a flow is to make must not be there before it.
@@ -89,13 +90,18 @@ for flow in "$HERE"/flows/*.yaml; do
       [ -z "$reason" ] && [ -n "$absent" ] && grep -aqE "$absent" "$OUT/$name.out" && reason="file has /$absent/"
     fi
   fi
+  if [ -z "$reason" ] && [ -n "$tasks" ]; then
+    found=$("$ADB" shell dumpsys activity activities | grep -cE "^ +\* TaskRecord\{.* A=$APP ")
+    [ "$found" = "$tasks" ] || reason="expected $tasks tasks of $APP, found $found"
+  fi
   crash=$("$ADB" logcat -d | grep -E 'FATAL EXCEPTION|E AndroidRuntime|F monodroid' | head -3)
   [ -z "$reason" ] && [ -n "$crash" ] && reason="crash: $(echo "$crash" | head -1 | cut -c1-140)"
-  if [ -z "$reason" ]; then echo "PASS $name"; pass=$((pass+1))
+  if [ -z "$reason" ]; then echo "PASS $name"; pass=$((pass+1)); [ -n "$known" ] && echo "  note: $name passes now; remove its # known-bug header"
+  elif [ -n "$known" ]; then echo "BUG  $name (known: $known): $reason"; bugs=$((bugs+1))
   else
     "$ADB" exec-out screencap -p > "$OUT/$name.png" 2>/dev/null
     echo "FAIL $name: $reason  [screen: $OUT/$name.png, log: $OUT/$name.log]"; fail=$((fail+1))
   fi
 done
-echo "$pass passed, $fail failed"
+echo "$pass passed, $fail failed, $bugs known bugs"
 [ "$fail" -eq 0 ]
