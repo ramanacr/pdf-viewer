@@ -5,7 +5,8 @@ appId: io.github.ramanacr.pdfviewer
 - runFlow: { file: ../common/tool.yaml, env: { TOOL: "Measure" } }
 - extendedWaitUntil: { visible: "Distance", timeout: 60000 }
 - tapOn: "Distance"
-- extendedWaitUntil: { visible: "Tap the two ends.*", timeout: 30000 }
+# The hint is a short toast: on a slow emulator it can be gone before Maestro looks, so it is optional.
+- extendedWaitUntil: { visible: "Tap the two ends.*", timeout: 5000, optional: true }
 - tapOn: { point: "25%,50%" }
 - tapOn: { point: "75%,50%" }
 - extendedWaitUntil: { visible: "Distance: .*", timeout: 60000 }
