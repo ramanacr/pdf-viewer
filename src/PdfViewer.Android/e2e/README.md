@@ -86,6 +86,9 @@ embedded file; needs `pypdf`), `test.pfx` (a throw-away certificate, password `t
 contain it), `# expect-tasks: <n>` (app tasks in `dumpsys activity` afterwards) and `# known-bug: <text>` (a failing check is
 reported as `BUG`, not `FAIL`, and does not fail the run; a flow that passes again says so).
 
+On the emulator Maestro now and then quits before a flow's first step (its log has no `... COMPLETED` or `... FAILED`
+line); `run.sh` then runs that flow once more and prints a note, since that is Maestro and not the app.
+
 `common/` holds the shared steps: `tool.yaml` (⋮ → Tools… → a tool, swiping the sheet), `save.yaml` (Android's save dialog,
 sent to Downloads first, then the result dialog), `save-quiet.yaml` (the same for tools that only show a toast, which is too
 brief to wait for: the host checks the file), `pick.yaml` (Android's document picker, to a fixture in Documents >

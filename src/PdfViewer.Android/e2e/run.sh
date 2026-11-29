@@ -77,7 +77,14 @@ for flow in "$HERE"/flows/*.yaml; do
     *)      "$ADB" shell am start -n "$ACTIVITY" >/dev/null ;;
   esac
   reason=""
-  if ! "$MAESTRO" test --no-ansi "$flow" > "$OUT/$name.log" 2>&1; then
+  ok=1; "$MAESTRO" test --no-ansi "$flow" > "$OUT/$name.log" 2>&1 || ok=0
+  # On the emulator Maestro now and then quits before its first step (no "COMPLETED" or "FAILED" line):
+  # that is Maestro, not the app, so the flow runs once more.
+  if [ $ok = 0 ] && ! grep -qE '\.\.\. (COMPLETED|FAILED)' "$OUT/$name.log"; then
+    echo "  note: Maestro quit before $name's first step; running it again"
+    ok=1; "$MAESTRO" test --no-ansi "$flow" > "$OUT/$name.log" 2>&1 || ok=0
+  fi
+  if [ $ok = 0 ]; then
     reason=$(grep -m1 -iE 'failed|not found|error|assertion' "$OUT/$name.log" | cut -c1-160)
     [ -z "$reason" ] && reason="maestro failed (see $OUT/$name.log)"
   fi
