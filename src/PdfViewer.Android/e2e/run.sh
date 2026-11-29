@@ -59,6 +59,11 @@ for perm in CAMERA RECORD_AUDIO ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ
   "$ADB" shell pm grant com.android.camera2 android.permission.$perm >/dev/null 2>&1
 done
 
+# A flow that runs past FLOW_TIMEOUT is stopped: a hung Maestro must not stall the whole run.
+# (The slowest flows wait up to 15 minutes for one step on the software-rendered emulator.)
+FLOW_TIMEOUT="${FLOW_TIMEOUT:-45m}"
+run_flow() { timeout --kill-after=30s "$FLOW_TIMEOUT" "$MAESTRO" test --no-ansi "$1" > "$2" 2>&1; }
+
 pass=0; fail=0; bugs=0
 for flow in "$HERE"/flows/*.yaml; do
   name=$(basename "$flow" .yaml)
@@ -77,12 +82,13 @@ for flow in "$HERE"/flows/*.yaml; do
     *)      "$ADB" shell am start -n "$ACTIVITY" >/dev/null ;;
   esac
   reason=""
-  ok=1; "$MAESTRO" test --no-ansi "$flow" > "$OUT/$name.log" 2>&1 || ok=0
-  # On the emulator Maestro now and then quits before its first step (no "COMPLETED" or "FAILED" line):
-  # that is Maestro, not the app, so the flow runs once more.
+  ok=1; run_flow "$flow" "$OUT/$name.log" || ok=0
+  # On the emulator Maestro now and then quits, or hangs, before its first step (no "COMPLETED" or
+  # "FAILED" line): that is Maestro, not the app. Its device server is restarted and the flow runs once more.
   if [ $ok = 0 ] && ! grep -qE '\.\.\. (COMPLETED|FAILED)' "$OUT/$name.log"; then
     echo "  note: Maestro quit before $name's first step; running it again"
-    ok=1; "$MAESTRO" test --no-ansi "$flow" > "$OUT/$name.log" 2>&1 || ok=0
+    "$ADB" shell am force-stop dev.mobile.maestro >/dev/null 2>&1; "$ADB" shell am force-stop dev.mobile.maestro.test >/dev/null 2>&1
+    ok=1; run_flow "$flow" "$OUT/$name.log" || ok=0
   fi
   if [ $ok = 0 ]; then
     reason=$(grep -m1 -iE 'failed|not found|error|assertion' "$OUT/$name.log" | cut -c1-160)
