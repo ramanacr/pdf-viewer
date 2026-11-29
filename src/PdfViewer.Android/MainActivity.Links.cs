@@ -16,7 +16,7 @@ namespace PdfViewer.Android;
 /// file, a program, document JavaScript) is never followed. The links and their targets come from
 /// the engine layer the web viewer shares (ViewerLinks).
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private readonly ViewerHistory<(PageAnchor TopLeft, double Zoom)> _linkBack = new();
 

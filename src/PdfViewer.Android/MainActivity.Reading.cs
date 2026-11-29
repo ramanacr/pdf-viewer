@@ -19,7 +19,7 @@ namespace PdfViewer.Android;
 /// only when the document allows copying. Every block is its own view, so TalkBack moves by
 /// paragraph and by heading.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const string ReadingPreferences = "reading", ReadTextSizeKey = "read.textSize";
     private const float DefaultReadTextSize = 18f, MinReadTextSize = 12f, MaxReadTextSize = 40f;

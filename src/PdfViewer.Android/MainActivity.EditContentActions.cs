@@ -16,7 +16,7 @@ namespace PdfViewer.Android;
 /// deleting, new text and pictures, Undo and Save. Each edit is applied by the engine to the last
 /// revision on a worker thread and the page is drawn again from the result.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The largest picture file Add picture and Replace take.</summary>
     private const long MaxContentPictureBytes = 64L * 1024 * 1024;

@@ -23,7 +23,7 @@ namespace PdfViewer.Android;
 /// document holds. The certificate file and its password are read for the one signature and never
 /// kept: nothing about them is stored or logged.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>A certificate file larger than this is not a certificate file.</summary>
     private const long MaxCertificateFileBytes = 1024 * 1024;

@@ -26,7 +26,7 @@ namespace PdfViewer.Android;
 /// password. A new PDF made from an encrypted file has no password, as the engine writes it.
 /// </para>
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     // ------------------------------------------------------------------ shared
 

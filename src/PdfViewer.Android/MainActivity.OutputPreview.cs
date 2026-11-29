@@ -19,7 +19,7 @@ namespace PdfViewer.Android;
 /// there. It renders its own copy of the document (with the edits) on a worker thread; the pages behind
 /// are not changed.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The longest side of the separated page, in pixels: sharp on a phone, and quick to separate plate by plate.</summary>
     private const int OutputPreviewPixels = 1000;

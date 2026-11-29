@@ -44,7 +44,7 @@ namespace PdfViewer.Android;
 /// those on storage, so no window drops another's.
 /// </para>
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>Most ids of annotations made on this device that are kept.</summary>
     private const int MaxMadeHere = 10000;

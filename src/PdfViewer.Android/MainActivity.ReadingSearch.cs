@@ -14,7 +14,7 @@ namespace PdfViewer.Android;
 /// and the text around it (the match in bold); a tap goes to that match. The matches stay
 /// highlighted on the pages while the list is open and after.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private bool _matchCase, _wholeWord;
     private CheckBox _matchCaseToggle = null!, _wholeWordToggle = null!;

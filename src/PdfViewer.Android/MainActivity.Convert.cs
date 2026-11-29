@@ -20,7 +20,7 @@ namespace PdfViewer.Android;
 /// cancelled, and writes through the system's save dialog (or a folder the reader picks for several
 /// pictures). A document that does not allow copying its content is not exported, as on Windows.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const string DocxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     private const string XlsxMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

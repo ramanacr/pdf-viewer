@@ -23,7 +23,7 @@ namespace PdfViewer.Android;
 /// and the open document is not changed. JPEG pictures are decoded with Skia, so only their pixels
 /// under a mark go; a CMYK JPEG under a mark is removed whole. Marks stay in memory only.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private bool _redacting;
 

@@ -30,7 +30,7 @@ namespace PdfViewer.Android;
 /// save-or-discard question.
 /// </para>
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>An extra of the intent "Open in new window" sends for a recent file: open it at its last page.</summary>
     private const string ExtraFromRecent = "pdfviewer.window.fromRecent";
@@ -388,7 +388,8 @@ public sealed partial class MainActivity
             return;
         }
         RememberPosition();
-        var intent = new Intent(this, typeof(MainActivity));
+        // DocumentWindowActivity, not MainActivity: a single-top activity would take the intent itself.
+        var intent = new Intent(this, typeof(DocumentWindowActivity));
         intent.SetAction(Intent.ActionView);
         intent.SetDataAndType(uri, "application/pdf");
         if (fromRecent) intent.PutExtra(ExtraFromRecent, true);

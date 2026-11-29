@@ -12,7 +12,7 @@ namespace PdfViewer.Android;
 /// cover alone so that spreads line up as in the printed book. The choice is kept in the app's
 /// preferences and in the saved state, and applies to the open document and the next ones.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const string ViewPreferences = "view", ViewModeKey = "view-mode";
 

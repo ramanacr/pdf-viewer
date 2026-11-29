@@ -21,7 +21,7 @@ namespace PdfViewer.Android;
 /// the session's edits); the open document is not changed. Thumbnails are rendered by the engine on
 /// a worker thread, the pages in view first, and a bounded number are kept.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>Organize pages: opens the tool screen for the open document.</summary>
     private async void OrganizePages()

@@ -16,7 +16,7 @@ namespace PdfViewer.Android;
 /// Each is saved as a new PDF; the open document is not changed. The dialogs start from the
 /// settings the document's marks were made with, when this app or the desktop viewer made them.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>Headers, footers and watermarks: reads the marks the document has, then asks what to do.</summary>
     private async void ShowPageMarks()

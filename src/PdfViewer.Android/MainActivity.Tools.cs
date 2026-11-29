@@ -28,7 +28,7 @@ namespace PdfViewer.Android;
 /// changed by a tool. Nothing is sent anywhere: the app has no internet permission.
 /// </para>
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>Request codes of <see cref="StartForResult"/> start here, above the fixed ones (1 to 9).</summary>
     private int _nextRequest = 100;

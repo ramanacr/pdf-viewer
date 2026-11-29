@@ -25,7 +25,7 @@ namespace PdfViewer.Android;
 /// Messages never quote the document's text.
 /// </para>
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The open "Edit text and images" screen, or null.</summary>
     private ContentEditor? _contentEditor;

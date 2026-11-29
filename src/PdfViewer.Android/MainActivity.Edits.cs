@@ -27,7 +27,7 @@ namespace PdfViewer.Android;
 /// storage permission. After a save the undo history stays, as in the desktop and web viewers.
 /// Document JavaScript never runs.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const int SaveCopyRequest = 2;
 

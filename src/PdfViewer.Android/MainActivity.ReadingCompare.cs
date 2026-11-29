@@ -25,7 +25,7 @@ namespace PdfViewer.Android;
 /// each page pair drawn at the same scale, as this document, the other, or a heatmap of the pixels
 /// that differ, with the share of the page that differs.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The largest page pair the line diff compares in full (lines × lines); larger pairs count the middle as changed.</summary>
     private const long MaxDiffCells = 4_000_000;

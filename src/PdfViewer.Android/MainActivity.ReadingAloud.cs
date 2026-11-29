@@ -19,7 +19,7 @@ namespace PdfViewer.Android;
 /// (seen through the application's activity callbacks). As on Windows, it needs the document's
 /// permission to extract text for accessibility.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private TextToSpeech? _tts;
     private bool _ttsReady;

@@ -14,7 +14,7 @@ namespace PdfViewer.Android;
 /// read aloud work while the pages look as they did. Pages that already have text are left alone:
 /// their text is exact, recognition is not. The result is a new PDF; nothing is sent anywhere.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The resolution scanned pages are read at: Tesseract's best range for printed text.</summary>
     private const int OcrDpi = 300;

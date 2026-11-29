@@ -14,7 +14,7 @@ namespace PdfViewer.Android;
 /// desktop does (src/PdfViewer/Text/PageAccessibleContent.cs): lines grouped into paragraphs by
 /// their spacing, headings by their larger text, list items by their marker.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private enum ReadRole { Heading, Paragraph, ListItem, Figure, Caption, Quote, Code, TableHeader, TableCell, Note, Unreadable }
 

@@ -17,7 +17,7 @@ namespace PdfViewer.Android;
 /// one operation and are never stored or logged. Embedded files are only ever saved, never opened.
 /// Signing and verifying are in MainActivity.SecuritySigning.cs, the form tools in MainActivity.Forms.cs.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>What a security change needs to know first: whether it is encrypted, whether its owner password is known, its signatures.</summary>
     private sealed record SecurityState(bool Encrypted, bool OwnerKnown, bool PasswordSecurity, int Signatures);

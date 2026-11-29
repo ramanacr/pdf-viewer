@@ -16,7 +16,7 @@ namespace PdfViewer.Android;
 /// kept in app-private preferences, so it stays after a restart; "Default" forgets it. Each colour
 /// is listed with its name (TalkBack reads the name and whether it is checked) and a swatch.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const string ColourPreferences = "annotation-colours";
 

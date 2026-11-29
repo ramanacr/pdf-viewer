@@ -30,7 +30,7 @@ namespace PdfViewer.Android;
 /// pages becomes a page (at its own resolution), as Windows' From images does.
 /// </para>
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The most one picture file may have.</summary>
     private const long MaxPictureFileBytes = 64L * 1024 * 1024;

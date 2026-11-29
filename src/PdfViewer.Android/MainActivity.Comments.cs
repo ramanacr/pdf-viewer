@@ -23,7 +23,7 @@ namespace PdfViewer.Android;
 /// <b>⋮ → Import comments</b> adds the annotations of an .xfdf file the reader picks (Storage
 /// Access Framework: no storage permission). The reader's name for replies is the one stamps use.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const int ExportXfdfRequest = 3, ImportXfdfRequest = 4;
 

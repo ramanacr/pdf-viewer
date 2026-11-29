@@ -16,7 +16,7 @@ namespace PdfViewer.Android;
 /// preflight (the engine's built-in profiles). Reports name checkpoints, rules, pages and objects,
 /// never text of the pages, and can be copied or saved as text.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     // ------------------------------------------------------------------ accessibility check
 

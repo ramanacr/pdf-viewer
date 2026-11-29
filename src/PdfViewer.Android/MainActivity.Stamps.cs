@@ -22,7 +22,7 @@ namespace PdfViewer.Android;
 /// The list also offers custom stamps (a picture or a PDF page, MainActivity.CustomStamps.cs):
 /// the ones kept in this app's stamp library, and "Custom stamp" to make one.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const string StampPreferences = "stamps", SignerKey = "signer";
 

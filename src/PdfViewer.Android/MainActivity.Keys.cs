@@ -9,7 +9,7 @@ namespace PdfViewer.Android;
 /// cover, a phone with a Bluetooth keyboard): docs/features.md, Keyboard shortcuts. A key that has
 /// no meaning at the moment (no document, no selection, no match) does what Android does with it.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>Views Back left (Alt+Right goes forward to them); a new jump clears them, as on Windows.</summary>
     private readonly Stack<(PageAnchor TopLeft, double Zoom)> _jumpForward = new();

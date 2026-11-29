@@ -18,7 +18,7 @@ namespace PdfViewer.Android;
 /// (<see cref="ViewerEditSession.MoveVertex"/>). Each is one undo step. The points of the shape being
 /// placed are shared with measuring (MainActivity.Measure.cs).
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private TextView _styleButton = null!, _redactSelectionButton = null!;
 

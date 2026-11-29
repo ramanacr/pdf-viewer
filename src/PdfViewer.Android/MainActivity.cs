@@ -35,7 +35,7 @@ namespace PdfViewer.Android;
 [IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault], DataScheme = "content", DataMimeType = "application/pdf")]
 // Another app's share sheet: a PDF shared to this app opens like "Open with".
 [IntentFilter([Intent.ActionSend], Categories = [Intent.CategoryDefault], DataMimeType = "application/pdf")]
-public sealed partial class MainActivity : Activity
+public partial class MainActivity : Activity
 {
     private const int OpenDocumentRequest = 1;
 

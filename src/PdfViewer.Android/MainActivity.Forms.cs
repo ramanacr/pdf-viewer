@@ -13,7 +13,7 @@ namespace PdfViewer.Android;
 /// values as XFDF or FDF; Flatten writes a copy with the fields (and, if chosen, the comments) drawn
 /// into the pages. Form scripts never run. Messages do not quote field names or values.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The largest form data file Import takes.</summary>
     private const long MaxFormDataBytes = 16L * 1024 * 1024;

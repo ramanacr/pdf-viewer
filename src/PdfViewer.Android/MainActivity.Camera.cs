@@ -13,7 +13,7 @@ namespace PdfViewer.Android;
 /// through the same ordering and PDF making as picked pictures, and are deleted afterwards. The app asks
 /// for no camera permission: the camera app has it.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     /// <summary>The most photos one PDF takes in a row (each is a page).</summary>
     private const int MaxPhotos = 200;

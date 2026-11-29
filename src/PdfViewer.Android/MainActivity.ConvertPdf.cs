@@ -18,7 +18,7 @@ namespace PdfViewer.Android;
 /// not changed. The engine needs two things from the platform here, both made with Skia: a JPEG
 /// codec for downsampled images, and a page rasterizer for flattening transparency in PDF/A-1b.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private static readonly PdfAFlavor[] CheckFlavours = [PdfAFlavor.A1b, PdfAFlavor.A2b, PdfAFlavor.A2u, PdfAFlavor.A3b, PdfAFlavor.A3u];
 

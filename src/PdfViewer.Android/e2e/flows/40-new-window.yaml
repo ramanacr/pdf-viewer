@@ -1,6 +1,5 @@
 # doc: sample
 # expect-tasks: 2
-# known-bug: on Android 9 "Open in new window" shows the file in the current window (the singleTop activity gets the intent) instead of a second task
 appId: io.github.ramanacr.pdfviewer
 ---
 - runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }

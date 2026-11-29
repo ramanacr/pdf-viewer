@@ -75,7 +75,7 @@ acceleration.
 | 37-embedded-files | Embedded files lists the attachment (a fixture) and saves it with its content. |
 | 38-compare | Compare with another PDF (the scan) shows the report; Save as text saves it. |
 | 39-print | Print opens Android's print preview (Copies, Paper size); Back returns. |
-| 40-new-window | Open in new window with the scan; two tasks of the app are expected afterwards. **Known bug**: see below. |
+| 40-new-window | Open in new window with the scan; two tasks of the app are expected afterwards. |
 | 41-camera | PDF from pictures → Take photos opens the camera app; Back returns to the start screen. |
 
 ## Fixtures and helpers
@@ -95,7 +95,6 @@ discards a "kept edits" prompt a former run left).
 
 Not covered (they need a person or hardware): taking a photo, Read aloud's voice, windows in split screen.
 
-Known bug (flow 40): on Android 9 (API 28), Open in new window shows the file in the current window instead of opening a
-second one. The activity is `LaunchMode.SingleTop`, and the system hands the new-document intent to the top activity of the
-same class before it considers `NEW_TASK | MULTIPLE_TASK`; `adb shell am start -f 0x18080003 …` prints "intent has been
-delivered to currently running top-most instance". ⋮ → Documents then lists one window.
+Flow 40 once found a bug: the single-top `MainActivity` received the new-document intent itself (Android hands an intent
+to the top instance of a single-top activity even with `NEW_TASK | MULTIPLE_TASK`), so no second window opened. New
+windows now start `DocumentWindowActivity`, the same viewer with the standard launch mode.

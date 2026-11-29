@@ -23,7 +23,7 @@ namespace PdfViewer.Android;
 /// (<see cref="PdfMeasure"/>, <see cref="PdfMeasurements.Label"/>). Add to page writes a measurement
 /// annotation through the shared session (<see cref="ViewerEditSession.AddMeasurement"/>), one undo step.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const string MeasurePreferences = "measure-scale";
 
