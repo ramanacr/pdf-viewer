@@ -54,6 +54,11 @@ media_id() { "$ADB" shell content query --uri content://media/external/file --pr
 ID_sample=$(media_id SampleDocument.pdf); ID_scan=$(media_id scan.pdf); ID_attached=$(media_id attached.pdf)
 [ -n "$ID_sample" ] && [ -n "$ID_scan" ] || { echo "fixtures not in the media store"; exit 1; }
 
+# The camera app (flow 41) asks for its own permissions on first use: grant them, best effort.
+for perm in CAMERA RECORD_AUDIO ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE; do
+  "$ADB" shell pm grant com.android.camera2 android.permission.$perm >/dev/null 2>&1
+done
+
 pass=0; fail=0; bugs=0
 for flow in "$HERE"/flows/*.yaml; do
   name=$(basename "$flow" .yaml)

@@ -1,0 +1,17 @@
+# doc: none
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "(?i).*open a pdf.*", timeout: 120000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "PDF from pictures" } }
+- extendedWaitUntil: { visible: "Take photos", timeout: 60000 }
+- tapOn: "Take photos"
+# The camera app (or its permission prompt) is on top: none of our screens is.
+- extendedWaitUntil: { notVisible: "Take photos", timeout: 120000 }
+- extendedWaitUntil: { notVisible: "Open a PDF to read it.*", timeout: 60000 }
+# Back returns to the viewer's start screen (the capture was cancelled: no pictures, no PDF).
+- repeat:
+    while: { notVisible: "Open a PDF to read it.*" }
+    times: 4
+    commands:
+      - pressKey: back
+- extendedWaitUntil: { visible: "Open a PDF to read it.*", timeout: 60000 }

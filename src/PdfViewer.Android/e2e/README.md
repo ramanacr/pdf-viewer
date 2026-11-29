@@ -50,6 +50,52 @@ acceleration.
 | 12-ocr | Make scanned pages searchable recognizes words; the copy has a ToUnicode text layer. |
 | 13-redact | An area redaction saves a redacted copy. |
 | 14-close-document | Close document goes back to the start screen. |
+| 15-headers-footers | Header and footer (page numbers) saves a new PDF. |
+| 16-split | Split, a PDF per page, into the Downloads folder (7 parts). |
+| 17-insert-pages | Insert pages from a PDF (the scan) saves a combined PDF. |
+| 18-merge | Merge PDFs (the open document and the scan) saves `Merged.pdf`. |
+| 19-export-form-data | Export form data saves an XFDF with the form's fields. |
+| 20-import-form-data | Import form data fills a field from an XFDF fixture (the dialog says 1 field filled). |
+| 21-reset-form | Import, then Reset form, then Export: the exported XFDF no longer has the imported value. |
+| 22-flatten | Flatten (form fields only) saves a flattened copy. |
+| 23-sign | Sign with a certificate (`test.pfx`, password `test`) saves a copy with `/ByteRange`. |
+| 24-verify-signatures | Signs, opens the signed copy from the Saved dialog; Verify signatures names the signer and says the document is intact. |
+| 25-export-word | Export to Word saves a .docx. |
+| 26-export-excel | Export to Excel saves an .xlsx. |
+| 27-export-powerpoint | Export to PowerPoint saves a .pptx. |
+| 28-export-images | Export pages as images (this page, PNG) saves a PNG. |
+| 29-pdfa | PDF/A: check, then Convert a copy saves a copy with `pdfaid` metadata. |
+| 30-pdf-from-pictures | PDF from pictures (a PNG fixture) saves a PDF with an image. |
+| 31-pdf-from-text | PDF from a text file (a .txt fixture) saves a PDF. |
+| 32-combine | Combine files (a picture and the scan) saves `Combined.pdf` with bookmarks. |
+| 33-read-aloud | Read aloud shows its bar (Pause, Stop); Stop removes it. |
+| 34-make-accessible | Make accessible saves a tagged copy (`/StructTreeRoot`). |
+| 35-measure | Measure, a distance between two taps, reports its result and scale. |
+| 36-clean-copy | Save clean copy of a document with an attachment: the copy has no `/EmbeddedFile`. |
+| 37-embedded-files | Embedded files lists the attachment (a fixture) and saves it with its content. |
+| 38-compare | Compare with another PDF (the scan) shows the report; Save as text saves it. |
+| 39-print | Print opens Android's print preview (Copies, Paper size); Back returns. |
+| 40-new-window | Open in new window with the scan; two tasks of the app are expected afterwards. **Known bug**: see below. |
+| 41-camera | PDF from pictures → Take photos opens the camera app; Back returns to the start screen. |
 
-Not covered (they need a person or hardware): the camera, signing with a certificate, printing,
-Read aloud's voice, windows in split screen.
+## Fixtures and helpers
+
+`run.sh` makes and pushes to `/sdcard/Documents/pdfviewer-e2e`: the sample, `scan.pdf`, `attached.pdf` (the sample with an
+embedded file; needs `pypdf`), `test.pfx` (a throw-away certificate, password `test`; needs `openssl`), `form.xfdf`,
+`e2e-picture.png` and `e2e-note.txt`. More header lines for a flow: `# expect-absent: <regex>` (the saved file must not
+contain it), `# expect-tasks: <n>` (app tasks in `dumpsys activity` afterwards) and `# known-bug: <text>` (a failing check is
+reported as `BUG`, not `FAIL`, and does not fail the run; a flow that passes again says so).
+
+`common/` holds the shared steps: `tool.yaml` (⋮ → Tools… → a tool, swiping the sheet), `save.yaml` (Android's save dialog,
+sent to Downloads first, then the result dialog), `save-quiet.yaml` (the same for tools that only show a toast, which is too
+brief to wait for: the host checks the file), `pick.yaml` (Android's document picker, to a fixture in Documents >
+pdfviewer-e2e; it turns on "Show internal storage" in the picker's ⋮ menu), `ready.yaml` (waits for the document and
+discards a "kept edits" prompt a former run left).
+
+
+Not covered (they need a person or hardware): taking a photo, Read aloud's voice, windows in split screen.
+
+Known bug (flow 40): on Android 9 (API 28), Open in new window shows the file in the current window instead of opening a
+second one. The activity is `LaunchMode.SingleTop`, and the system hands the new-document intent to the top activity of the
+same class before it considers `NEW_TASK | MULTIPLE_TASK`; `adb shell am start -f 0x18080003 …` prints "intent has been
+delivered to currently running top-most instance". ⋮ → Documents then lists one window.
