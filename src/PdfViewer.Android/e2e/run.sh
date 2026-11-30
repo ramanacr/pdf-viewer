@@ -84,12 +84,16 @@ for flow in "$HERE"/flows/*.yaml; do
   reason=""
   ok=1; run_flow "$flow" "$OUT/$name.log" || ok=0
   # On the emulator Maestro now and then quits, or hangs, before its first step (no "COMPLETED" or
-  # "FAILED" line): that is Maestro, not the app. Its device server is restarted and the flow runs once more.
-  if [ $ok = 0 ] && ! grep -qE '\.\.\. (COMPLETED|FAILED)' "$OUT/$name.log"; then
+  # "FAILED" line): that is Maestro, not the app. Its device server is restarted and the flow runs again.
+  # Right after a hang its server can still be dead ("Device server died during 'deviceInfo'"), so it gets two more tries.
+  for retry in 1 2; do
+    [ $ok = 1 ] && break
+    grep -qE '\.\.\. (COMPLETED|FAILED)' "$OUT/$name.log" && break
     echo "  note: Maestro quit before $name's first step; running it again"
     "$ADB" shell am force-stop dev.mobile.maestro >/dev/null 2>&1; "$ADB" shell am force-stop dev.mobile.maestro.test >/dev/null 2>&1
+    "$ADB" forward --remove-all >/dev/null 2>&1; sleep 15
     ok=1; run_flow "$flow" "$OUT/$name.log" || ok=0
-  fi
+  done
   if [ $ok = 0 ]; then
     reason=$(grep -m1 -iE 'failed|not found|error|assertion' "$OUT/$name.log" | cut -c1-160)
     [ -z "$reason" ] && reason="maestro failed (see $OUT/$name.log)"

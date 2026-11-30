@@ -87,7 +87,7 @@ contain it), `# expect-tasks: <n>` (app tasks in `dumpsys activity` afterwards) 
 reported as `BUG`, not `FAIL`, and does not fail the run; a flow that passes again says so).
 
 On the emulator Maestro now and then quits before a flow's first step (its log has no `... COMPLETED` or `... FAILED`
-line); `run.sh` then restarts Maestro's device server, runs that flow once more and prints a note, since that is
+line); `run.sh` then restarts Maestro's device server, runs that flow again (up to twice) and prints a note, since that is
 Maestro and not the app. A flow that runs longer than `FLOW_TIMEOUT` (default `45m`) is stopped and counts the same
 way, so a Maestro that hangs before connecting does not stall the run.
 
