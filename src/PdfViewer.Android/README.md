@@ -8,9 +8,10 @@ Status: **a preview, in a Google Play closed test** (see docs/android-release.md
 phase 2 fills forms and annotates. Later changes add shapes, text boxes, stamps and **Save** into
 the opened file. The document tools (pages, forms, security and signatures, redaction, convert,
 create, read mode, read aloud, checks) bring it to the Windows app's features, except those listed
-in [Not on Android](#not-on-android). It builds, and the reader has been run on an Android 13
-emulator (see [what is verified](#what-is-verified)); the document tools have not been run on an
-emulator or a phone yet. It has not been run on a physical phone yet.
+in [Not on Android](#not-on-android). It builds, the reader has been run on an Android 13
+emulator, and every document tool is driven end to end by the Maestro suite in [`e2e/`](e2e/README.md)
+on an Android 9 emulator (see [what is verified](#what-is-verified)). It has not been run on a
+physical phone yet.
 
 - **No permissions at all.** The manifest has no `INTERNET` permission and no storage
   permission. A document comes through the system document picker, which grants access to the
@@ -295,6 +296,7 @@ from a later run on the same emulator image.
 | Save a copy (phase 2) | **⋮ → Save a copy** offers "form (edited).pdf" in the system's save dialog. The saved file starts with the original bytes unchanged and adds one incremental update. After saving, opening another file does not ask about unsaved changes. With the app ended (`am kill`) while the save dialog was open, **Save** leaves no file behind and the reader is told the changes were lost. With unsaved edits, **Share** first says that it sends the file as opened. |
 | Annotations (phase 2) | A long press and **Highlight** or **Strike** mark a word; **Draw** draws a stroke with one finger; **Note** and a tap place a note after its text is typed. A tap on the drawing outlines it; **Delete** removes it and **↶** brings it back. **⋮ → Annotations** lists "Highlight", "Strike-through", "Drawing" and "Note · Check this". With unsaved changes, **Open** asks to save a copy, discard or cancel (since **Save** was added, the question offers Save instead). |
 | Save (into the opened file) | **Not yet run on the emulator or a phone.** Checked by `AndroidSaveTests` on the desktop and by the Android compile check only. |
+| Document tools (Maestro suite) | All 41 flows in [`e2e/flows/`](e2e/flows) pass in one run on an Android 9 emulator (API 28, x86_64, software rendering), 30 November 2026: every tool on the Tools sheet, the View and Comments menus, OCR, Output Preview, compare, print, the camera and **Open in new window**. Each flow checks the file a tool writes (by name and, where it matters, by its text) or what the screen shows. Documents are opened with `ACTION_VIEW` intents. |
 
 The runs found these bugs, all fixed: the soft keyboard service was asked for under the wrong
 name (`InputService` instead of `InputMethodService`), which crashed the search bar; SELinux
@@ -311,8 +313,9 @@ yet; the selection handles of a short word overlapped; the selection bar pushed 
    while the draw tool is on. `adb` cannot send a
    two-finger gesture. The pinch code uses Android's `ScaleGestureDetector`; the zoom-anchoring
    math and the tile geometry are unit-tested.
-3. **"Open with" (`ACTION_VIEW`)** from another app, sharing and restoring such a file (its grant
-   comes with the intent), and the go-to-page dialog.
+3. **"Open with" from another app's own chooser**, sharing and restoring such a file (its grant
+   comes with the intent), and the go-to-page dialog. The e2e suite opens files with `ACTION_VIEW`
+   from `adb`, not through another app.
 4. **Android 14 and 15.** On Android 15 apps are drawn edge to edge; the layout uses
    `fitsSystemWindows`, which should keep the toolbar below the status bar, but it was not seen.
 5. **Restore through the system's recent-apps screen** (only a new start from the launcher
