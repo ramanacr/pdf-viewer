@@ -1,0 +1,8 @@
+# doc: sample
+# expect-file: *.xlsx
+# expect-grep: xl/workbook.xml
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Export to Excel" } }
+- runFlow: ../common/save.yaml

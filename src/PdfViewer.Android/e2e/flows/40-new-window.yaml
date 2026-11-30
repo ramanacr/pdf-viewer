@@ -1,0 +1,15 @@
+# doc: sample
+# expect-tasks: 2
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- tapOn: "⋮"
+- tapOn: "Open in new window…"
+# With recent files the list comes first; "Choose a PDF…" then opens the picker.
+- extendedWaitUntil: { visible: "(?i).*(Choose a PDF….*|Show roots|Open from)", timeout: 60000 }
+- runFlow:
+    when: { visible: "Choose a PDF….*" }
+    commands:
+      - tapOn: "Choose a PDF….*"
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "scan.pdf" } }
+- extendedWaitUntil: { visible: "1 / 1", timeout: 240000 }

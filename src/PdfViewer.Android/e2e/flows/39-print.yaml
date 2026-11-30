@@ -1,0 +1,11 @@
+# doc: sample
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- tapOn: "⋮"
+- tapOn: "Print"
+# Android's own print preview (the print spooler's window).
+- extendedWaitUntil: { visible: "Paper size:", timeout: 240000 }
+- assertVisible: "Copies:"
+- pressKey: back
+- extendedWaitUntil: { visible: "1 / 7", timeout: 120000 }

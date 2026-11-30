@@ -14,7 +14,7 @@ namespace PdfViewer.Android;
 /// change is one undo step, a callout's text follows the text box rules, and moving its box keeps
 /// the spot it points to.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private TextView _moveButton = null!;
 

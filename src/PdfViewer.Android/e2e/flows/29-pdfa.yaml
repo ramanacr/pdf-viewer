@@ -1,0 +1,12 @@
+# doc: sample
+# expect-file: *_PDFA.pdf
+# expect-grep: pdfaid
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "PDF/A: check and convert" } }
+- extendedWaitUntil: { visible: "PDF/A check.*", timeout: 240000 }
+- tapOn: "(?i)convert a copy….*"
+- extendedWaitUntil: { visible: "Convert a copy to", timeout: 30000 }
+- tapOn: "(?i)^convert$"
+- runFlow: ../common/save.yaml

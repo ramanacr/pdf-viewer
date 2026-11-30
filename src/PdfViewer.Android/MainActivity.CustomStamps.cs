@@ -16,7 +16,7 @@ namespace PdfViewer.Android;
 /// private files (<see cref="ViewerStampLibrary"/>; backups are off), chosen again from the stamp
 /// list, or deleted there. Nothing is sent anywhere.
 /// </summary>
-public sealed partial class MainActivity
+public partial class MainActivity
 {
     private const int CustomStampRequest = 5;
 

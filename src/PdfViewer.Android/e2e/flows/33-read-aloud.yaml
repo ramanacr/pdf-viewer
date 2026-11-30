@@ -1,0 +1,10 @@
+# doc: sample
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Read aloud" } }
+# The read bar: Pause and Stop (the voice may take long to start on a slow emulator).
+- extendedWaitUntil: { visible: "Pause", timeout: 60000 }
+- assertVisible: "Stop"
+- tapOn: "Stop"
+- extendedWaitUntil: { notVisible: "Pause", timeout: 60000 }

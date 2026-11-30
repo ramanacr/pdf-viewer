@@ -1,0 +1,12 @@
+# doc: sample
+# expect-file: *.png
+# expect-grep: PNG
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Export pages as images" } }
+- extendedWaitUntil: { visible: "Export pages as images", timeout: 60000 }
+- scrollUntilVisible: { element: { text: "This page.*" }, direction: DOWN, timeout: 30000 }
+- tapOn: "This page.*"
+- tapOn: "(?i)^export$"
+- runFlow: ../common/save.yaml

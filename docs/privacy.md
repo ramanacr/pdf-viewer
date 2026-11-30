@@ -63,8 +63,10 @@ document. Nothing of this leaves your computer, and deleting that folder removes
   GitHub Pages, which receives your IP address like any web server.
 - **Android app** (preview). It asks for no permission, including no internet
   access, so it cannot send anything. It opens only the file you choose in the system document
-  picker (or that another app hands to it), and writes only a copy that you name in the system's
-  save dialog. Annotations and form values stay in the document. Its recent files list (file
+  picker (or that another app hands to it), and writes only into that file, where Android grants
+  write access, or to a file that you name in the system's save dialog. OCR runs on the phone and
+  **Take photos** uses the device's camera app, so the app needs no camera permission.
+  Annotations and form values stay in the document. Its recent files list (file
   names, locations and last pages, never document text or passwords) is kept in the app's private
   storage on the phone; Android's cloud backup is off for the app, and uninstalling it removes the
   list. When you use **Share**, the system share sheet sends the file to the app that you choose.

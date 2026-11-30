@@ -1,0 +1,12 @@
+# doc: sample
+# expect-file: *_comparison.txt
+# expect-grep: Summary: 7 of 7 page
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: ../common/ready.yaml, env: { PAGES: "1 / 7" } }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Compare with another PDF" } }
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "scan.pdf" } }
+- extendedWaitUntil: { visible: "Comparison", timeout: 240000 }
+- assertVisible: "See visual differences"
+- tapOn: "(?i)save as text"
+- runFlow: ../common/save-quiet.yaml

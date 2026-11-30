@@ -1,0 +1,9 @@
+# doc: none
+# expect-file: e2e-note.pdf
+# expect-grep: %PDF
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "(?i).*open a pdf.*", timeout: 120000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "PDF from a text file" } }
+- runFlow: { file: ../common/pick.yaml, env: { FILE: "e2e-note.txt" } }
+- runFlow: ../common/save.yaml
