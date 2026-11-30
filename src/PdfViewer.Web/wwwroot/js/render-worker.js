@@ -8,6 +8,14 @@
 //
 // Messages in:  { op: 'open', id, bytes, password } | { op: 'render', id, page, scale, night } | { op: 'close', id }
 // Messages out: { op: 'ready' } | { op: 'failed', message } | { id, ok, result | message }
+//
+// The headless engine (pdfviewer-engine.mjs) uses the same worker with documents of its own,
+// several at a time, each under a handle:
+//   { op: 'docOpen', id, bytes, password }       -> { handle, pages: [width, height, rotation, ...] }
+//   { op: 'docRender', id, handle, page, scale } -> the same result as 'render'
+//   { op: 'docText', id, handle, page }          -> the page's text
+//   { op: 'docClose', id, handle }               -> null
+// Pages are 1-based here.
 
 import { fontFilePath } from './font-base.js?v=10';
 
@@ -19,6 +27,16 @@ let exports = null;
 // runtime's pthread workers, and its start waits forever for the core assemblies (the promise
 // coreAssetsInMemory is never resolved there). The flag says this worker runs a runtime of its own.
 globalThis.dotnetSidecar = true;
+
+// Started by the headless engine from a page on another origin, this worker runs at a blob: URL
+// of that page, and the runtime's files are cross-origin requests. dotnet.js asks for some of them
+// with credentials: 'include', which a server that allows any origin (Access-Control-Allow-Origin:
+// *, as GitHub Pages) refuses. These are static files that need no cookies, so they go without.
+if (self.location.protocol === 'blob:') {
+    const fetchWithCookies = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = (input, init) =>
+        fetchWithCookies(input, init && init.credentials === 'include' ? { ...init, credentials: 'same-origin' } : init);
+}
 // One message at a time, in order: a render waits for the open before it.
 let chain = Promise.resolve();
 const run = msg => (chain = chain.then(() => handle(msg)));
@@ -71,9 +89,11 @@ async function handle(msg) {
                 self.postMessage({ id: msg.id, ok: true, result: { pages } });
                 break;
             }
-            case 'render': {
+            case 'render':
+            case 'docRender': {
                 const started = performance.now();
-                await exports.Render(msg.id, msg.page, msg.scale, msg.night);
+                if (msg.op === 'render') await exports.Render(msg.id, msg.page, msg.scale, msg.night);
+                else await exports.RenderDocument(msg.handle, msg.id, msg.page, msg.scale);
                 const r = pending.get(msg.id);
                 pending.delete(msg.id);
                 const bitmap = await createImageBitmap(r.pixels);
@@ -88,6 +108,20 @@ async function handle(msg) {
                 await exports.Close();
                 self.postMessage({ id: msg.id, ok: true, result: null });
                 break;
+            case 'docOpen': {
+                const handle = await exports.OpenDocument(new Uint8Array(msg.bytes), msg.password ?? null);
+                self.postMessage({ id: msg.id, ok: true, result: { handle, pages: Array.from(exports.PageInfo(handle)) } });
+                break;
+            }
+            case 'docText':
+                self.postMessage({ id: msg.id, ok: true, result: await exports.PageText(msg.handle, msg.page) });
+                break;
+            case 'docClose':
+                await exports.CloseDocument(msg.handle);
+                self.postMessage({ id: msg.id, ok: true, result: null });
+                break;
+            default:
+                self.postMessage({ id: msg.id, ok: false, message: 'Unknown operation.' });
         }
     } catch (e) {
         pending.delete(msg.id);
@@ -99,7 +133,9 @@ async function handle(msg) {
 try {
     const { dotnet } = await import('../_framework/dotnet.js');
     const runtime = await dotnet
-        .withConfigSrc('blazor.boot.json')
+        // An absolute address: started by the headless engine from another origin, this worker's
+        // own address is a blob: URL, which a relative name would be taken from.
+        .withConfigSrc(new URL('../_framework/blazor.boot.json', import.meta.url).href)
         .withConfig({ cacheBootResources: false })
         .create();
     runtime.setModuleImports('render-worker', { deliver, fetchFont, takeFont });
