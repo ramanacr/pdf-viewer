@@ -41,6 +41,23 @@ view.previewFile(
 Your page must be served over `http` or `https`. The package works only in a browser; with
 server-side rendering, import it in client code only.
 
+## Headless engine
+
+To draw the pages in your own viewer (your canvases, no iframe, no viewer UI):
+
+```js
+import { createEngine } from 'pdfviewer-embed/engine';
+
+const doc = await createEngine().open('/files/report.pdf');
+doc.pageSize(0);                                        // { width, height } in points
+await doc.renderPage(0, canvas, devicePixelRatio);      // pixels per point
+const text = await doc.textContent(0);
+```
+
+It runs in a Web Worker, accepts an `AbortSignal` on every call, and is safe to import in
+server-side rendering. Types are included. See
+[Headless engine](https://ramanacr.github.io/pdf-viewer/sdk/#headless-engine).
+
 ## Where the viewer comes from
 
 This package holds the SDK script only. The viewer that it shows in an iframe (the app and the

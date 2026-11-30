@@ -22,7 +22,7 @@ test('the package entry exports the SDK', { skip: !copied && 'pdfviewer-embed.js
 const engineCopied = existsSync(fileURLToPath(new URL('pdfviewer-engine.mjs', dir)));
 
 test("the engine entry exports the headless engine, with the project's site as its default", { skip: !engineCopied && 'pdfviewer-engine.mjs is not copied into the package' }, async () => {
-    const engine = await import(new URL(pkg.exports['./engine'], dir).href);
+    const engine = await import(new URL(pkg.exports['./engine'].default, dir).href);
     assert.equal(typeof engine.createEngine, 'function');
     assert.equal(typeof engine.PdfEngineError, 'function');
     assert.equal(engine.version, pkg.version);
@@ -33,7 +33,7 @@ test("the engine entry exports the headless engine, with the project's site as i
 });
 
 test('the package lists only its own files', () => {
-    assert.deepEqual([...pkg.files].sort(), ['LICENSE', 'README.md', 'engine.mjs', 'index.mjs', 'pdfviewer-embed.js', 'pdfviewer-engine.mjs']);
+    assert.deepEqual([...pkg.files].sort(), ['LICENSE', 'README.md', 'engine.d.ts', 'engine.mjs', 'index.mjs', 'pdfviewer-embed.js', 'pdfviewer-engine.mjs']);
     assert.equal(pkg.license, 'MIT');
     assert.equal(pkg.repository.directory, 'packages/pdfviewer-embed');
 });

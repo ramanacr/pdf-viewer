@@ -15,7 +15,8 @@ so code written for it needs few changes. Status: **phase 3, preview** (viewing,
 forms, saving, and large files by range requests). The API can change before version 1.0.
 
 **[Examples](examples/)**: full window, sized container, in line, light box, events and APIs,
-file picker, annotations and saving, forms, large files, React and Angular.
+file picker, annotations and saving, forms, large files, React and Angular, and an Angular
+renderer for the [headless engine](#headless-engine).
 
 ## Compared with the Adobe PDF Embed API
 
@@ -993,6 +994,95 @@ const view = new PdfViewer.View({ divId: 'viewer', renderInWorker: true });
   the pages are drawn on the main thread as without the option.
 - **Checked** in Chrome and Firefox on Windows; not yet in Safari or on a phone, so it is off by
   default.
+
+## Headless engine
+
+For an app that draws its own viewer: the engine opens a PDF and draws its pages into **your** canvases, with no iframe and no viewer UI. Your app owns the toolbar, the scrolling, the zoom and the text layer; the engine gives page sizes, pixels and text. The iframe viewer above is unchanged.
+
+```js
+import { createEngine } from 'pdfviewer-embed/engine';   // or ./pdfviewer-engine.mjs next to the viewer
+
+const engine = createEngine();                     // starts nothing yet
+const doc = await engine.open('/files/report.pdf', { signal });
+doc.pageCount;                                     // 12
+doc.pageSize(0);                                   // { width: 595.28, height: 841.89 }, in points
+await doc.renderPage(0, canvas, 1.5 * devicePixelRatio, { signal });
+const text = await doc.textContent(0);             // the page's text, in reading order
+doc.dispose();
+engine.dispose();
+```
+
+### `createEngine(options)`
+
+| Option | Meaning |
+|---|---|
+| `baseUrl` | The folder of the engine files: the viewer's folder (`js/`, `_framework/`, `fonts/`). With npm, the default is the project's site; with `pdfviewer-engine.mjs` from your own copy of the viewer, the folder of that file. Use your own pinned copy in production, as for the viewer. |
+| `fontBaseUrl` | A folder of the bundled fonts, on the same origin as `baseUrl`, as for the viewer ([Self-hosted fonts](#self-hosted-fonts)). |
+
+The engine runs in a dedicated Web Worker (the viewer's render worker), so drawing never blocks the page. The worker starts at the first `open` and is stopped by `engine.dispose()`. One engine can hold several documents.
+
+### `engine.open(source, options)`
+
+`source` is a URL (`string` or `URL`), an `ArrayBuffer`, a typed array or a `Blob`. A URL is fetched whole, with the page's cookies on the same origin only; `options.headers` (an object such as `{ Authorization: 'Bearer …' }`) adds request headers, and `options.withCredentials: true` sends cookies to another origin too (the server's CORS rules apply). An `ArrayBuffer` is copied, not detached. Other options: `signal` (an `AbortSignal`) and `password`. It resolves to a document:
+
+| Member | Meaning |
+|---|---|
+| `pageCount` | The number of pages. |
+| `pages` | Each page as `{ width, height, rotation }`: the size as shown, in PDF points (1/72 inch) with the page's `/Rotate` applied, and the `/Rotate` in degrees. |
+| `pageSize(index)` | `{ width, height }` of page `index` (0-based), as in `pages`. |
+| `renderPage(index, canvas, scale, { signal })` | Draws page `index` into an `HTMLCanvasElement` or `OffscreenCanvas` at `scale` pixels per point (multiply by `devicePixelRatio` for a sharp page). The canvas is resized to the page's pixels; set its CSS size yourself. Resolves to `{ width, height, scale }`: a page larger than 4096 × 4096 pixels is drawn at a lower scale. |
+| `textContent(index, { signal })` | The plain text of page `index`, in reading order, for a hidden text layer or a search. |
+| `dispose()` | Closes the document and frees its memory. |
+
+Several calls can be made at once (a render for each visible page, say); the engine runs them one at a time, in the order they were made. With a `signal`, a call that has not started is dropped when it aborts, so pages that scroll out of view cost nothing; a call in progress rejects at once with an `AbortError` and its result is thrown away.
+
+Failures are `PdfEngineError`s with a `code` from the same list as the viewer's [error codes](#error-codes) (`FILE_NOT_FOUND`, `NOT_A_PDF`, `PASSWORD_REQUIRED`, `WRONG_PASSWORD`, `VIEWER_LOAD_FAILED`, `CLOSED`, and so on). A cancelled call rejects with a `DOMException` named `AbortError`.
+
+### Server-side rendering
+
+Importing `pdfviewer-embed/engine` touches no browser global, so it can be imported in Angular Universal, Next.js or any server build. Call `createEngine` in the browser only (in Angular, after `afterNextRender`, or in a service used by browser code).
+
+### Engine files on another origin
+
+A browser starts a worker only from the page's own origin. When `baseUrl` is on another origin (the default with npm), the engine starts the worker through a one-line module (a `blob:` URL) that imports it, so:
+
+- that server must allow CORS for the engine files (GitHub Pages, which serves the project's site, does), and
+- a Content-Security-Policy on your page must allow `worker-src blob:` and `script-src`/`connect-src` for that origin.
+
+On the same origin as your page, none of this applies.
+
+### Angular adapter
+
+A renderer for an Angular document viewer control that asks the app for one through an injection token (such as `STAR_DOCUMENT_RENDERER` of `@star-ng/ui`'s `star-document-viewer`): [examples/angular/pdf-engine.renderer.ts](examples/angular/pdf-engine.renderer.ts).
+
+```ts
+import { createEngine, type PdfEngine, type PdfEngineDocument } from 'pdfviewer-embed/engine';
+
+export class PdfEngineRenderer {
+    private engine: PdfEngine | null = null;
+    private doc: PdfEngineDocument | null = null;
+
+    async load(source: string | ArrayBuffer | Blob, options?: { signal?: AbortSignal }) {
+        this.doc?.dispose();
+        this.engine ??= createEngine();
+        const doc = (this.doc = await this.engine.open(source, { signal: options?.signal }));
+        return { pageCount: doc.pageCount, pageSize: (i: number) => doc.pageSize(i) };
+    }
+    async renderPage(index: number, canvas: HTMLCanvasElement, scale: number, options?: { signal?: AbortSignal }) {
+        await this.doc!.renderPage(index, canvas, scale, { signal: options?.signal });
+    }
+    textContent(index: number) { return this.doc!.textContent(index); }
+    dispose() { this.doc?.dispose(); this.engine?.dispose(); this.doc = this.engine = null; }
+}
+
+// app.config.ts
+providers: [{ provide: STAR_DOCUMENT_RENDERER, useFactory: () => new PdfEngineRenderer() }]
+```
+
+### Not yet
+
+- Range loading: a URL is fetched whole before the first page is drawn (the viewer reads large files by ranges; see [Large files](#large-files)).
+- Text runs with their positions (`textContent` gives plain text).
 
 ## Planned
 

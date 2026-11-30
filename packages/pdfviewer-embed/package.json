@@ -24,13 +24,17 @@
   "type": "module",
   "exports": {
     ".": "./index.mjs",
-    "./engine": "./engine.mjs",
+    "./engine": {
+      "types": "./engine.d.ts",
+      "default": "./engine.mjs"
+    },
     "./script": "./pdfviewer-embed.js",
     "./package.json": "./package.json"
   },
   "main": "./index.mjs",
   "files": [
     "index.mjs",
+    "engine.d.ts",
     "engine.mjs",
     "pdfviewer-embed.js",
     "pdfviewer-engine.mjs",
