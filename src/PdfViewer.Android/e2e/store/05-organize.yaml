@@ -1,0 +1,7 @@
+# Organize pages, with page 3 selected.
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "1 / 7", timeout: 120000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Organize pages" } }
+- extendedWaitUntil: { visible: "Organize pages.*", timeout: 60000 }
+- tapOn: { text: "3", index: 0 }

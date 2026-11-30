@@ -1,0 +1,8 @@
+# Read mode: the text reflowed to the phone's width.
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: goto.yaml, env: { PAGE: "2" } }
+- tapOn: "⋮"
+- tapOn: "View"
+- tapOn: "Read mode"
+- extendedWaitUntil: { visible: "Read mode", timeout: 120000 }

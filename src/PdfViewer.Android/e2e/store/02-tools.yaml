@@ -1,0 +1,7 @@
+# The Tools sheet over the document.
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "1 / 7", timeout: 120000 }
+- tapOn: "⋮"
+- tapOn: "Tools…"
+- extendedWaitUntil: { visible: "Pages", timeout: 30000 }
