@@ -1,0 +1,9 @@
+# Search: every match of "engine" highlighted, with the match count and options.
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "1 / 7", timeout: 120000 }
+- tapOn: "Search"
+- inputText: "engine"
+- pressKey: enter
+- extendedWaitUntil: { visible: "Match 1 of .*", timeout: 60000 }
+- hideKeyboard

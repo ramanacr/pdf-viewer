@@ -1,0 +1,15 @@
+# The sample form, filled in. Points are the fields of page 5 at the phone's width (1080 x 2160).
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: goto.yaml, env: { PAGE: "5" } }
+- tapOn: { point: "340,680" }
+- inputText: "Ada Lovelace"
+- tapOn: "(?i)^ok$"
+- tapOn: { point: "740,680" }
+- inputText: "ada@example.com"
+- tapOn: "(?i)^ok$"
+- tapOn: { point: "540,950" }
+- inputText: "Clear and quick on the phone."
+- tapOn: "(?i)^ok$"
+- tapOn: { point: "167,1125" }
+- hideKeyboard

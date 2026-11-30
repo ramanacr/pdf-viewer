@@ -1,0 +1,8 @@
+# The comments page with the annotate bar open and the sample rectangle selected.
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: goto.yaml, env: { PAGE: "7" } }
+- tapOn: "✎"
+- extendedWaitUntil: { visible: "Note", timeout: 30000 }
+# The left edge of the rectangle around the chart (page 7 at the phone's width, 1080 x 2160).
+- tapOn: { point: "184,1380" }
