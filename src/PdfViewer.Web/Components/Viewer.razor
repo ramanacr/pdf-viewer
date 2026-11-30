@@ -195,10 +195,10 @@
                 }
             </div>
             <div class="group swatches" role="group" aria-label="Colour">
-                @foreach (var colour in Palette)
+                @foreach (var (colour, name) in ViewerToolColors.Palette)
                 {
                     var c = colour;
-                    <button type="button" class="swatch" style="background:@c" title="@($"Colour {c}")" aria-label="@($"Colour {c}")"
+                    <button type="button" class="swatch" style="background:@c" title="@($"Colour {name}")" aria-label="@($"Colour {name}")"
                             aria-pressed="@(string.Equals(CurrentColor, c, StringComparison.OrdinalIgnoreCase) ? "true" : "false")" @onclick="() => PickColor(c)"></button>
                 }
             </div>
@@ -209,7 +209,7 @@
                 <div class="group shape-style" role="group" aria-label="Shape style">
                     <select aria-label="Fill" title="Fill" value="@fill" @onchange="PickFill">
                         <option value="none">No fill</option>
-                        @foreach (var (value, label) in PaletteNames)
+                        @foreach (var (value, label) in ViewerToolColors.Palette)
                         {
                             <option value="@value">@($"{label} fill")</option>
                         }

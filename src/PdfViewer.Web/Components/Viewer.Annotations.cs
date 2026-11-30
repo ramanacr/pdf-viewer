@@ -36,9 +36,6 @@ public sealed partial class Viewer
     private string? _replyTo;
     private string _replyText = "";
 
-    /// <summary>The colours offered in the annotation toolbar.</summary>
-    private static readonly string[] Palette = ["#FFD400", "#22A06B", "#E5484D", "#2563EB", "#000000"];
-
     /// <summary>The reader's edits of the shown document; null while there is none, or a ranged one is not read whole.</summary>
     private ViewerEditSession? _session;
     private ILookup<int, ViewerAnnotation> _annotsByPage = Array.Empty<ViewerAnnotation>().ToLookup(a => a.Page);
@@ -388,9 +385,6 @@ public sealed partial class Viewer
 
     private readonly Dictionary<Tool, ViewerShapeStyle> _toolStyles = new();
 
-    private static readonly (string Value, string Label)[] PaletteNames =
-        [("#FFD400", "Yellow"), ("#22A06B", "Green"), ("#E5484D", "Red"), ("#2563EB", "Blue"), ("#000000", "Black")];
-
     /// <summary>The line endings (/LE, ISO 32000-2 Table 179) offered for lines and connected lines.</summary>
     private static readonly (string Name, string Label)[] EndingNames =
     [
@@ -427,7 +421,7 @@ public sealed partial class Viewer
     }
 
     private static string FillValue(string? fill) =>
-        fill == null ? "none" : PaletteNames.FirstOrDefault(p => string.Equals(p.Value, fill, StringComparison.OrdinalIgnoreCase)).Value ?? "current";
+        fill == null ? "none" : ViewerToolColors.IndexOf(fill) is int i and >= 0 ? ViewerToolColors.Palette[i].Value : "current";
 
     private static string DashValue(IReadOnlyList<double>? dash) =>
         dash == null ? "solid" : ViewerAnnotation.SameDash(dash, ViewerAnnotation.Dashed) ? "dashed"
@@ -437,7 +431,7 @@ public sealed partial class Viewer
     {
         string? v = e.Value as string;
         if (v == "none") SetShapeStyle(s => s with { Fill = null });
-        else if (PaletteNames.Any(p => p.Value == v)) SetShapeStyle(s => s with { Fill = v });
+        else if (ViewerToolColors.IndexOf(v) >= 0) SetShapeStyle(s => s with { Fill = v });
     }
 
     private void PickDash(ChangeEventArgs e)
