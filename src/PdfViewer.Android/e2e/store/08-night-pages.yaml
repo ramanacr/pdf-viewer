@@ -1,0 +1,7 @@
+# Night pages on the charts page.
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: goto.yaml, env: { PAGE: "3" } }
+- tapOn: "⋮"
+- tapOn: "View"
+- tapOn: "Night pages"

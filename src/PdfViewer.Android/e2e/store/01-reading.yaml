@@ -1,0 +1,4 @@
+# The charts page, at the width of the phone.
+appId: io.github.ramanacr.pdfviewer
+---
+- runFlow: { file: goto.yaml, env: { PAGE: "3" } }

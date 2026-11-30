@@ -1,0 +1,10 @@
+# Waits for the document and shows page ${PAGE} through the page indicator's Go to page dialog.
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "1 / 7", timeout: 120000 }
+- tapOn: "1 / 7"
+- extendedWaitUntil: { visible: "Go to page", timeout: 30000 }
+- eraseText
+- inputText: "${PAGE}"
+- tapOn: "(?i)^go$"
+- extendedWaitUntil: { visible: "${PAGE} / 7", timeout: 30000 }
