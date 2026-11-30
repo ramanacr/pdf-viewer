@@ -269,8 +269,8 @@ On the development machine (Windows 11), with the Android 13 emulator image (Pix
 x86_64, 1080 × 2220), the Release APK was installed with `adb` and driven with `adb shell input`.
 The test PDFs were written in code (6 pages with an outline, a CMYK JPEG, bold and 2 pt text;
 and one encrypted without the copy permission). Screenshots were taken, not committed. The store
-screenshots (`fastlane/metadata/android/en-US/images/phoneScreenshots/`, 28 October 2026) come
-from a later run on the same emulator image.
+screenshots (`fastlane/metadata/android/en-US/images/phoneScreenshots/`, 30 November 2026) are
+taken by `e2e/store/shots.sh` on an Android 9 emulator at 1080 × 2160 (see `store/play/README.md`).
 
 | Checked | Result |
 |---|---|
