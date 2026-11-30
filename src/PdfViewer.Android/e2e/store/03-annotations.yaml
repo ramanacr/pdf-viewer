@@ -1,10 +1,15 @@
-# The comments page (a highlight, a note, a rectangle and an ellipse) with the annotate bar open.
+# The comments page (a highlight, a note, a rectangle and an ellipse) alone in the single-page
+# layout, with the annotate bar open.
 appId: io.github.ramanacr.pdfviewer
 ---
 - runFlow: { file: goto.yaml, env: { PAGE: "7" } }
+- tapOn: "⋮"
+- tapOn: "View"
+- tapOn: "Page layout…"
+- tapOn: "Single page.*"
+- tapOn: { text: "(?i)^ok$", optional: true }
 - waitForAnimationToEnd
-# Page 7 to the top of the screen.
-- swipe: { start: "50%,70%", end: "50%,45%", duration: 1500 }
+- extendedWaitUntil: { visible: "7 / 7", timeout: 30000 }
 - tapOn: "✎"
 - extendedWaitUntil: { visible: "Note", timeout: 30000 }
 - waitForAnimationToEnd
