@@ -1,0 +1,9 @@
+Preview 0.4: the desktop app's tools, in a new Tools sheet.
+• Pages: organize, insert, extract, split, merge; headers, footers, watermarks.
+• Forms: import, export, reset, flatten.
+• Passwords, signing, signature check, redaction.
+• Export to Word, Excel, PowerPoint and images; PDF/A; reduce size.
+• New PDFs from pictures, text or the camera.
+• OCR on the phone, offline. Edit text and pictures.
+• Compare, read aloud, measure, print, rotate view, a second window.
+Still no permissions.
