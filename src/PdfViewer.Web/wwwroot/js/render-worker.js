@@ -27,6 +27,16 @@ let exports = null;
 // runtime's pthread workers, and its start waits forever for the core assemblies (the promise
 // coreAssetsInMemory is never resolved there). The flag says this worker runs a runtime of its own.
 globalThis.dotnetSidecar = true;
+
+// Started by the headless engine from a page on another origin, this worker runs at a blob: URL
+// of that page, and the runtime's files are cross-origin requests. dotnet.js asks for some of them
+// with credentials: 'include', which a server that allows any origin (Access-Control-Allow-Origin:
+// *, as GitHub Pages) refuses. These are static files that need no cookies, so they go without.
+if (self.location.protocol === 'blob:') {
+    const fetchWithCookies = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = (input, init) =>
+        fetchWithCookies(input, init && init.credentials === 'include' ? { ...init, credentials: 'same-origin' } : init);
+}
 // One message at a time, in order: a render waits for the open before it.
 let chain = Promise.resolve();
 const run = msg => (chain = chain.then(() => handle(msg)));
@@ -123,7 +133,9 @@ async function handle(msg) {
 try {
     const { dotnet } = await import('../_framework/dotnet.js');
     const runtime = await dotnet
-        .withConfigSrc('blazor.boot.json')
+        // An absolute address: started by the headless engine from another origin, this worker's
+        // own address is a blob: URL, which a relative name would be taken from.
+        .withConfigSrc(new URL('../_framework/blazor.boot.json', import.meta.url).href)
         .withConfig({ cacheBootResources: false })
         .create();
     runtime.setModuleImports('render-worker', { deliver, fetchFont, takeFont });
