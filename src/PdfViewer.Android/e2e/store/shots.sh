@@ -37,7 +37,15 @@ for flow in "$HERE"/[0-9]*.yaml; do
   [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue
   "$ADB" shell pm clear $APP >/dev/null   # a clean start: no kept edits, night pages or layout from an earlier shot
   "$ADB" shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID" -t application/pdf --grant-read-uri-permission -n "$ACTIVITY" >/dev/null
-  if timeout 30m "$MAESTRO" test --no-ansi "$flow" > "$OUT/$name.log" 2>&1; then
+  # Maestro's device server sometimes dies before the first step (see ../README.md): reset it and try once more.
+  ok=0
+  for try in 1 2; do
+    "$ADB" shell am force-stop dev.mobile.maestro >/dev/null 2>&1; "$ADB" shell am force-stop dev.mobile.maestro.test >/dev/null 2>&1
+    "$ADB" forward --remove-all >/dev/null 2>&1
+    timeout 30m "$MAESTRO" test --no-ansi "$flow" > "$OUT/$name.log" 2>&1 && { ok=1; break; }
+    grep -qE '\.\.\. (COMPLETED|FAILED)' "$OUT/$name.log" && break
+  done
+  if [ $ok = 1 ]; then
     sleep 3   # let the last frame and its tiles settle
     "$ADB" exec-out screencap -p > "$OUT/$name.raw.png"
     python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2], optimize=True)" "$OUT/$name.raw.png" "$DEST/$name.png"
