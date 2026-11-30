@@ -19,8 +19,21 @@ test('the package entry exports the SDK', { skip: !copied && 'pdfviewer-embed.js
     assert.equal(sdk.version, pkg.version);
 });
 
+const engineCopied = existsSync(fileURLToPath(new URL('pdfviewer-engine.mjs', dir)));
+
+test("the engine entry exports the headless engine, with the project's site as its default", { skip: !engineCopied && 'pdfviewer-engine.mjs is not copied into the package' }, async () => {
+    const engine = await import(new URL(pkg.exports['./engine'], dir).href);
+    assert.equal(typeof engine.createEngine, 'function');
+    assert.equal(typeof engine.PdfEngineError, 'function');
+    assert.equal(engine.version, pkg.version);
+    // Creating an engine starts nothing: the worker starts at the first open.
+    const created = engine.createEngine();
+    assert.equal(created._url.href, 'https://ramanacr.github.io/pdf-viewer/demo/js/render-worker.js?v=' + pkg.version);
+    created.dispose();
+});
+
 test('the package lists only its own files', () => {
-    assert.deepEqual([...pkg.files].sort(), ['LICENSE', 'README.md', 'index.mjs', 'pdfviewer-embed.js']);
+    assert.deepEqual([...pkg.files].sort(), ['LICENSE', 'README.md', 'engine.mjs', 'index.mjs', 'pdfviewer-embed.js', 'pdfviewer-engine.mjs']);
     assert.equal(pkg.license, 'MIT');
     assert.equal(pkg.repository.directory, 'packages/pdfviewer-embed');
 });

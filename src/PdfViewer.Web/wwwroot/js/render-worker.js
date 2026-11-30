@@ -8,6 +8,14 @@
 //
 // Messages in:  { op: 'open', id, bytes, password } | { op: 'render', id, page, scale, night } | { op: 'close', id }
 // Messages out: { op: 'ready' } | { op: 'failed', message } | { id, ok, result | message }
+//
+// The headless engine (pdfviewer-engine.mjs) uses the same worker with documents of its own,
+// several at a time, each under a handle:
+//   { op: 'docOpen', id, bytes, password }       -> { handle, pages: [width, height, rotation, ...] }
+//   { op: 'docRender', id, handle, page, scale } -> the same result as 'render'
+//   { op: 'docText', id, handle, page }          -> the page's text
+//   { op: 'docClose', id, handle }               -> null
+// Pages are 1-based here.
 
 import { fontFilePath } from './font-base.js?v=10';
 
@@ -71,9 +79,11 @@ async function handle(msg) {
                 self.postMessage({ id: msg.id, ok: true, result: { pages } });
                 break;
             }
-            case 'render': {
+            case 'render':
+            case 'docRender': {
                 const started = performance.now();
-                await exports.Render(msg.id, msg.page, msg.scale, msg.night);
+                if (msg.op === 'render') await exports.Render(msg.id, msg.page, msg.scale, msg.night);
+                else await exports.RenderDocument(msg.handle, msg.id, msg.page, msg.scale);
                 const r = pending.get(msg.id);
                 pending.delete(msg.id);
                 const bitmap = await createImageBitmap(r.pixels);
@@ -88,6 +98,20 @@ async function handle(msg) {
                 await exports.Close();
                 self.postMessage({ id: msg.id, ok: true, result: null });
                 break;
+            case 'docOpen': {
+                const handle = await exports.OpenDocument(new Uint8Array(msg.bytes), msg.password ?? null);
+                self.postMessage({ id: msg.id, ok: true, result: { handle, pages: Array.from(exports.PageInfo(handle)) } });
+                break;
+            }
+            case 'docText':
+                self.postMessage({ id: msg.id, ok: true, result: await exports.PageText(msg.handle, msg.page) });
+                break;
+            case 'docClose':
+                await exports.CloseDocument(msg.handle);
+                self.postMessage({ id: msg.id, ok: true, result: null });
+                break;
+            default:
+                self.postMessage({ id: msg.id, ok: false, message: 'Unknown operation.' });
         }
     } catch (e) {
         pending.delete(msg.id);

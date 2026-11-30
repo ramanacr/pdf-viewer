@@ -17,6 +17,7 @@ on:
     paths:
       - "packages/pdfviewer-embed/**"
       - "src/PdfViewer.Web/wwwroot/pdfviewer-embed.js"
+      - "src/PdfViewer.Web/wwwroot/pdfviewer-engine.mjs"
       - "tests/sdk/**"
       - ".github/workflows/npm.yml"
 
@@ -38,6 +39,7 @@ jobs:
     - name: Copy the SDK script and the licence into the package
       run: |
         cp src/PdfViewer.Web/wwwroot/pdfviewer-embed.js packages/pdfviewer-embed/
+        cp src/PdfViewer.Web/wwwroot/pdfviewer-engine.mjs packages/pdfviewer-embed/
         cp LICENSE packages/pdfviewer-embed/
 
     - name: Check the versions
@@ -48,6 +50,8 @@ jobs:
         sdk=$(sed -n "s/^ *const SDK_VERSION = '\(.*\)';.*/\1/p" pdfviewer-embed.js)
         echo "package.json $pkg, SDK_VERSION $sdk"
         test "$pkg" = "$sdk" || { echo "::error::package.json version $pkg does not match SDK_VERSION $sdk"; exit 1; }
+        engine=$(sed -n "s/^const VERSION = '\(.*\)';.*/\1/p" pdfviewer-engine.mjs)
+        test "$pkg" = "$engine" || { echo "::error::package.json version $pkg does not match the engine's VERSION $engine"; exit 1; }
         if [[ "$GITHUB_REF" == refs/tags/sdk-v* ]]; then
           tag="${GITHUB_REF#refs/tags/sdk-v}"
           test "$tag" = "$pkg" || { echo "::error::tag sdk-v$tag does not match package.json version $pkg"; exit 1; }
@@ -56,6 +60,7 @@ jobs:
     - name: Check the package
       run: |
         node --check packages/pdfviewer-embed/index.mjs
+        node --check packages/pdfviewer-embed/engine.mjs
         node --test tests/sdk/*.test.mjs
 
     - name: Pack

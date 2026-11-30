@@ -7,6 +7,7 @@
     "pdf-viewer",
     "pdf-embed",
     "embed",
+    "headless",
     "annotations",
     "webassembly",
     "blazor"
@@ -23,13 +24,16 @@
   "type": "module",
   "exports": {
     ".": "./index.mjs",
+    "./engine": "./engine.mjs",
     "./script": "./pdfviewer-embed.js",
     "./package.json": "./package.json"
   },
   "main": "./index.mjs",
   "files": [
     "index.mjs",
+    "engine.mjs",
     "pdfviewer-embed.js",
+    "pdfviewer-engine.mjs",
     "README.md",
     "LICENSE"
   ],
