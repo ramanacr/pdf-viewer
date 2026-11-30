@@ -6,4 +6,4 @@ appId: io.github.ramanacr.pdfviewer
 - inputText: "engine"
 - pressKey: enter
 - extendedWaitUntil: { visible: "Match 1 of .*", timeout: 60000 }
-- hideKeyboard
+- waitForAnimationToEnd

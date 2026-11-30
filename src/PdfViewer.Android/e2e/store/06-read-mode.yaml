@@ -7,4 +7,5 @@ appId: io.github.ramanacr.pdfviewer
 - tapOn: "Read mode"
 - extendedWaitUntil: { visible: "Features at a glance", timeout: 120000 }
 # Past the page's running header, to the heading.
-- swipe: { start: "50%,60%", end: "50%,40%", duration: 1000 }
+- waitForAnimationToEnd
+- swipe: { start: "50%,75%", end: "50%,45%", duration: 2000 }

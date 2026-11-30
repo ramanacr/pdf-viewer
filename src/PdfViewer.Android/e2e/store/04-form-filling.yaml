@@ -2,14 +2,21 @@
 appId: io.github.ramanacr.pdfviewer
 ---
 - runFlow: { file: goto.yaml, env: { PAGE: "5" } }
+- waitForAnimationToEnd
 - tapOn: { point: "340,680" }
+- extendedWaitUntil: { visible: "Your name", timeout: 30000 }
 - inputText: "Ada Lovelace"
 - tapOn: "(?i)^ok$"
+- waitForAnimationToEnd
 - tapOn: { point: "740,680" }
+- extendedWaitUntil: { visible: "Email address", timeout: 30000 }
 - inputText: "ada@example.com"
 - tapOn: "(?i)^ok$"
+- waitForAnimationToEnd
 - tapOn: { point: "540,950" }
+- extendedWaitUntil: { visible: "Comments", timeout: 30000 }
 - inputText: "Clear and quick on the phone."
 - tapOn: "(?i)^ok$"
+- waitForAnimationToEnd
 - tapOn: { point: "167,1125" }
-- hideKeyboard
+- waitForAnimationToEnd
