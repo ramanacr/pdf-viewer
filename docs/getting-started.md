@@ -55,6 +55,10 @@ Read [Use the engine as a library](developers.md) and the [API reference]({{ '/a
 
 The Android app is a preview, in a Google Play closed test. It reads, fills forms, annotates
 (markup, ink, notes, shapes, text boxes and stamps) and saves into the opened file or as a copy.
+A Tools sheet brings the Windows app's document tools: pages, forms, passwords, signing and redaction, export to Word, Excel, PowerPoint, text and
+images, PDF/A, PDFs from pictures or the camera, OCR on the device, editing text and pictures,
+read mode, read aloud, checks, compare and print. It asks for no permission. Not on Android:
+signature timestamps and Office files as a source for Create PDF.
 Build it from source, or take the APK artifact of the `android.yml` workflow. See [its README]({{ site.links.repo }}/blob/main/src/PdfViewer.Android/README.md).
 
 ## Build it yourself

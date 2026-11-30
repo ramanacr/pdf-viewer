@@ -93,7 +93,7 @@ shortcuts are in [docs/features.md](docs/features.md).
   protection, signing, signature checks and redaction; export to Word, Excel, PowerPoint, text and
   images; OCR of scanned pages on the device (Tesseract); PDF/A, preflight and output preview;
   PDFs from pictures or the camera; print. It asks for no permission. Not on Android: signature
-  timestamps, which need the network. See [its README](src/PdfViewer.Android/README.md).
+  timestamps, which need the network, and Office files as a source for Create PDF. See [its README](src/PdfViewer.Android/README.md).
 
 All three use the same engine. See [Architecture](docs/architecture.md).
 
