@@ -21,4 +21,4 @@ SkiaSharp brings the native Skia library for Windows and macOS. On Linux, add
 `SkiaSharp.NativeAssets.*` package. Fonts that a PDF does not embed are taken from the installed
 fonts; a host without installed fonts passes its own `SkiaFontSource`.
 
-The API is not stable before version 1.0. Licence: MIT.
+Semantic Versioning: no breaking change to the public API before version 2.0. Licence: MIT.

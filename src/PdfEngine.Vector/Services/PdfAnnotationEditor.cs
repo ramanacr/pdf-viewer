@@ -143,6 +143,14 @@ public sealed class PdfAnnotationEditor
 
     /// <summary>
     /// Removes the annotation at <paramref name="index"/> with its pop-up and, unless
+    /// <paramref name="cascadeReplies"/> is false, the replies to it (12.5.6.4, /IRT), as Acrobat
+    /// does; replies that stay become notes of their own. The signature of 1.0.0-rc.1, kept so
+    /// code built against it still runs; the overload with a detachReply filter does the work.
+    /// </summary>
+    public void Delete(int pageNumber, int index, bool cascadeReplies = true) => Delete(pageNumber, index, cascadeReplies, null);
+
+    /// <summary>
+    /// Removes the annotation at <paramref name="index"/> with its pop-up and, unless
     /// <paramref name="cascadeReplies"/> is false, the replies to it (12.5.6.4, /IRT), as Acrobat does.
     /// Replies that stay become notes of their own (without /IRT, drawn again); with
     /// <paramref name="detachReply"/>, only those at the page positions it accepts do; the others
@@ -150,7 +158,7 @@ public sealed class PdfAnnotationEditor
     /// is gone, and keep it in the file): a caller that manages only some kinds of annotation
     /// does not redraw the rest.
     /// </summary>
-    public void Delete(int pageNumber, int index, bool cascadeReplies = true, Func<int, bool>? detachReply = null)
+    public void Delete(int pageNumber, int index, bool cascadeReplies, Func<int, bool>? detachReply)
     {
         var page = State(pageNumber);
         if (index < 0 || index >= page.Items.Count)

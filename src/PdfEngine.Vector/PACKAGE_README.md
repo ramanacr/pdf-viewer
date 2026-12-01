@@ -43,5 +43,5 @@ start-up. In the repository, `PdfEngine.Vector.Windows` has one (it is not a NuG
 ColorProfiles.Register(PdfEngine.Vector.Windows.WindowsColorProfileProvider.Instance);
 ```
 
-The API is not stable before version 1.0. Licence: MIT. Third-party data inside the package (the
+Semantic Versioning: no breaking change to the public API before version 2.0. Licence: MIT. Third-party data inside the package (the
 Adobe predefined CJK CMaps, BSD-3-Clause) is listed in `THIRD_PARTY_NOTICES.md` in the package.

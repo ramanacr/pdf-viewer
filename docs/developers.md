@@ -9,7 +9,9 @@ The PDF engine of PDF Viewer is also a set of NuGet packages for .NET 9 and .NET
 It opens, reads, searches, edits and saves PDF files, and the Skia package draws pages on any
 platform that SkiaSharp supports.
 
-The packages are a **preview** (`0.2.0-preview.1`). The API can change before version 1.0.
+Version 1.0 is the first stable release. The packages follow [Semantic Versioning](https://semver.org/):
+until 2.0, a new version does not remove or change public API, and package validation checks every
+release against the last one (see [Versions and releases](#versions-and-releases)).
 
 ## Packages
 
@@ -22,7 +24,7 @@ The packages are a **preview** (`0.2.0-preview.1`). The API can change before ve
 Install the renderer. It brings the other two packages:
 
 ```shell
-dotnet add package PdfEngine.Vector.Skia --prerelease
+dotnet add package PdfEngine.Vector.Skia
 ```
 
 To read text only, without drawing, install `PdfEngine.Vector`.
@@ -111,7 +113,8 @@ compares the API with the last released package and fails on a breaking change.
 
 ## Changes in 1.0
 
-Version 1.0 changes the API of `0.2.0-preview.1`. Update your code as follows.
+Version 1.0 changes the API of `0.2.0-preview.1`. Update your code as follows. Code built against
+`1.0.0-rc.1` needs no change: 1.0.0 has all of its API.
 
 ### Renamed types
 
