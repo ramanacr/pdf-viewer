@@ -1,0 +1,4 @@
+Version 1.0: the first release for everyone on Google Play.
+• Everything from the previews: reading, forms, comments and replies, and the document tools (pages, signing, redaction, export to Word, Excel and PowerPoint, OCR on the phone, compare, print and more).
+• The app is no longer labelled "preview".
+Still no permissions, no ads and no tracking.

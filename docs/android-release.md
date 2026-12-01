@@ -184,6 +184,31 @@ stay opted in for at least 14 days in a row** before it can apply for production
 For each later release: add `changelogs/<next code>.txt`, update the description if features changed,
 push a new tag (`android-v0.2`), approve the run, upload the new `.aab`.
 
+### 6. The production release (1.0)
+
+The repository side is ready: the app is labelled "PDF Viewer", `changelogs/5.txt` has the 1.0
+notes, and the full description no longer calls it a preview. What is left happens in Play Console
+and on GitHub, by the owner, in this order:
+
+1. **Closed test done.** At least 12 testers opted in for 14 days in a row on the closed track
+   (step 5), with no crash or ANR in **Monitor and improve → Android vitals** that is not explained.
+2. **Run on real phones.** The app has been checked on emulators only (`src/PdfViewer.Android/README.md`,
+   "What is not verified"). Ask the closed testers to open, annotate, fill a form and save a file,
+   and check Android vitals and their feedback, before going on.
+3. **Apply for production** in the Dashboard and answer the questions about the closed test.
+4. **Listing.** Once production access is granted: in **Grow users → Store presence → Main store
+   listing**, paste `full_description.txt` (it no longer says "preview"), and upload
+   `images/featureGraphic.png` and the eight phone screenshots if they are not live yet.
+5. **Build 1.0.** Push the tag `android-v1.0` (versionCode 5, from `changelogs/5.txt`), approve the
+   run in the `play` environment, and download the `.aab`.
+6. **Production → Create new release**: upload the `.aab`, paste `changelogs/5.txt`, and roll out
+   to a small share of users first (for example 20 %), then 100 % when Android vitals stay clean.
+7. **After it is live**, update the words that still say "preview": the Status line of
+   `src/PdfViewer.Android/README.md`, `ROADMAP.md` (the Android item), `CONTRIBUTING.md`,
+   `docs/privacy.md` ("Android app (preview)") and `docs/getting-started.md` ("a preview, in a
+   Google Play closed test"). Optionally a GitHub release with the universal APK and
+   `SHA256SUMS.txt` from the run (step 4).
+
 ### If the upload key is lost or leaked
 
 Because Google holds the app signing key, a lost upload key is not the end of the app: ask for an

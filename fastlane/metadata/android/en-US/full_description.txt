@@ -1,4 +1,4 @@
-PDF Viewer reads, fills in, annotates and edits PDF documents on your phone. It runs its own PDF engine, written in C#, on the device. It is open source (MIT licence) and is an early preview.
+PDF Viewer reads, fills in, annotates and edits PDF documents on your phone. It runs its own PDF engine, written in C#, on the device. It is open source (MIT licence).
 
 PRIVATE BY DESIGN
 • No permissions at all: no internet access, no storage access.
@@ -41,9 +41,8 @@ DOCUMENT TOOLS (Tools sheet)
 • Checks: accessibility check and fix, compare, preflight, Output Preview, document safety, clean copy, embedded files.
 • Print, and document properties.
 
-LIMITS OF THIS PREVIEW
+LIMITS
 • No signature timestamps (they need the network) and no Office files as a source for a new PDF.
-• Edits that you have not saved are lost if Android closes the app in the background.
-• It has been tested on Android emulators only, not on a physical phone; feedback from real phones is welcome.
+• Feedback from real phones is welcome: open an issue on GitHub.
 
 Source code, issues and the privacy policy: https://github.com/ramanacr/pdf-viewer
