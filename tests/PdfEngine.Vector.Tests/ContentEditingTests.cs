@@ -21,9 +21,9 @@ namespace PdfEngine.Vector.Tests;
 /// </summary>
 public class ContentEditingTests
 {
-    private const string Helv = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+    internal const string Helv = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
 
-    private static byte[] Page(string content, string? xobjects = null, string extra = "", Func<VectorPdfBuilder, string>? more = null)
+    internal static byte[] Page(string content, string? xobjects = null, string extra = "", Func<VectorPdfBuilder, string>? more = null)
     {
         var b = new VectorPdfBuilder();
         int font = b.Add(Helv);
@@ -32,18 +32,18 @@ public class ContentEditingTests
         return AddPage(b, content, res, extra);
     }
 
-    private static byte[] AddPage(VectorPdfBuilder b, string content, string res, string extra = "")
+    internal static byte[] AddPage(VectorPdfBuilder b, string content, string res, string extra = "")
     {
         b.AddPage(content, $"<< {res} >>", mediaBox: "[0 0 400 400]", extra: extra);
         return b.Build();
     }
 
     /// <summary>A three-line left-aligned paragraph at 12 pt with 14 pt leading, and a heading above it.</summary>
-    private const string Paragraph =
+    internal const string Paragraph =
         "BT /F1 18 Tf 40 360 Td (Quarterly report) Tj ET\n" +
         "BT /F1 12 Tf 14 TL 40 320 Td (The committee reviewed the budget) Tj T* (and agreed to fund the new) Tj T* (construction next spring.) Tj ET\n";
 
-    private static async Task<PdfEditablePage> Read(byte[] pdf, int page = 1)
+    internal static async Task<PdfEditablePage> Read(byte[] pdf, int page = 1)
     {
         using var doc = await PdfVectorDocument.OpenAsync(pdf);
         return PdfContentEditor.Read(doc, page);

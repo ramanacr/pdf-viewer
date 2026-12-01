@@ -69,9 +69,10 @@ Each phase is a pull request that is tested and usable on its own.
 - **Format edit.** `PdfFormatText(page, textId, start, length, format)`: a new look for a range of an
   existing paragraph, re-laid and written as other edits are. A run whose look changes is written in
   the matching installed font when the document's own font has no such face.
-- **Preview.** `PdfContentEditor.Preview(page, textId, text, runs)`: lays the edited paragraph out as
-  `Apply` would, without writing anything. It returns lines, glyph boxes and caret stops, so an
-  editor can draw the caret and the selection and know where each character will land.
+- **Preview.** `PdfContentEditor.Preview(page, textId, text, styles)`: lays the edited paragraph out
+  as `Apply` would, without writing anything. It returns lines and caret stops (one per position in
+  the text, so the stops also bound each character), so an editor can draw the caret and the
+  selection and know where each character will land.
 - **Tests:**
   - runs read from mixed-style paragraphs;
   - a format edit on a word, a line and a whole paragraph;
@@ -118,8 +119,42 @@ Editing on the page instead of the dialog:
 
 | Phase | Status |
 | --- | --- |
-| 1. Engine: runs, format edits, preview | In progress |
+| 1. Engine: runs, format edits, preview | Done |
 | 2. Windows: editing on the page | Planned |
 | 3. Paragraph operations | Planned |
 | 4. Web viewer | Planned |
 | 5. Android | Planned |
+
+### Phase 1
+
+The engine API (`PdfEngine.Vector.Editing`), all of it added beside the 1.0 API:
+
+- `PdfEditableText.Runs`: `PdfTextRun(Start, Length, FontName, FontFamily, FontSize, Bold, Italic, Color)`.
+  A space or line break belongs to the run before it.
+- `PdfFormatText(page, textId, start, length, PdfTextStyle)`, and `PdfReplaceText.Styles`: ranges of
+  the new text with a `PdfTextStyle` (family, size, bold, italic, colour; what is not set is kept).
+  - A new size scales the character on its baseline, and a new colour is set for it. Lines break by
+    the new widths.
+  - A weight, slant or family the character's document font does not have is written in the
+    installed face of that family. Without a family, the installed family that looks like the
+    document's font is used. The whole word is written in installed faces, so one word never mixes
+    designs.
+- `PdfContentEditor.Preview(document, page, textId, text, styles)`: a `PdfTextPreview` with `Lines`,
+  `Carets` (one per position, 0 to the text's length), `Bounds`, `Overflows` and `Warnings`. It runs the
+  same layout as `Apply`, and drops the fonts and objects it makes.
+
+Tests: `ContentEditingRichTests` (runs, format edits on a word, a line and a whole paragraph, styled
+replacement, preview against apply). The test project targets Windows, where the whole suite runs in
+CI. While this phase was written, the new tests and the existing editing tests (content, kerning,
+cursive, Indic, shaping, vertical and tate-chu-yoko editing) also ran on Linux against the engine's
+net10.0 build, with Liberation and DejaVu fonts and the engine's own text extraction in place of
+PDFium. The new tests passed there. The existing ones gave the same results before and after the
+change; the ones that failed need Windows fonts. Edits without styles write the same bytes as before.
+
+Known limits:
+
+- Lines keep the paragraph's line spacing, so a much larger word can touch the line above it.
+- A word made more than about a quarter larger than the rest of its line can read back as a
+  paragraph of its own (paragraphs are grouped by size).
+- A bold or italic face is taken from the installed fonts, even when the page has that face of the
+  font for other text.
