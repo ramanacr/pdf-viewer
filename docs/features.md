@@ -125,7 +125,9 @@ For the browser demo and the Android app (a preview), see their own READMEs
     value. Measurements have no shape style.
 - **Save** (`Ctrl+S`) writes the annotations into the document, editable. The file is written to
   a temporary file first and then replaces the original, so a failure leaves your file as it was.
-  Other ways to save: flattened into the page, or exported as XFDF.
+  Other ways to save: flattened into the page, or exported as XFDF. *Tools → Import Comments*
+  adds the comments of an XFDF file (from this app, Acrobat or another viewer) to the open
+  document, with their replies, as one step that Undo takes back.
 - **Edit placed annotations.** Click an annotation to select it; double-click or `Enter` opens its
   comment. Drag it to move it, and drag a handle to resize it (`Shift` keeps the proportions).
   Lines, arrows, polygons and connected lines move as a whole; they have no resize handles.

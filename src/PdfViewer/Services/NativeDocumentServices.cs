@@ -32,7 +32,8 @@ internal sealed class NativeDocumentServices
     /// (with its /L), polyline or polygon (with its /Vertices). Loading and saving use the same
     /// test, so nothing the viewer does not show is ever deleted.
     /// </summary>
-    internal static bool IsManaged(PdfAnnotation a, PdfVectorDocument doc) =>
+    /// <param name="doc">The document the annotation is in; null for one not in any document yet (read from XFDF).</param>
+    internal static bool IsManaged(PdfAnnotation a, PdfVectorDocument? doc) =>
         Array.IndexOf(ManagedSubtypes, a.Subtype) >= 0
         || a.Measure != null && PdfMeasurements.KindOf(a.Subtype) != null
         || IsPlainShape(a, doc);
@@ -43,7 +44,7 @@ internal sealed class NativeDocumentServices
     /// reads as none, and must still be left alone). A polygon or polyline with more points than
     /// the reader keeps is left alone too, so a save never writes it cut short.
     /// </summary>
-    private static bool IsPlainShape(PdfAnnotation a, PdfVectorDocument doc)
+    private static bool IsPlainShape(PdfAnnotation a, PdfVectorDocument? doc)
     {
         bool shape = a.Subtype switch
         {
@@ -52,7 +53,10 @@ internal sealed class NativeDocumentServices
             "Polygon" => a.Vertices.Count >= 3,
             _ => false,
         };
-        if (!shape || a.Measure != null || RawDictionary(doc, a) is not { } raw || raw.ContainsKey("Measure")) return false;
+        if (!shape || a.Measure != null) return false;
+        // Not in a document yet (read from XFDF): the reader kept every point it read, within the limit.
+        if (doc == null) return a.Vertices.Count <= PdfAnnotationLimits.MaxVertices;
+        if (RawDictionary(doc, a) is not { } raw || raw.ContainsKey("Measure")) return false;
         return doc.Resolver.Resolve(raw["Vertices"]) is not PdfArray v || v.Count <= 2 * PdfAnnotationLimits.MaxVertices;
     }
 
@@ -263,7 +267,7 @@ internal sealed class NativeDocumentServices
         _ => "Highlight",
     };
 
-    internal static AnnotationModel? ToModel(PdfAnnotation a, PdfRect crop, PdfVectorDocument doc)
+    internal static AnnotationModel? ToModel(PdfAnnotation a, PdfRect crop, PdfVectorDocument? doc)
     {
         if (!IsManaged(a, doc) || TypeOf(a) is not AnnotationType type || a.Rect.IsEmpty && a.Rect.Width <= 0 && a.Rect.Height <= 0 && a.Rect.X == 0 && a.Rect.Y == 0)
             return null;
