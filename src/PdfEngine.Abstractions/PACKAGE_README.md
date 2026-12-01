@@ -8,5 +8,4 @@ You normally get it through [PdfEngine.Vector](https://www.nuget.org/packages/Pd
 (the engine) and [PdfEngine.Vector.Skia](https://www.nuget.org/packages/PdfEngine.Vector.Skia) (a
 portable renderer). Reference it alone to write code against the contracts only.
 
-Source and documentation: https://github.com/ramanacr/pdf-viewer. The API is not stable before
-version 1.0. Licence: MIT.
+Source and documentation: https://github.com/ramanacr/pdf-viewer. Semantic Versioning: no breaking change to the public API before version 2.0. Licence: MIT.

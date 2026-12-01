@@ -50,6 +50,7 @@ jobs:
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      baseline: ${{ steps.version.outputs.baseline }}
 
     steps:
     - name: Checkout Repository
@@ -87,12 +88,25 @@ jobs:
         if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') { throw "'$version' is not a package version (e.g. 0.1.0 or 0.1.0-preview.1)." }
         "version=$version" >> $env:GITHUB_OUTPUT
         Write-Host "Package version: $version"
+        # The API baseline (docs/developers.md, "Versions and releases"): from 1.0.0 on, each pack
+        # is compared with the last stable release (the highest engine-vX.Y.Z tag before this
+        # version) and fails on a breaking change. A new major version may break, so it has none.
+        $current = [version]($version -replace '-.*$', '')
+        $stable = git tag --list 'engine-v*' |
+            Where-Object { $_ -match '^engine-v[0-9]+\.[0-9]+\.[0-9]+$' } |
+            ForEach-Object { [version]$_.Substring('engine-v'.Length) } |
+            Where-Object { $_ -lt $current -or ($version -like '0.0.0-*') } |
+            Sort-Object | Select-Object -Last 1
+        $baseline = ''
+        if ($stable -and ($version -like '0.0.0-*' -or $stable.Major -eq $current.Major)) { $baseline = "$stable" }
+        "baseline=$baseline" >> $env:GITHUB_OUTPUT
+        Write-Host "API baseline: $(if ($baseline) { $baseline } else { 'none' })"
 
     - name: Pack
       shell: pwsh
       run: |
         foreach ($project in "PdfEngine.Abstractions", "PdfEngine.Vector", "PdfEngine.Vector.Skia") {
-          dotnet pack "src/$project/$project.csproj" --configuration Release --output artifacts/packages "-p:PdfEngineVersion=${{ steps.version.outputs.version }}"
+          dotnet pack "src/$project/$project.csproj" --configuration Release --output artifacts/packages "-p:PdfEngineVersion=${{ steps.version.outputs.version }}" "-p:PdfEngineBaselineVersion=${{ steps.version.outputs.baseline }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
         Get-ChildItem artifacts/packages | ForEach-Object { "$($_.Name) ($($_.Length) bytes)" }
@@ -167,7 +181,7 @@ jobs:
       shell: pwsh
       run: |
         foreach ($project in "PdfEngine.Abstractions", "PdfEngine.Vector", "PdfEngine.Vector.Skia") {
-          dotnet pack "src/$project/$project.csproj" --configuration Release --output artifacts/packages "-p:PdfEngineVersion=${{ needs.pack.outputs.version }}"
+          dotnet pack "src/$project/$project.csproj" --configuration Release --output artifacts/packages "-p:PdfEngineVersion=${{ needs.pack.outputs.version }}" "-p:PdfEngineBaselineVersion=${{ needs.pack.outputs.baseline }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
 

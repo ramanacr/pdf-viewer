@@ -43,10 +43,10 @@ See the [examples]({{ '/sdk/examples/' | relative_url }}).
 
 ## Use the engine in a .NET app
 
-The engine is also a set of NuGet packages (preview):
+The engine is also a set of NuGet packages (stable since 1.0):
 
 ```shell
-dotnet add package PdfEngine.Vector.Skia --prerelease
+dotnet add package PdfEngine.Vector.Skia
 ```
 
 Read [Use the engine as a library](developers.md) and the [API reference]({{ '/api/' | relative_url }}).

@@ -2,13 +2,14 @@
 
 ## Install
 
-The packages target `net9.0`. `PdfEngine.Vector.Skia` brings the other two packages with it.
+The packages target `net9.0` and `net10.0`. `PdfEngine.Vector.Skia` brings the other two packages with it.
 
 ```shell
-dotnet add package PdfEngine.Vector.Skia --prerelease
+dotnet add package PdfEngine.Vector.Skia
 ```
 
-Until the first release on nuget.org, the packages are a build artifact of the
+The packages are on [nuget.org](https://www.nuget.org/packages/PdfEngine.Vector.Skia). A build of
+`main` is also an artifact of the
 [Engine Packages workflow](https://github.com/ramanacr/pdf-viewer/actions/workflows/packages.yml).
 To make them yourself:
 
