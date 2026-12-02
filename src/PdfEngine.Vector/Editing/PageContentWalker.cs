@@ -69,6 +69,14 @@ internal sealed class ContentGlyph
     /// (the same point for all the unit's glyphs).
     /// </summary>
     public PdfPoint Origin => TateChuYoko is { } head && !ReferenceEquals(head, this) ? head.Origin : new(Matrix.E + Anchor.X, Matrix.F + Anchor.Y);
+
+    /// <summary>The same glyph in another style (the look a format edit gives the characters that take this one's).</summary>
+    public ContentGlyph WithStyle(GlyphStyle style)
+    {
+        var copy = (ContentGlyph)MemberwiseClone();
+        copy.Style = style;
+        return copy;
+    }
 }
 
 /// <summary>A marked-content sequence with /ActualText: the text its glyphs read as, together.</summary>

@@ -11,9 +11,47 @@ namespace PdfEngine.Vector.Editing;
 /// <param name="FontFamily">An installed family that looks like the font (for showing the text while it is edited), when there is one.</param>
 /// <param name="Color">Fill colour as RGB, 0..1.</param>
 /// <param name="AngleDegrees">Direction of the baseline in user space, counter-clockwise from +x.</param>
+/// <remarks>The look fields (<paramref name="FontName"/> to <paramref name="Color"/>) are those of the paragraph's first character; <see cref="Runs"/> has the look of every character.</remarks>
 public sealed record PdfEditableText(
     int Id, string Text, PdfRect Bounds, IReadOnlyList<PdfRect> LineBounds, string FontName, string? FontFamily, double FontSize,
-    bool Bold, bool Italic, IReadOnlyList<double> Color, PdfTextAlignment Alignment, double AngleDegrees, double LineSpacing, bool Vertical = false);
+    bool Bold, bool Italic, IReadOnlyList<double> Color, PdfTextAlignment Alignment, double AngleDegrees, double LineSpacing, bool Vertical = false)
+{
+    /// <summary>
+    /// <see cref="Text"/> as runs of one look each, in order and covering all of it: consecutive
+    /// characters drawn in the same font, size, weight, slant and colour. A space or line break is
+    /// part of the run before it.
+    /// </summary>
+    public IReadOnlyList<PdfTextRun> Runs { get; init; } = Array.Empty<PdfTextRun>();
+}
+
+/// <summary>Characters <paramref name="Start"/> to <paramref name="Start"/> + <paramref name="Length"/> of a paragraph's text, all drawn with one look.</summary>
+/// <param name="FontName">The font's name in the document (without a subset prefix).</param>
+/// <param name="FontFamily">An installed family that looks like the font, when there is one (as <see cref="PdfEditableText.FontFamily"/>).</param>
+/// <param name="FontSize">The em height in user units.</param>
+/// <param name="Color">Fill colour as RGB, 0..1.</param>
+public sealed record PdfTextRun(int Start, int Length, string FontName, string? FontFamily, double FontSize, bool Bold, bool Italic, IReadOnlyList<double> Color);
+
+/// <summary>
+/// A look to give characters, for <see cref="PdfFormatText"/> and <see cref="PdfReplaceText.Styles"/>.
+/// What is null stays as each character has it. A weight, slant or family the document's font for a
+/// character does not have is written in the matching installed font, embedded as a subset.
+/// </summary>
+public sealed record PdfTextStyle
+{
+    /// <summary>An installed font family, such as "Arial".</summary>
+    public string? FontFamily { get; init; }
+    /// <summary>The em height in user units (as <see cref="PdfTextRun.FontSize"/>).</summary>
+    public double? Size { get; init; }
+    /// <summary>A bold face (true) or a regular weight (false).</summary>
+    public bool? Bold { get; init; }
+    /// <summary>An italic face (true) or an upright one (false).</summary>
+    public bool? Italic { get; init; }
+    /// <summary>Fill colour as RGB, 0..1.</summary>
+    public IReadOnlyList<double>? Color { get; init; }
+}
+
+/// <summary>Characters <paramref name="Start"/> to <paramref name="Start"/> + <paramref name="Length"/> of a text, to be given <paramref name="Style"/>.</summary>
+public sealed record PdfStyledRange(int Start, int Length, PdfTextStyle Style);
 
 /// <summary>An image the page draws, that can be moved, resized, replaced or deleted.</summary>
 /// <param name="Placement">The image's unit square to user space.</param>
@@ -28,7 +66,21 @@ public enum PdfEditTarget { Text, Image }
 public abstract record PdfContentEdit(int PageNumber);
 
 /// <summary>A paragraph's text replaced; it reflows within its width, keeping its fonts, sizes and colours.</summary>
-public sealed record PdfReplaceText(int PageNumber, int TextId, string NewText) : PdfContentEdit(PageNumber);
+public sealed record PdfReplaceText(int PageNumber, int TextId, string NewText) : PdfContentEdit(PageNumber)
+{
+    /// <summary>
+    /// New looks for ranges of <see cref="NewText"/> (offsets in it), applied in order: their
+    /// characters take the style given over the look they would have had. Null: none.
+    /// </summary>
+    public IReadOnlyList<PdfStyledRange>? Styles { get; init; }
+}
+
+/// <summary>
+/// A new look for characters <paramref name="Start"/> to <paramref name="Start"/> + <paramref name="Length"/>
+/// of a paragraph's <see cref="PdfEditableText.Text"/>: the same text, re-laid within the paragraph
+/// as a <see cref="PdfReplaceText"/> of its own text with that range styled.
+/// </summary>
+public sealed record PdfFormatText(int PageNumber, int TextId, int Start, int Length, PdfTextStyle Style) : PdfContentEdit(PageNumber);
 
 /// <summary>A paragraph or image moved, resized or turned: <paramref name="Transform"/> maps its current user-space position to the new one.</summary>
 public sealed record PdfTransformContent(int PageNumber, PdfEditTarget Target, int Id, PdfMatrix Transform) : PdfContentEdit(PageNumber);
@@ -74,6 +126,45 @@ public enum PdfTateChuYoko
     /// <summary>Likewise, runs of up to three digits.</summary>
     UpToThree,
 }
+
+/// <summary>
+/// An edited paragraph laid out as <see cref="PdfContentEditor.Apply"/> would write it
+/// (<see cref="PdfContentEditor.Preview"/>): its lines and a caret stop for every position in its text,
+/// so an editor can draw the caret and the selection on the page and hit-test clicks. All points are in
+/// default user space. "Along" a line is the direction of writing (down a column in vertical text) and
+/// "up" is across it: the ascent side of the baseline (a column's right side, from its centre line).
+/// </summary>
+public sealed class PdfTextPreview
+{
+    /// <summary>The text as laid out (line breaks as '\n', tabs as spaces, Unicode composed): what the indexes count.</summary>
+    public required string Text { get; init; }
+    /// <summary>The paragraph's lines in order, the ones the edit leaves as they are included.</summary>
+    public IReadOnlyList<PdfPreviewLine> Lines { get; init; } = Array.Empty<PdfPreviewLine>();
+    /// <summary>One for every caret position, 0 to <see cref="Text"/>.Length, in order.</summary>
+    public IReadOnlyList<PdfCaretStop> Carets { get; init; } = Array.Empty<PdfCaretStop>();
+    /// <summary>The laid-out paragraph: its lines' boxes together.</summary>
+    public PdfRect Bounds { get; init; }
+    /// <summary>The paragraph now reaches past where its last line used to end (below it, or beyond the last column).</summary>
+    public bool Overflows { get; init; }
+    /// <summary>What <see cref="PdfContentEditor.Apply"/> would warn about (characters no font has).</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+}
+
+/// <summary>A line of a <see cref="PdfTextPreview"/>: characters <paramref name="Start"/> to <paramref name="Start"/> + <paramref name="Length"/> of its text (the space it wraps after, or the line break after it, not included).</summary>
+/// <param name="BaselineStart">Where the line's baseline (a column's centre line) starts, at its first edge along the line.</param>
+/// <param name="BaselineEnd">And where it ends, at its last edge.</param>
+/// <param name="Ascent">How far the line reaches up from the baseline, in user units.</param>
+/// <param name="Descent">How far it reaches down, in user units (positive).</param>
+/// <param name="Bounds">The line's box.</param>
+public sealed record PdfPreviewLine(int Start, int Length, PdfPoint BaselineStart, PdfPoint BaselineEnd, double Ascent, double Descent, PdfRect Bounds);
+
+/// <summary>
+/// Where the caret goes before character <paramref name="Index"/> (after the last one, for the text's
+/// length): on line <paramref name="Line"/>, at <paramref name="Baseline"/>, drawn from <paramref name="Bottom"/>
+/// to <paramref name="Top"/>. A position where a line wraps is at the start of the next line; one
+/// before the space it wraps after or before a line break, at the end of its line.
+/// </summary>
+public sealed record PdfCaretStop(int Index, int Line, PdfPoint Baseline, PdfPoint Top, PdfPoint Bottom);
 
 /// <summary>Options for <see cref="PdfContentEditor.Apply"/>: where fonts for new characters come from, and vertical-text rules.</summary>
 public sealed class PdfContentEditOptions

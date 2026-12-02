@@ -20,6 +20,13 @@ internal sealed class BlockLayout
 {
     private readonly TextBlock _b;
     private readonly PageSession _session;
+    // Characters of the new text a style gives a new look: never drawn with their old glyphs.
+    private bool[] _styled = Array.Empty<bool>();
+    // Templates in a new look (by the template and the style), and what each was made from.
+    private readonly Dictionary<(ContentGlyph, PdfTextStyle), ContentGlyph> _restyled = new();
+    private readonly Dictionary<ContentGlyph, (ContentGlyph From, PdfTextStyle Style)> _restyledFrom = new(ReferenceEqualityComparer.Instance);
+    // Restyled templates whose document font is not the face asked for: the installed face they are written in.
+    private readonly Dictionary<ContentGlyph, (string? Family, bool Bold, bool Italic)> _faces = new(ReferenceEqualityComparer.Instance);
 
     public BlockLayout(TextBlock block, PageSession session)
     {
@@ -34,7 +41,7 @@ internal sealed class BlockLayout
         public double Width; // user units along the baseline
         public double UserScale = 1; // text space to user space along the baseline
         public bool Space, BreakAfter;
-        public int End; // index in the new text after this item
+        public int Start, End; // indexes in the new text of this item's first character and of the one after it
         public int OldLine = -1, OldIndex = -1; // an old glyph drawn again: where it was
         /// <summary>A shaped word (right-to-left or cursive): its glyphs in drawing order, each at its offset along the baseline.</summary>
         public List<(OutGlyph Glyph, double Offset, double Rise)>? Cluster;
@@ -45,13 +52,24 @@ internal sealed class BlockLayout
         public bool Sideways;
     }
 
-    public (HashSet<ContentGlyph> Gone, List<OutGlyph> Output) Layout(string newText)
+    /// <summary>
+    /// Lays out <paramref name="newText"/>, its <paramref name="styles"/> ranges (offsets in it) in
+    /// their new looks: what to take out of the page and draw instead, and where every character goes.
+    /// </summary>
+    public LayoutResult Layout(string newText, IReadOnlyList<PdfStyledRange>? styles = null)
     {
-        var gone = new HashSet<ContentGlyph>();
-        var output = new List<OutGlyph>();
+        var result = new LayoutResult { Text = LayoutResult.Normalize(newText, out int[] map) };
+        var gone = result.Gone;
+        var output = result.Output;
+        var slots = result.Slots;
         string oldText = _b.Text;
-        string text = newText.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\t', ' ').Normalize(NormalizationForm.FormC);
-        if (text == oldText) return (gone, output);
+        string text = result.Text;
+        int n = _b.Lines.Count;
+        double size = _b.Lines.Max(l => l.Size);
+        double pitch = n >= 2 ? _b.Pitch : 1.2 * size;
+        double Base(int i) => i < n ? Dot(Sub(_b.Lines[i].Glyphs[0].Origin, _b.Origin), _b.V) : Base(n - 1) - pitch * (i - n + 1);
+        double StartOf(int i) => Dot(Sub(_b.Lines[i].Glyphs[0].Origin, _b.Origin), _b.U);
+        bool pointText = n == 1;
 
         var (o2n, n2o) = CharDiff.Map(oldText, text);
         var changed = new bool[oldText.Length + 1];
@@ -62,34 +80,48 @@ internal sealed class BlockLayout
             if (n2o[j] >= 0) nextOld = n2o[j];
             else changed[nextOld] = true;
         }
-        int firstChanged = Array.IndexOf(changed, true), lastChanged = Array.LastIndexOf(changed, true);
-        if (firstChanged < 0) return (gone, output);
-        int n = _b.Lines.Count;
         int LineOf(int k)
         {
             int line = 0;
             for (int i = 0; i < n; i++) if (_b.LineStarts[i] <= k) line = i;
             return line;
         }
-        int f = LineOf(firstChanged);
 
         // The look of each new character.
         var template = new ContentGlyph?[text.Length];
         for (int j = 0; j < text.Length; j++)
             template[j] = n2o[j] >= 0 ? TemplateOfOld(n2o[j]) : j > 0 ? template[j - 1] : null;
-        var firstTemplate = template.FirstOrDefault(t => t != null) ?? _b.Lines[f].Glyphs[0];
+        int firstEdited = Array.IndexOf(changed, true);
+        var firstTemplate = template.FirstOrDefault(t => t != null) ?? _b.Lines[firstEdited >= 0 ? LineOf(firstEdited) : 0].Glyphs[0];
         for (int j = 0; j < text.Length && template[j] == null; j++) template[j] = firstTemplate;
         // Characters typed after a tate-chu-yoko unit, other than more of it, look like the column.
         for (int j = 0; j < text.Length; j++)
             if (n2o[j] < 0 && template[j]!.TateChuYoko != null && !IsUnitChar(text[j])) template[j] = ColumnTemplate(template[j]!);
+        // Styled ranges: their characters take the new look over it, and are drawn again in it.
+        _styled = new bool[text.Length];
+        foreach (var range in styles ?? Array.Empty<PdfStyledRange>())
+        {
+            int from = map[Math.Clamp(range.Start, 0, newText.Length)], to = map[Math.Clamp(range.Start + Math.Max(range.Length, 0), 0, newText.Length)];
+            for (int j = from; j < to; j++)
+            {
+                var restyled = Restyle(template[j]!, range.Style);
+                if (ReferenceEquals(restyled, template[j])) continue;
+                template[j] = restyled;
+                _styled[j] = true;
+                if (n2o[j] >= 0) changed[n2o[j]] = true;
+            }
+        }
 
-        double size = _b.Lines.Max(l => l.Size);
-        double pitch = n >= 2 ? _b.Pitch : 1.2 * size;
-        double Base(int i) => i < n ? Dot(Sub(_b.Lines[i].Glyphs[0].Origin, _b.Origin), _b.V) : Base(n - 1) - pitch * (i - n + 1);
-        double StartOf(int i) => Dot(Sub(_b.Lines[i].Glyphs[0].Origin, _b.Origin), _b.U);
-        bool pointText = n == 1;
+        int firstChanged = Array.IndexOf(changed, true), lastChanged = Array.LastIndexOf(changed, true);
+        if (firstChanged < 0)
+        {
+            for (int i = 0; i < n; i++) OldSlots(slots, i, i, 0, 0);
+            return result;
+        }
+        int f = LineOf(firstChanged);
+        for (int i = 0; i < f; i++) OldSlots(slots, i, i, 0, 0);
 
-        int p = _b.LineStarts[f], li = f, sync = -1;
+        int p = _b.LineStarts[f], li = f, sync = -1, syncAt = -1;
         while (p < text.Length && sync < 0)
         {
             int segEnd = text.IndexOf('\n', p);
@@ -104,7 +136,7 @@ internal sealed class BlockLayout
                 if (li > f && pos < text.Length && n2o[pos] >= 0 && n2o[pos] > lastChanged)
                 {
                     int j = _b.LineStarts.IndexOf(n2o[pos]);
-                    if (j > 0) { sync = j; break; }
+                    if (j > 0) { sync = j; syncAt = pos; break; }
                 }
                 if (ii >= items.Count && !(firstOfSegment && items.Count == 0)) break;
 
@@ -152,6 +184,9 @@ internal sealed class BlockLayout
                     _ => start,
                 };
                 double t = Base(li), x0 = s0;
+                // Where the line starts in the text, for a caret on it when it is empty.
+                var (ascent, descent) = LayoutResult.Extent(pos < text.Length ? template[pos]! : template.LastOrDefault() ?? _b.Lines[Math.Min(li, n - 1)].Glyphs[0], _b.Vertical);
+                slots.Add(new LayoutSlot(pos, pos, li, s0, s0, t, ascent, descent));
                 // Right-to-left words typed into left-to-right text are drawn in reading order's reverse.
                 if (line.Any(x => x.Level > 0)) line = Bidi.Reorder(line, x => x.Level);
                 foreach (var item in line)
@@ -171,6 +206,9 @@ internal sealed class BlockLayout
                     }
                     if (item.Glyph != null) Place(item.Glyph, x0);
                     if (item.Cluster != null) foreach (var (glyph, offset, rise) in item.Cluster) Place(glyph, x0 + offset, rise);
+                    (ascent, descent) = LayoutResult.Extent(item.Template, _b.Vertical);
+                    bool rtl = (item.Level & 1) != 0;
+                    slots.Add(new LayoutSlot(item.Start, item.End, li, rtl ? x0 + item.Width : x0, rtl ? x0 : x0 + item.Width, t, ascent, descent));
                     x0 += item.Width;
                 }
                 li++;
@@ -187,6 +225,7 @@ internal sealed class BlockLayout
         if (sync >= 0)
         {
             double shift = Base(li) - Base(sync);
+            for (int i = sync; i < n; i++) OldSlots(slots, i, li + i - sync, syncAt - _b.LineStarts[sync], shift);
             if (li != sync || Math.Abs(shift) > 1e-6)
             {
                 for (int i = sync; i < n; i++)
@@ -199,7 +238,48 @@ internal sealed class BlockLayout
                     }
             }
         }
-        return (gone, output);
+        return result;
+    }
+
+    /// <summary>
+    /// Where the characters of old line <paramref name="i"/>, kept as they are, are drawn: as line
+    /// <paramref name="line"/> of the new layout, their indexes in the new text <paramref name="offset"/>
+    /// on from the old ones, moved <paramref name="shift"/> across the lines. The characters of a glyph
+    /// share its advance (a ligature); a gap between words runs from the glyph before it to the one after.
+    /// </summary>
+    private void OldSlots(List<LayoutSlot> slots, int i, int line, int offset, double shift)
+    {
+        var glyphs = _b.Lines[i].Glyphs;
+        int from = _b.LineStarts[i], to = i + 1 < _b.Lines.Count ? _b.LineStarts[i + 1] : _b.Chars.Count;
+        while (to > from && _b.Chars[to - 1].Separator) to--;
+        double t = Dot(Sub(glyphs[0].Origin, _b.Origin), _b.V) + shift;
+        var levels = _b.Vertical ? null : Bidi.Levels(_b.Text[from..to], Bidi.ParagraphLevel(_b.Text));
+        var edges = new (double Lead, double Trail)?[to - from];
+        for (int k = from; k < to;)
+        {
+            int glyph = _b.Chars[k].Glyph, e = k + 1;
+            if (glyph < 0) { k++; continue; }
+            while (e < to && _b.Chars[e].Glyph == glyph) e++;
+            var g = glyphs[glyph];
+            double s = Dot(Sub(g.Origin, _b.Origin), _b.U), w = UserAdvance(g);
+            bool rtl = levels != null && (levels[k - from] & 1) != 0;
+            double lead = rtl ? s + w : s, step = (rtl ? -w : w) / (e - k);
+            for (int c = k; c < e; c++) edges[c - from] = (lead + step * (c - k), lead + step * (c - k + 1));
+            k = e;
+        }
+        for (int k = from; k < to; k++)
+        {
+            var g = _b.Chars[k].Glyph >= 0 ? glyphs[_b.Chars[k].Glyph] : glyphs[0];
+            if (edges[k - from] is not { } edge)
+            {
+                double before = k > from && edges[k - from - 1] is { } b ? b.Trail : edges.FirstOrDefault(x => x != null)?.Lead ?? 0;
+                double next = k + 1 < to && edges[k + 1 - from] is { } a ? a.Lead : before;
+                edge = (before, next);
+                if (k > from && _b.Chars[k - 1].Glyph >= 0) g = glyphs[_b.Chars[k - 1].Glyph];
+            }
+            var (ascent, descent) = LayoutResult.Extent(g, _b.Vertical);
+            slots.Add(new LayoutSlot(k + offset, k + 1 + offset, line, edge.Lead, edge.Trail, t, ascent, descent));
+        }
     }
 
     private static PdfPoint Sub(PdfPoint a, PdfPoint b) => new(a.X - b.X, a.Y - b.Y);
@@ -216,12 +296,71 @@ internal sealed class BlockLayout
         return _b.Lines[line].Glyphs[0];
     }
 
+    private bool Styled(int from, int to)
+    {
+        for (int j = from; j < to; j++) if (_styled[j]) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// A template in a new look: <paramref name="style"/> over the template's own. A new size scales
+    /// the font size (the text matrix stays: the glyphs grow on the same baseline); a new colour is set
+    /// after the template's own colours. A weight, slant or family that is not the face of the
+    /// template's document font is noted for <see cref="Want"/>: its characters are then written in the
+    /// installed face of that family (by default the installed one that looks like the document's
+    /// font) with that weight and slant. The template itself when nothing changes.
+    /// </summary>
+    private ContentGlyph Restyle(ContentGlyph template, PdfTextStyle style)
+    {
+        if (_restyled.TryGetValue((template, style), out var done)) return done;
+        var st = template.Style;
+        var look = st;
+        double em = EmHeight(template);
+        if (style.Size is > 0 and double size && em > 1e-9 && Math.Abs(size - em) > 1e-6 * size)
+            look = look with { FontSize = st.FontSize * size / em };
+        if (style.Color is { Count: >= 3 } color)
+        {
+            var rgb = color.Take(3).Select(c => Math.Clamp(c, 0, 1)).ToArray();
+            if (!rgb.SequenceEqual(st.FillRgb))
+            {
+                string fill = $"{PageContentWalker.F(rgb[0])} {PageContentWalker.F(rgb[1])} {PageContentWalker.F(rgb[2])} rg ";
+                look = look with { FillRgb = rgb, StateOps = st.StateOps + fill, ColorOps = st.ColorOps + fill };
+            }
+        }
+        // The face it has: the one asked for before, or its document font's.
+        bool asked = _faces.TryGetValue(template, out var had);
+        var (name, ownBold, ownItalic) = asked ? (had.Family ?? string.Empty, had.Bold, had.Italic) : PdfContentEditor.FaceOf(st);
+        bool bold = style.Bold ?? ownBold, italic = style.Italic ?? ownItalic;
+        bool sameFamily = style.FontFamily is not { Length: > 0 } family || (asked ? string.Equals(family, had.Family, StringComparison.OrdinalIgnoreCase) : IsFamilyOf(st, family));
+        bool face = asked || !sameFamily || bold != ownBold || italic != ownItalic;
+        if (ReferenceEquals(look, st) && !face) return _restyled[(template, style)] = template;
+
+        var result = template.WithStyle(look);
+        if (face)
+            _faces[result] = (!sameFamily ? style.FontFamily : asked ? had.Family : PdfContentEditor.InstalledFamily(st, _session.Catalog), bold, italic);
+        _restyledFrom[result] = (template, style);
+        return _restyled[(template, style)] = result;
+    }
+
+    // A family the document's font is: by its name ("Helvetica-Bold" is Helvetica) or the installed family that stands in for it.
+    private bool IsFamilyOf(GlyphStyle style, string family)
+    {
+        static string Key(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        return Key(PdfContentEditor.FaceOf(style).Name).StartsWith(Key(family), StringComparison.Ordinal)
+            || string.Equals(PdfContentEditor.InstalledFamily(style, _session.Catalog), family, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The face characters in a template's look are written in when its document font cannot: the one a format edit asked for, or the font's own weight and slant.</summary>
+    private (string? Family, bool Bold, bool Italic) Want(ContentGlyph template) =>
+        _faces.TryGetValue(template, out var face) ? face : (null, template.Style.Font?.IsBold ?? false, template.Style.Font?.IsItalic ?? false);
+
     /// <summary>The glyphs (and word gaps) for text[from..to).</summary>
     private List<Item> Items(string text, int from, int to, int[] n2o, ContentGlyph[] template)
     {
         var items = new List<Item>();
         // A word the document's font cannot write in full is written entirely in the installed
-        // font: one design per word, never letters of two fonts side by side.
+        // font: one design per word, never letters of two fonts side by side. So is a word with
+        // letters a format edit gives a face the document's font is not.
         var installedWords = new bool[to - from];
         for (int ws = from; ws < to;)
         {
@@ -232,7 +371,7 @@ internal sealed class BlockLayout
             for (int k = ws; k < we && whole;)
             {
                 int len = StringInfo.GetNextTextElementLength(text, k);
-                if (_session.Encoder(template[k].Style.Font) is not { } enc || !enc.TryEncode(text.Substring(k, len), out _, out _)) whole = false;
+                if (_faces.ContainsKey(template[k]) || _session.Encoder(template[k].Style.Font) is not { } enc || !enc.TryEncode(text.Substring(k, len), out _, out _)) whole = false;
                 k += len;
             }
             // A cursive or Indic word that changed is shaped again as a whole, in an installed font:
@@ -257,7 +396,7 @@ internal sealed class BlockLayout
             bool installedWord = installedWords[j - from];
             if (_b.Vertical)
             {
-                if (j >= intactUntil && IntactUnit(text, j, from, to, n2o) is int unitEnd) intactUntil = unitEnd;
+                if (j >= intactUntil && IntactUnit(text, j, from, to, n2o) is int unitEnd && !Styled(j, unitEnd)) intactUntil = unitEnd;
                 if (j >= intactUntil && units!.TryGetValue(j, out int runEnd) && TateChuYokoItem(text[j..runEnd], template[j], installedWord, runEnd) is { } unit)
                 {
                     unit.Level = levels[j - from];
@@ -273,7 +412,7 @@ internal sealed class BlockLayout
                 continue;
             }
             // An old glyph, all of whose characters are still there in order: drawn as it was.
-            if (!installedWord && n2o[j] >= 0 && Reusable(n2o[j], j, to, n2o) is { } reuse && (reuse.Glyph.TateChuYoko == null || j < intactUntil))
+            if (!installedWord && n2o[j] >= 0 && Reusable(n2o[j], j, to, n2o) is { } reuse && !Styled(j, j + reuse.Length) && (reuse.Glyph.TateChuYoko == null || j < intactUntil))
             {
                 var m = reuse.Glyph.Matrix;
                 var reused = new Item
@@ -312,14 +451,14 @@ internal sealed class BlockLayout
             bool vertical = style.Vertical;
             // Text space to user space along the line: the x axis, or down the column.
             double userScale = vertical ? Math.Sqrt(tmpl.Matrix.C * tmpl.Matrix.C + tmpl.Matrix.D * tmpl.Matrix.D) : Math.Sqrt(tmpl.Matrix.A * tmpl.Matrix.A + tmpl.Matrix.B * tmpl.Matrix.B);
-            bool bold = style.Font?.IsBold ?? false, italic = style.Font?.IsItalic ?? false;
+            var (family, bold, italic) = Want(tmpl);
             var item = new Item
             {
                 Template = tmpl, Space = space, BreakAfter = element is "-" or "‐" or "–", End = j + length, UserScale = userScale,
                 // Next to an old sideways glyph, on its baseline.
                 UserShift = new PdfPoint(-tmpl.Anchor.X, -tmpl.Anchor.Y),
             };
-            var wordInstalled = installedWord && !space ? _session.EncodeWithInstalled(element, style, bold, italic, vertical) : null;
+            var wordInstalled = installedWord && !space ? _session.EncodeWithInstalled(element, style, bold, italic, vertical, family) : null;
             if (wordInstalled is { } inWord)
             {
                 if (vertical) Upright(item, inWord, style, userScale, element);
@@ -352,7 +491,7 @@ internal sealed class BlockLayout
             {
                 item.Width = _b.WordGap; // the font has no space: the gap alone separates the words
             }
-            else if (_session.EncodeWithInstalled(element, style, bold, italic, vertical) is { } installed)
+            else if (_session.EncodeWithInstalled(element, style, bold, italic, vertical, family) is { } installed)
             {
                 if (vertical) Upright(item, installed, style, userScale, element);
                 else
@@ -372,6 +511,7 @@ internal sealed class BlockLayout
             items.Add(item);
             j += length;
         }
+        for (int k = 0; k < items.Count; k++) items[k].Start = k == 0 ? from : items[k - 1].End;
         Kern(items);
         return items;
     }
@@ -401,8 +541,9 @@ internal sealed class BlockLayout
         {
             var column = template.Sideways ? ColumnTemplate(template) : template;
             var style = column.Style;
-            bool encodes = _session.Encoder(style.Font) is { } enc && enc.TryEncode(element, out _, out _);
-            return !encodes && !_session.HasVerticalForm(element, style, style.Font?.IsBold ?? false, style.Font?.IsItalic ?? false);
+            var (family, bold, italic) = Want(column);
+            bool encodes = !_faces.ContainsKey(column) && _session.Encoder(style.Font) is { } enc && enc.TryEncode(element, out _, out _);
+            return !encodes && !_session.HasVerticalForm(element, style, bold, italic, family);
         }
         return true;
     }
@@ -484,7 +625,7 @@ internal sealed class BlockLayout
         double fs = cs.FontSize;
         var m = column.Matrix;
         double userScale = Math.Sqrt(m.C * m.C + m.D * m.D), across = Math.Sqrt(m.A * m.A + m.B * m.B);
-        bool bold = cs.Font?.IsBold ?? false, italic = cs.Font?.IsItalic ?? false;
+        var (family, bold, italic) = Want(column);
         if (run.Length == 1 && char.IsAsciiDigit(run[0]) && !installedWord && cs.Font is { } vfont && _session.Encoder(vfont) is { } own
             && own.TryEncode(((char)(run[0] - '0' + 0xFF10)).ToString(), out var full, out _))
         {
@@ -515,7 +656,7 @@ internal sealed class BlockLayout
             (glyphs, style, centre) = (again, template.Style with { Scaling = cs.Scaling }, SidewaysCentre(template.Style.Font));
         else if (!installedWord && Encode(cs.Font) is { } own2 && _session.HorizontalForm(cs) is { } horizontal)
             (glyphs, style, centre) = (own2, horizontal, SidewaysCentre(cs.Font));
-        else if (_session.EncodeUnitWithInstalled(run, cs, bold, italic) is { } installed)
+        else if (_session.EncodeUnitWithInstalled(run, cs, bold, italic, family) is { } installed)
             (glyphs, style, centre) = (installed.Glyphs, installed.Style, _session.SidewaysCentre(installed.Style.FontResource));
         else return null;
 
@@ -542,6 +683,8 @@ internal sealed class BlockLayout
     /// <summary>The upright glyph of the column a sideways glyph is in, nearest to it: the look of upright characters typed next to it.</summary>
     private ContentGlyph ColumnTemplate(ContentGlyph sideways)
     {
+        // A restyled glyph's column, in the same new look.
+        if (_restyledFrom.TryGetValue(sideways, out var restyled)) return Restyle(ColumnTemplate(restyled.From), restyled.Style);
         foreach (var line in _b.Lines.OrderBy(l => l.Glyphs.Contains(sideways) ? 0 : 1))
         {
             int at = line.Glyphs.IndexOf(sideways);
@@ -568,7 +711,7 @@ internal sealed class BlockLayout
         {
             (code, w0, turned, centre) = (own, ownWidth, horizontal, SidewaysCentre(style.Font));
         }
-        else if (element != " " && _session.EncodeWithInstalled(element, style, style.Font?.IsBold ?? false, style.Font?.IsItalic ?? false) is { } installed)
+        else if (element != " " && Want(column) is var (family, bold, italic) && _session.EncodeWithInstalled(element, style, bold, italic, family: family) is { } installed)
         {
             (code, w0, turned, centre) = (installed.Code, installed.Width0, installed.Style, _session.SidewaysCentre(installed.Style.FontResource));
         }
@@ -613,10 +756,10 @@ internal sealed class BlockLayout
         bool rtl = word.Any(IsRightToLeft);
         if (!rtl && !word.Any(IsIndic)) return null;
         var style = template.Style;
-        bool bold = style.Font?.IsBold ?? false, italic = style.Font?.IsItalic ?? false;
+        var (family, bold, italic) = Want(template);
         // Only faces whose character maps have the word's characters are loaded.
         int[] needed = word.Where(c => !char.IsSurrogate(c) && char.GetUnicodeCategory(c) != UnicodeCategory.Format).Select(c => (int)c).Distinct().ToArray();
-        var builder = _session.Chain(style.Font, bold, italic, characters: needed).FirstOrDefault(b => word.All(c => char.IsSurrogate(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format || b.Font.GlyphFor(c) > 0));
+        var builder = _session.Chain(style.Font, bold, italic, characters: needed, family: family).FirstOrDefault(b => word.All(c => char.IsSurrogate(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format || b.Font.GlyphFor(c) > 0));
         if (builder == null) return null;
         double userScale = Math.Sqrt(template.Matrix.A * template.Matrix.A + template.Matrix.B * template.Matrix.B);
         var shapedStyle = style with { FontResource = builder.ResourceName, Font = null, WordSpacing = 0 };

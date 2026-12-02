@@ -59,6 +59,35 @@ public static class PdfContentEditor
         return new PdfContentEditResult { Bytes = bytes, Warnings = warnings.Distinct().ToList(), EmbeddedFonts = embedded.Distinct().ToList() };
     }
 
+    /// <summary>
+    /// Lays paragraph <paramref name="textId"/> of a page out with new text, as <see cref="Apply"/> would
+    /// write it in a <see cref="PdfReplaceText"/> with <paramref name="styles"/> (a format edit is its own
+    /// text with one styled range), without writing anything: the lines, a caret stop for every position
+    /// and whether the paragraph now reaches past its old end. The same layout, with the same fonts; fonts
+    /// it loads to measure with are not embedded anywhere, and the document is not changed.
+    /// </summary>
+    /// <remarks>
+    /// Left-to-right text has exact stops. Right to left, the stops of a run step backwards along the
+    /// baseline, and where runs of the two directions meet the stop is that of the character after the
+    /// boundary. In a column the stops run down its centre line; digits set together in one slot
+    /// (tate-chu-yoko) have theirs at the slot's top.
+    /// </remarks>
+    /// <param name="textId">A paragraph's <see cref="PdfEditableText.Id"/> from <see cref="Read"/>.</param>
+    /// <param name="styles">New looks for ranges of <paramref name="newText"/>, as <see cref="PdfReplaceText.Styles"/>.</param>
+    public static PdfTextPreview Preview(PdfVectorDocument document, int pageNumber, int textId, string newText, IReadOnlyList<PdfStyledRange>? styles = null, PdfContentEditOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(newText);
+        var (walker, blocks) = Load(document, pageNumber);
+        if (textId < 0 || textId >= blocks.Count) throw new ArgumentOutOfRangeException(nameof(textId), $"Page {pageNumber} has no paragraph {textId}.");
+        // A session of its own: what it allocates and the objects it makes are dropped with it.
+        int next = PdfIncrementalWriter.NextObjectNumber(document);
+        var warnings = new List<string>();
+        var session = NewSession(document, pageNumber, walker, options?.Fonts ?? SystemFontCatalog.Installed, options?.TateChuYoko ?? PdfTateChuYoko.TwoDigits,
+            () => next++, new Dictionary<int, PdfObject>(), warnings);
+        var block = blocks[textId];
+        return new BlockLayout(block, session).Layout(newText, styles).ToPreview(block, warnings);
+    }
+
     // ------------------------------------------------------------------ reading
 
     private static (PageContentWalker Walker, List<TextBlock> Blocks) Load(PdfVectorDocument document, int pageNumber)
@@ -87,13 +116,66 @@ public static class PdfContentEditor
     private static PdfEditableText Describe(TextBlock b, SystemFontCatalog? fonts)
     {
         var first = b.Lines[0].Glyphs.FirstOrDefault(g => g.Text.Trim().Length > 0) ?? b.Lines[0].Glyphs[0];
-        var font = first.Style.Font;
-        string name = SystemFontCatalog.StripSubset(font?.PostScriptName ?? font?.BaseFont ?? first.Style.FontResource);
+        var (name, bold, italic) = FaceOf(first.Style);
+        return new PdfEditableText(b.Id, b.Text, b.Bounds, b.LineBounds, name, InstalledFamily(first.Style, fonts), b.Lines[0].Size, bold, italic, first.Style.FillRgb,
+            b.Alignment, b.Vertical ? Math.Atan2(b.V.Y, b.V.X) * 180 / Math.PI : Math.Atan2(b.U.Y, b.U.X) * 180 / Math.PI, b.Pitch, b.Vertical)
+        {
+            Runs = Runs(b, fonts),
+        };
+    }
+
+    /// <summary>A font's name (without a subset prefix) and whether it is bold and italic, by its flags or its name.</summary>
+    internal static (string Name, bool Bold, bool Italic) FaceOf(GlyphStyle style)
+    {
+        var font = style.Font;
+        string name = SystemFontCatalog.StripSubset(font?.PostScriptName ?? font?.BaseFont ?? style.FontResource);
         bool bold = (font?.IsBold ?? false) || name.Contains("Bold", StringComparison.OrdinalIgnoreCase) || name.Contains("Black", StringComparison.OrdinalIgnoreCase);
         bool italic = (font?.IsItalic ?? false) || name.Contains("Italic", StringComparison.OrdinalIgnoreCase) || name.Contains("Oblique", StringComparison.OrdinalIgnoreCase);
-        string? family = fonts?.Match(name, bold, italic, font?.IsSerif ?? false, font?.IsFixedPitch ?? false)?.Family;
-        return new PdfEditableText(b.Id, b.Text, b.Bounds, b.LineBounds, name, family, b.Lines[0].Size, bold, italic, first.Style.FillRgb,
-            b.Alignment, b.Vertical ? Math.Atan2(b.V.Y, b.V.X) * 180 / Math.PI : Math.Atan2(b.U.Y, b.U.X) * 180 / Math.PI, b.Pitch, b.Vertical);
+        return (name, bold, italic);
+    }
+
+    /// <summary>The installed family that looks like a style's font, when there is one.</summary>
+    internal static string? InstalledFamily(GlyphStyle style, SystemFontCatalog? fonts)
+    {
+        if (fonts == null) return null;
+        var (name, bold, italic) = FaceOf(style);
+        return fonts.Match(name, bold, italic, style.Font?.IsSerif ?? false, style.Font?.IsFixedPitch ?? false)?.Family;
+    }
+
+    // Each character has the look of its glyph (a space or line break, drawn or not, that of the
+    // character before it); characters next to each other that look the same are one run. Sizes are
+    // compared to a hundredth of a unit and colours to a thousandth: text drawn a hair differently
+    // is still one run.
+    private static IReadOnlyList<PdfTextRun> Runs(TextBlock b, SystemFontCatalog? fonts)
+    {
+        var looks = new ContentGlyph?[b.Text.Length];
+        for (int k = 0; k < looks.Length; k++)
+        {
+            var (line, glyph, _) = b.Chars[k];
+            looks[k] = glyph >= 0 && !char.IsWhiteSpace(b.Text[k]) ? b.Lines[line].Glyphs[glyph] : k > 0 ? looks[k - 1] : null;
+        }
+        for (int k = looks.Length - 2; k >= 0; k--) looks[k] ??= looks[k + 1];
+        var runs = new List<PdfTextRun>();
+        var families = new Dictionary<string, string?>();
+        (string, double, bool, bool, string)? open = null;
+        for (int k = 0; k < looks.Length; k++)
+        {
+            var g = looks[k] ?? b.Lines[0].Glyphs[0];
+            var (name, bold, italic) = FaceOf(g.Style);
+            double size = Math.Round(EmHeight(g), 2);
+            var rgb = g.Style.FillRgb.Select(c => Math.Round(c, 3)).ToArray();
+            var look = (name, size, bold, italic, string.Join(' ', rgb));
+            if (open == look)
+            {
+                runs[^1] = runs[^1] with { Length = runs[^1].Length + 1 };
+                continue;
+            }
+            string key = name + (bold ? "+b" : "") + (italic ? "+i" : "");
+            if (!families.TryGetValue(key, out string? family)) families[key] = family = InstalledFamily(g.Style, fonts);
+            runs.Add(new PdfTextRun(k, 1, name, family, size, bold, italic, rgb));
+            open = look;
+        }
+        return runs;
     }
 
     // ------------------------------------------------------------------ editing a page
@@ -102,17 +184,21 @@ public static class PdfContentEditor
         PdfTateChuYoko tateChuYoko, Func<int> allocate, Dictionary<int, PdfObject> objects, List<string> warnings, List<string> embedded)
     {
         var r = document.Resolver;
-        var node = document.PageTree.Pages[pageNumber - 1];
         var (walker, blocks) = Load(document, pageNumber);
-        var session = new PageSession(node.Resources, r, catalog, allocate, objects, warnings) { TateChuYoko = tateChuYoko };
-        session.Reserve(walker.FormResourceNames);
+        var session = NewSession(document, pageNumber, walker, catalog, tateChuYoko, allocate, objects, warnings);
         var removed = new HashSet<(int, int)>();
         var output = new List<OutGlyph>();
         var inPlace = new Dictionary<int, List<OutGlyph>>();
         var imageChanges = new Dictionary<int, ImageChange>();
         var additions = new StringBuilder();
 
-        // ---- paragraphs (a shadowed paragraph's shadow gets the same edit)
+        // ---- paragraphs (a format edit is a replacement with the same text; a shadowed paragraph's shadow gets the same edit)
+        edits = edits.Select(e => e is PdfFormatText ft
+            ? new PdfReplaceText(ft.PageNumber, ft.TextId, ft.TextId >= 0 && ft.TextId < blocks.Count ? blocks[ft.TextId].Text : string.Empty)
+            {
+                Styles = new[] { new PdfStyledRange(ft.Start, ft.Length, ft.Style) },
+            }
+            : e).ToList();
         edits = edits.SelectMany(e => e switch
         {
             PdfReplaceText rt when rt.TextId >= 0 && rt.TextId < blocks.Count => blocks[rt.TextId].Twins.Select(t => (PdfContentEdit)(rt with { TextId = t.Id })).Prepend(e),
@@ -131,6 +217,8 @@ public static class PdfContentEditor
             var block = blocks[group.Key];
             var all = block.Lines.SelectMany(l => l.Glyphs).ToList();
             string? newText = group.OfType<PdfReplaceText>().LastOrDefault()?.NewText;
+            // Format edits of the paragraph add up: the styles of every replacement with the text written, in order.
+            var styles = group.OfType<PdfReplaceText>().Where(rt => rt.NewText == newText).SelectMany(rt => rt.Styles ?? Array.Empty<PdfStyledRange>()).ToList();
             if (group.OfType<PdfDeleteContent>().Any() || (newText != null && newText.Trim().Length == 0))
             {
                 foreach (var g in all) removed.Add((g.Op, g.Index));
@@ -140,7 +228,7 @@ public static class PdfContentEditor
             var produced = new List<OutGlyph>();
             if (newText != null)
             {
-                var layout = new BlockLayout(block, session).Layout(newText);
+                var layout = new BlockLayout(block, session).Layout(newText, styles);
                 gone = layout.Gone;
                 produced = layout.Output;
             }
@@ -247,6 +335,14 @@ public static class PdfContentEditor
             ["Contents"] = new PdfIndirectRef(contentObj),
             ["Resources"] = session.Finish(embedded),
         });
+    }
+
+    private static PageSession NewSession(PdfVectorDocument document, int pageNumber, PageContentWalker walker, SystemFontCatalog catalog, PdfTateChuYoko tateChuYoko,
+        Func<int> allocate, Dictionary<int, PdfObject> objects, List<string> warnings)
+    {
+        var session = new PageSession(document.PageTree.Pages[pageNumber - 1].Resources, document.Resolver, catalog, allocate, objects, warnings) { TateChuYoko = tateChuYoko };
+        session.Reserve(walker.FormResourceNames);
+        return session;
     }
 
     internal static string Mat(PdfMatrix m) =>
@@ -384,6 +480,9 @@ internal sealed class PageSession
 
     public List<string> Warnings => _warnings;
 
+    /// <summary>Where installed fonts come from.</summary>
+    public SystemFontCatalog Catalog => _catalog;
+
     /// <summary>Which digit runs typed into a column are set as tate-chu-yoko.</summary>
     public PdfTateChuYoko TateChuYoko { get; init; } = PdfTateChuYoko.TwoDigits;
 
@@ -421,12 +520,21 @@ internal sealed class PageSession
     /// <summary>Installed fonts for characters a style's own font lacks: the one that matches it first.</summary>
     /// <param name="vertical">Embedded for vertical writing (upright characters in a column).</param>
     /// <param name="characters">When given, faces whose character map lacks one of them are passed over without being loaded.</param>
-    public IEnumerable<EmbeddedFontBuilder> Chain(PdfFont? font, bool bold, bool italic, bool vertical = false, IReadOnlyCollection<int>? characters = null)
+    /// <param name="family">
+    /// A family asked for (a format edit): its face of exactly that weight and slant comes first, and
+    /// <paramref name="font"/> is not looked at (its weight would win over the one asked for).
+    /// </param>
+    public IEnumerable<EmbeddedFontBuilder> Chain(PdfFont? font, bool bold, bool italic, bool vertical = false, IReadOnlyCollection<int>? characters = null, string? family = null)
     {
+        bool May(SystemFontFace face) => characters == null || characters.All(cp => _catalog.MayHave(face, cp));
+        if (family != null)
+        {
+            font = null;
+            if ((_catalog.FindFamily(family, bold, italic) ?? _catalog.Match(family, bold, italic, false, false)) is { } asked && May(asked) && Builder(asked, vertical) is { } ab) yield return ab;
+        }
         string? name = font != null ? SystemFontCatalog.StripSubset(font.PostScriptName ?? font.BaseFont) : null;
         bold |= font?.IsBold ?? false;
         italic |= font?.IsItalic ?? false;
-        bool May(SystemFontFace face) => characters == null || characters.All(cp => _catalog.MayHave(face, cp));
         if (_catalog.Match(name, bold, italic, font?.IsSerif ?? false, font?.IsFixedPitch ?? false) is { } match && May(match) && Builder(match, vertical) is { } b) yield return b;
         foreach (var face in _catalog.Fallbacks(bold, italic))
             if ((characters == null || characters.All(cp => _catalog.MayHaveAsFallback(face, cp))) && Builder(face, vertical) is { } fb) yield return fb;
@@ -465,10 +573,10 @@ internal sealed class PageSession
         : TextBlocks.SidewaysCentre(null);
 
     /// <summary>Whether the first installed font with a character has a vertical form of it (GSUB vert/vrt2).</summary>
-    public bool HasVerticalForm(string element, GlyphStyle style, bool bold, bool italic)
+    public bool HasVerticalForm(string element, GlyphStyle style, bool bold, bool italic, string? family = null)
     {
         int cp = char.ConvertToUtf32(element, 0);
-        foreach (var builder in Chain(style.Font, bold, italic, vertical: true, characters: new[] { cp }))
+        foreach (var builder in Chain(style.Font, bold, italic, vertical: true, characters: new[] { cp }, family: family))
         {
             int gid = builder.Font.GlyphFor(cp);
             if (gid <= 0) continue;
@@ -529,10 +637,11 @@ internal sealed class PageSession
 
     /// <summary>A character in the first installed font that has it, in the style given (with that font instead).</summary>
     /// <param name="vertical">For a column: the font's vertical forms (brackets and punctuation turned for vertical writing).</param>
-    public (byte[] Code, double Width0, GlyphStyle Style)? EncodeWithInstalled(string element, GlyphStyle style, bool bold, bool italic, bool vertical = false)
+    /// <param name="family">A family asked for (<see cref="Chain"/>).</param>
+    public (byte[] Code, double Width0, GlyphStyle Style)? EncodeWithInstalled(string element, GlyphStyle style, bool bold, bool italic, bool vertical = false, string? family = null)
     {
         int cp = char.ConvertToUtf32(element, 0);
-        foreach (var builder in Chain(style.Font, bold, italic, vertical, characters: new[] { cp }))
+        foreach (var builder in Chain(style.Font, bold, italic, vertical, characters: new[] { cp }, family: family))
         {
             int gid = builder.Font.GlyphFor(cp);
             if (gid <= 0) continue;
@@ -553,9 +662,9 @@ internal sealed class PageSession
     /// that has all of it, horizontally: two characters in their half-width forms and three in their
     /// third-width forms where the font has them (GSUB hwid, twid), so less needs compressing.
     /// </summary>
-    public (List<(byte[] Code, double Width0)> Glyphs, GlyphStyle Style)? EncodeUnitWithInstalled(string run, GlyphStyle style, bool bold, bool italic)
+    public (List<(byte[] Code, double Width0)> Glyphs, GlyphStyle Style)? EncodeUnitWithInstalled(string run, GlyphStyle style, bool bold, bool italic, string? family = null)
     {
-        foreach (var builder in Chain(style.Font, bold, italic, characters: run.Select(c => (int)c).ToArray()))
+        foreach (var builder in Chain(style.Font, bold, italic, characters: run.Select(c => (int)c).ToArray(), family: family))
         {
             var glyphs = run.Select(c => new ShapingGlyph { Gid = builder.Font.GlyphFor(c), Text = c.ToString() }).ToList();
             if (glyphs.Any(g => g.Gid <= 0)) continue;
