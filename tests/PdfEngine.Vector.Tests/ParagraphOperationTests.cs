@@ -152,6 +152,25 @@ public class ParagraphOperationTests
     }
 
     [Fact]
+    public async Task AJoinSplitAgain_WithItsSecondParagraphEdited_PutsItBackAParagraphsSpacingBelow()
+    {
+        byte[] pdf = Page("BT /F1 12 Tf 14 TL 40 320 Td (The committee reviewed the budget) Tj T* (and agreed to fund it.) Tj 0 -28 Td (Work starts next spring.) Tj ET");
+        var page = await Read(pdf);
+        var first = Starting(page, "The");
+        var second = Starting(page, "Work");
+        // Joined, then split again where they met, and a word of the second changed.
+        var edit = new PdfReplaceText(1, first.Id, first.Text + Break + "Work starts next summer.") { Joins = new[] { second.Id } };
+        byte[] result = await Edit(pdf, edit);
+        page = await Read(result);
+        Assert.Equal(2, page.Texts.Count);
+        Assert.Equal(Flat(first.Text), Flat(Starting(page, "The").Text));
+        var again = Starting(page, "Work");
+        Assert.Equal("Work starts next summer.", again.Text);
+        // The document's own spacing between the two: where it was.
+        Assert.Equal((40, 278), (Math.Round((await FirstBaseline(result, again)).X, 1), Math.Round((await FirstBaseline(result, again)).Y, 1)));
+    }
+
+    [Fact]
     public async Task AJoinedParagraph_KeepsItsCharactersLooks()
     {
         var b = new VectorPdfBuilder();
@@ -182,6 +201,7 @@ public class ParagraphOperationTests
         Assert.Throws<ArgumentException>(() => PdfContentEditor.Preview(doc, new PdfReplaceText(1, across.Id, across.Text + up.Text) { Joins = new[] { up.Id } }, Options));
         var result = PdfContentEditor.Apply(doc, pdf, new[] { new PdfReplaceText(1, across.Id, across.Text + up.Text) { Joins = new[] { up.Id } } }, Options);
         Assert.NotEmpty(result.Warnings);
+        Assert.Equal(pdf, result.Bytes); // left as it was: no text written twice
     }
 
     [Fact]

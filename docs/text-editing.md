@@ -237,8 +237,8 @@ The engine, added beside the 1.0 API:
 - `PdfReplaceText.Joins`: paragraphs joined onto this one. Their text follows its text (each after a
   separator) as the edit's old text, their glyphs are the templates of their characters (so each keeps
   its look), and all of their lines are laid out again in the first paragraph's frame and taken out where
-  they were, in the same text object too. A paragraph that runs another way is refused (Preview throws,
-  Apply warns). `Preview(document, PdfReplaceText)` lays joins out too.
+  they were, in the same text object too. A paragraph that runs another way is refused (Preview throws;
+  Apply warns and leaves the paragraph as it was). `Preview(document, PdfReplaceText)` lays joins out too.
 
 The Windows app:
 
@@ -258,7 +258,7 @@ The Windows app:
 
 Tests: `ParagraphOperationTests` (a split read back as two paragraphs with their runs and positions, a
 split keeping mixed looks, a new styled paragraph, joins in separate and in one text object, a join
-keeping looks, a refused join, split then join giving the text back); `ParagraphEditorTests` (Enter,
+keeping looks, a join split again where it met, a refused join, split then join giving the text back); `ParagraphEditorTests` (Enter,
 Shift+Enter, empty paragraphs, new paragraph below, joins with a fake neighbour finder, no neighbour,
 undo); `ParagraphOperationViewerTests` (split and its caret, Shift+Enter, joins both ways in one undo
 step, no neighbour, an empty new paragraph writes nothing, the overlap outline). The engine and editor

@@ -104,16 +104,17 @@ public static class PdfContentEditor
         var warnings = new List<string>();
         var session = NewSession(document, pageNumber, walker, options?.Fonts ?? SystemFontCatalog.Installed, options?.TateChuYoko ?? PdfTateChuYoko.TwoDigits,
             () => next++, new Dictionary<int, PdfObject>(), warnings);
-        var (laid, frameLines, gap) = Frame(blocks, blocks[textId], joins, null);
+        var (laid, frameLines, gap) = Frame(blocks, blocks[textId], joins, null)!.Value;
         return new BlockLayout(laid, session, frameLines, gap).Layout(newText, styles, alignment).ToPreview(laid, warnings);
     }
 
     /// <summary>
     /// What a replacement of <paramref name="block"/> lays out: the paragraph with the ones joined onto
     /// it, how many of the lines are its own, and the spacing a paragraph break leaves. A paragraph that
-    /// cannot be joined is reported in <paramref name="warnings"/> and left out (with none: refused).
+    /// cannot be joined refuses the replacement: reported in <paramref name="warnings"/> (null is
+    /// returned), or with none thrown.
     /// </summary>
-    private static (TextBlock Block, int FrameLines, double Gap) Frame(List<TextBlock> blocks, TextBlock block, IReadOnlyList<int>? joins, List<string>? warnings)
+    private static (TextBlock Block, int FrameLines, double Gap)? Frame(List<TextBlock> blocks, TextBlock block, IReadOnlyList<int>? joins, List<string>? warnings)
     {
         var rest = new List<TextBlock>();
         foreach (int id in joins ?? Array.Empty<int>())
@@ -121,10 +122,10 @@ public static class PdfContentEditor
             if (id < 0 || id >= blocks.Count || id == block.Id || rest.Any(b => b.Id == id)
                 || blocks[id].Vertical != block.Vertical || TextBlocks.Dot(blocks[id].U, block.U) < 0.999)
             {
-                string why = $"Paragraph {id} cannot be joined onto paragraph {block.Id}.";
+                string why = $"Paragraph {id} cannot be joined onto paragraph {block.Id}, so it was left as it is.";
                 if (warnings == null) throw new ArgumentException(why, nameof(joins));
                 warnings.Add(why);
-                continue;
+                return null;
             }
             rest.Add(blocks[id]);
         }
@@ -304,7 +305,8 @@ public static class PdfContentEditor
             var replace = group.OfType<PdfReplaceText>().LastOrDefault();
             string? newText = replace?.NewText;
             // With paragraphs joined onto it, the paragraph is all of them, in its frame.
-            var (block, frameLines, gap) = replace != null ? Frame(blocks, blocks[group.Key], replace.Joins, warnings) : (blocks[group.Key], blocks[group.Key].Lines.Count, 0.0);
+            var frame = replace != null ? Frame(blocks, blocks[group.Key], replace.Joins, warnings) : (blocks[group.Key], blocks[group.Key].Lines.Count, 0.0);
+            if (frame is not var (block, frameLines, gap)) continue; // a join that cannot be made: the paragraph is left as it is
             var all = block.Lines.SelectMany(l => l.Glyphs).ToList();
             // Format edits of the paragraph add up: the styles of every replacement with the text written, in order.
             var styles = group.OfType<PdfReplaceText>().Where(rt => rt.NewText == newText).SelectMany(rt => rt.Styles ?? Array.Empty<PdfStyledRange>()).ToList();

@@ -142,8 +142,13 @@ internal sealed class BlockLayout
             for (int i = 0; i < all; i++) OldSlots(slots, i, i, 0, 0);
             return result;
         }
-        // Joined paragraphs are laid out again in this one's frame, all of them: none keeps its place.
-        if (all > n) lastChanged = oldText.Length;
+        // Joined paragraphs are laid out again in this one's frame, all of them, from its last line on:
+        // none keeps its place (an edit only inside them included).
+        if (all > n)
+        {
+            firstChanged = Math.Min(firstChanged, _b.LineStarts[n] - 1);
+            lastChanged = oldText.Length;
+        }
         int f = LineOf(firstChanged);
         for (int i = 0; i < f; i++) OldSlots(slots, i, i, 0, 0);
 
