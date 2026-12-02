@@ -35,6 +35,8 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
     private PreviewRequest? _wanted;
     private TaskCompletionSource? _idle;
     private int _liveVersion = -1;
+    private readonly List<ContentEditItem> _pageItems;
+    private IReadOnlyList<ContentEditItem> _overlapped = Array.Empty<ContentEditItem>();
 
     internal ParagraphEditSession(MainViewModel owner, ContentEditItem item, PageViewModel page, ITextClipboard? clipboard, LiveParagraphRenderer? live)
     {
@@ -44,15 +46,31 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
         Item = item;
         var c = item.Color;
         var look = new TextLook(item.FontFamily ?? item.FontName, item.FontSize, item.Bold, item.Italic, new TextRgb(c.R / 255.0, c.G / 255.0, c.B / 255.0));
-        Editor = new ParagraphEditor(item.Text, item.Runs, item.Alignment, look, clipboard);
+        // The page's paragraphs and images as they are in the revision the edit begins on.
+        _pageItems = page.EditItems.ToList();
+        Editor = new ParagraphEditor(item.Text, item.Runs, item.Alignment, look, clipboard, item.Id) { FindParagraph = FindParagraph };
         Editor.Changed += OnEditorChanged;
         EditBounds = item.Bounds;
         RefreshLook();
         RequestPreview();
     }
 
+    /// <summary>The paragraph the edit began on.</summary>
     public ContentEditItem Item { get; }
     public ParagraphEditor Editor { get; }
+
+    /// <summary>The page's paragraphs the edit spans now: the first, and those joined onto it.</summary>
+    public IReadOnlyList<ContentEditItem> Paragraphs =>
+        Editor.JoinedIds.Prepend(Editor.FrameId).Select(id => _pageItems.FirstOrDefault(i => i.Kind == ContentEditKind.Text && i.Id == id)).OfType<ContentEditItem>().ToList();
+
+    /// <summary>The edit covers this paragraph (it is drawn by the edit, not outlined).</summary>
+    public bool Covers(ContentEditItem item) => item.Kind == ContentEditKind.Text && (item.Id == Editor.FrameId || Editor.JoinedIds.Contains(item.Id)) && _pageItems.Contains(item);
+
+    /// <summary>The paragraphs and images the edited paragraph now reaches over (it did not before).</summary>
+    public IReadOnlyList<ContentEditItem> Overlapped => _overlapped;
+
+    /// <summary>Raised when <see cref="Overlapped"/> changes.</summary>
+    public event EventHandler? OverlapsChanged;
     /// <summary>The revision the edit was begun on (its paragraph's id belongs to it).</summary>
     internal byte[]? BeganOn { get; init; }
 
@@ -161,6 +179,54 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
         return new Point((p.X - crop.X) / crop.Width, 1 - (p.Y - crop.Y) / crop.Height);
     }
 
+    /// <summary>The paragraph above or below one of the page (by id) that can be joined to the edit, as the editor asks.</summary>
+    private ParagraphSource? FindParagraph(int id, bool below)
+    {
+        if (_disposed || _pageItems.FirstOrDefault(i => i.Kind == ContentEditKind.Text && i.Id == id) is not { } from) return null;
+        var others = _pageItems.Where(i => !Covers(i)).Select(Place);
+        if (ParagraphNeighbours.Find(Place(from), others, below) is not int found) return null;
+        var item = _pageItems.First(i => i.Kind == ContentEditKind.Text && i.Id == found);
+        return new ParagraphSource(item.Id, item.Text, item.Runs, item.Alignment);
+    }
+
+    private static PlacedContent Place(ContentEditItem item) =>
+        new(item.Id, MainViewModel.ToUserSpaceRect(item.Bounds, item.CropBox), item.AngleDegrees, item.Kind == ContentEditKind.Text, item.Vertical);
+
+    /// <summary>
+    /// The page's items that a paragraph laid out over <paramref name="laidOut"/> (user space) reaches
+    /// over, where the paragraphs of the edit (<paramref name="edited"/>) did not.
+    /// </summary>
+    internal static List<ContentEditItem> OverlappedBy(PdfRect laidOut, IReadOnlyList<ContentEditItem> edited, IEnumerable<ContentEditItem> items)
+    {
+        var before = edited.Select(i => MainViewModel.ToUserSpaceRect(i.Bounds, i.CropBox)).ToList();
+        return items.Where(i => !edited.Contains(i))
+            .Where(i =>
+            {
+                var box = MainViewModel.ToUserSpaceRect(i.Bounds, i.CropBox);
+                return ParagraphNeighbours.Overlap(laidOut, box) && !before.Any(b => ParagraphNeighbours.Overlap(b, box));
+            })
+            .ToList();
+    }
+
+    private void UpdateOverlaps(PdfRect laidOut)
+    {
+        var now = OverlappedBy(laidOut, Paragraphs, _pageItems);
+        if (now.Count == _overlapped.Count && now.All(_overlapped.Contains)) return;
+        foreach (var item in _overlapped.Except(now)) item.IsOverlapped = false;
+        foreach (var item in now) item.IsOverlapped = true;
+        bool had = _overlapped.Count > 0;
+        _overlapped = now;
+        if (now.Count > 0 && !had)
+            _owner.StatusText = "The paragraph now reaches over the text or image outlined in orange below it: move one of them.";
+        OverlapsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Where the edited paragraph was last laid out (user space), or null before its first layout.</summary>
+    internal PdfRect? LaidOutBounds { get; private set; }
+
+    [RelayCommand]
+    private void NewParagraphBelow() => Editor.NewParagraphBelow();
+
     private void OnEditorChanged(object? sender, ParagraphChange change)
     {
         if (_disposed) return;
@@ -179,20 +245,27 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
             Glyphs = Editor.Glyphs().Select(g => new ShownGlyph(g.Text, Normalize(g.Origin), -g.AngleDegrees, g.Look)).ToList();
             var layout = Editor.Layout!;
             LineBounds = layout.Lines.Select(l => MainViewModel.Normalize(l.Bounds, Item.CropBox)).ToList();
-            EditBounds = layout.Lines.Count > 0 ? Rect.Union(Item.Bounds, MainViewModel.Normalize(layout.Bounds, Item.CropBox)) : Item.Bounds;
+            var covered = Paragraphs.Select(p => p.Bounds).Append(Item.Bounds).Aggregate(Rect.Union);
+            EditBounds = layout.Lines.Count > 0 ? Rect.Union(covered, MainViewModel.Normalize(layout.Bounds, Item.CropBox)) : covered;
             Overflows = layout.Overflows;
+            if (layout.Lines.Count > 0)
+            {
+                LaidOutBounds = layout.Bounds;
+                UpdateOverlaps(layout.Bounds);
+            }
         }
         GeometryChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // ------------------------------------------------------------------ layout and live drawing
 
-    private sealed record PreviewRequest(PdfReplaceText Edit, int Version, bool Modified);
+    /// <summary>The edit to lay out (empty new paragraphs included, for the caret), the one written, its version, and whether it changes the page.</summary>
+    private sealed record PreviewRequest(PdfReplaceText Edit, PdfReplaceText Written, int Version, bool Modified);
 
     /// <summary>Asks for a layout of the paragraph as it is now; while one is being made, the newest change waits and wins.</summary>
     private void RequestPreview()
     {
-        var request = new PreviewRequest(Editor.ToEdit(Item.PageNumber, Item.Id), Editor.Version, Editor.IsModified);
+        var request = new PreviewRequest(Editor.ToLayoutEdit(Item.PageNumber), Editor.ToEdit(Item.PageNumber), Editor.Version, Editor.IsModified);
         lock (_gate)
         {
             _wanted = request;
@@ -268,7 +341,7 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
         var crop = Item.CropBox;
         var region = EditBounds;
         region.Inflate(2 / crop.Width, 2 / crop.Height);
-        var request = new LiveRenderRequest(drawn.Edit, crop, _page.IntrinsicRotation, region, _page.DisplayScale * DevicePixelsPerDip, _owner.IsNightMode);
+        var request = new LiveRenderRequest(drawn.Written, crop, _page.IntrinsicRotation, region, _page.DisplayScale * DevicePixelsPerDip, _owner.IsNightMode);
         LiveRender? render;
         try
         {
@@ -285,7 +358,8 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
     /// <summary>Draws the live result again (the zoom changed).</summary>
     public void Redraw()
     {
-        if (!_disposed && Editor.HasLayout) _ = DrawLiveAsync(new PreviewRequest(Editor.ToEdit(Item.PageNumber, Item.Id), Editor.Version, Editor.IsModified));
+        if (!_disposed && Editor.HasLayout)
+            _ = DrawLiveAsync(new PreviewRequest(Editor.ToLayoutEdit(Item.PageNumber), Editor.ToEdit(Item.PageNumber), Editor.Version, Editor.IsModified));
     }
 
     private void SetLive(LiveRender? render, int version)
@@ -301,6 +375,7 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         Editor.Changed -= OnEditorChanged;
+        foreach (var item in _overlapped) item.IsOverlapped = false;
         _live?.Dispose();
     }
 }

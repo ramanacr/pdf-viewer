@@ -65,7 +65,12 @@ public enum PdfEditTarget { Text, Image }
 /// <summary>A change to a page's content.</summary>
 public abstract record PdfContentEdit(int PageNumber);
 
-/// <summary>A paragraph's text replaced; it reflows within its width, keeping its fonts, sizes and colours.</summary>
+/// <summary>
+/// A paragraph's text replaced; it reflows within its width, keeping its fonts, sizes and colours.
+/// A <see cref="PdfContentEditor.ParagraphSeparator"/> in <see cref="NewText"/> ends a paragraph: the text
+/// after it starts a new paragraph below, in the same look, width and alignment, a paragraph's spacing
+/// further down (the document's own spacing between paragraphs where it has one, else a blank line).
+/// </summary>
 public sealed record PdfReplaceText(int PageNumber, int TextId, string NewText) : PdfContentEdit(PageNumber)
 {
     /// <summary>
@@ -80,6 +85,16 @@ public sealed record PdfReplaceText(int PageNumber, int TextId, string NewText) 
     /// of its own, so its alignment only decides which way it grows. Null: the paragraph's own.
     /// </summary>
     public PdfTextAlignment? Alignment { get; init; }
+
+    /// <summary>
+    /// Paragraphs (ids from <see cref="PdfContentEditor.Read"/>, in order) joined onto this one: their
+    /// text is taken to follow this paragraph's, each after a <see cref="PdfContentEditor.ParagraphSeparator"/>,
+    /// so <see cref="NewText"/> without the separators is the paragraphs joined. Their characters keep
+    /// their looks, are laid out again in this paragraph's frame (its position, width, alignment and line
+    /// spacing), and are taken out of where they were. They must run the same way as this paragraph.
+    /// Null: none.
+    /// </summary>
+    public IReadOnlyList<int>? Joins { get; init; }
 }
 
 /// <summary>

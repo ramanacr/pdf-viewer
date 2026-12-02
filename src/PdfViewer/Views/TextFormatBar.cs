@@ -81,6 +81,17 @@ public sealed class TextFormatBar : Border
         panel.Children.Add(color);
 
         panel.Children.Add(Separator());
+        var paragraph = new Button
+        {
+            Content = new TextBlock { Text = "\u00B6", FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center },
+            ToolTip = "New paragraph below (Enter at the end of a paragraph)",
+            Focusable = false,
+        };
+        paragraph.SetResourceReference(StyleProperty, "ToolbarIconButton");
+        paragraph.Click += (_, _) => _session.NewParagraphBelowCommand.Execute(null);
+        panel.Children.Add(paragraph);
+
+        panel.Children.Add(Separator());
         foreach (var (alignment, name) in new[] { (PdfTextAlignment.Left, "Align left"), (PdfTextAlignment.Center, "Centre"), (PdfTextAlignment.Right, "Align right"), (PdfTextAlignment.Justified, "Justify") })
         {
             var button = Toggle(AlignmentIcon(alignment), name, () => _session.AlignCommand.Execute(alignment));

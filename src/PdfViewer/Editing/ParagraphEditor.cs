@@ -33,6 +33,9 @@ public readonly record struct CaretGeometry(PdfPoint Bottom, PdfPoint Top);
 /// <summary>A four-cornered area in user space: along the bottom (<paramref name="A"/> to <paramref name="B"/>), then back along the top (<paramref name="C"/> to <paramref name="D"/>).</summary>
 public readonly record struct EditorQuad(PdfPoint A, PdfPoint B, PdfPoint C, PdfPoint D);
 
+/// <summary>A paragraph of the page that can be joined to the one being edited: its id, text, runs and alignment, as read.</summary>
+public sealed record ParagraphSource(int Id, string Text, IReadOnlyList<PdfTextRun> Runs, PdfTextAlignment Alignment);
+
 /// <summary>A character of the laid-out paragraph: drawn from <paramref name="Origin"/> on its baseline (its left end along the line), along <paramref name="AngleDegrees"/>, in <paramref name="Look"/>.</summary>
 public readonly record struct GlyphPlacement(int Index, string Text, PdfPoint Origin, double AngleDegrees, TextLook Look);
 
@@ -48,6 +51,15 @@ public readonly record struct GlyphPlacement(int Index, string Text, PdfPoint Or
 /// text replacement writes. Typed text takes the look of the character before the caret (the first
 /// character's, at the start), with the pending format (<see cref="Pending"/>) over it. The text is
 /// kept as the engine lays it out: line breaks as '\n', tabs as spaces, composed (NFC).
+/// <para>
+/// The edit can span paragraphs. Enter puts a paragraph separator
+/// (<see cref="PdfContentEditor.ParagraphSeparator"/>) in the text: the text after it is a new
+/// paragraph, written below in the same look. Backspace at the very start joins the paragraph above
+/// (it becomes the one edited, this one following it), and Delete at the very end joins the one
+/// below; <see cref="FindParagraph"/> says which those are. The edit is then one replacement of the
+/// first paragraph that joins the others (<see cref="PdfReplaceText.Joins"/>). Empty paragraphs are
+/// not written.
+/// </para>
 /// </remarks>
 public sealed class ParagraphEditor
 {
@@ -56,14 +68,23 @@ public sealed class ParagraphEditor
         public TextLook Look => Base.With(Change);
     }
 
-    private sealed record Snapshot(string Text, CharFormat[] Formats, int Caret, int Anchor, PdfTextAlignment Alignment);
+    private sealed record Snapshot(string Text, CharFormat[] Formats, int Caret, int Anchor, PdfTextAlignment Alignment,
+        int FrameId, int[] Joined, string[] JoinedTexts, string OriginalText, PdfTextAlignment OriginalAlignment);
+
+    /// <summary>The end of a paragraph in the text.</summary>
+    public const char Separator = PdfContentEditor.ParagraphSeparator;
+    private static readonly char[] Breaks = { '\n', Separator };
+    private static bool IsBreak(char c) => c is '\n' or Separator;
 
     private enum EditKind { None, Typing, Deleting, Other }
 
     private const int MaxUndo = 200;
 
-    private readonly string _originalText;
-    private readonly PdfTextAlignment _originalAlignment;
+    private string _originalText;
+    private PdfTextAlignment _originalAlignment;
+    private List<int> _joined = new();
+    // The page's text of each joined paragraph, in the order of _joined.
+    private List<string> _joinedTexts = new();
     private readonly TextLook _defaultLook;
     private readonly ITextClipboard? _clipboard;
     private string _text;
@@ -77,25 +98,46 @@ public sealed class ParagraphEditor
 
     /// <param name="text">The paragraph's text as read (<see cref="PdfEditableText.Text"/>).</param>
     /// <param name="runs">Its runs (<see cref="PdfEditableText.Runs"/>); characters no run covers look like <paramref name="defaultLook"/>.</param>
-    public ParagraphEditor(string text, IReadOnlyList<PdfTextRun> runs, PdfTextAlignment alignment, TextLook defaultLook, ITextClipboard? clipboard = null)
+    /// <param name="textId">The paragraph's id (<see cref="PdfEditableText.Id"/>), for the edit.</param>
+    public ParagraphEditor(string text, IReadOnlyList<PdfTextRun> runs, PdfTextAlignment alignment, TextLook defaultLook, ITextClipboard? clipboard = null, int textId = 0)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(runs);
         _defaultLook = defaultLook;
         _clipboard = clipboard;
-        _text = Normalize(text, out int[] map);
-        _formats = new List<CharFormat>(_text.Length);
-        var looks = new TextLook?[_text.Length];
+        (_text, _formats) = Read(text, runs, defaultLook);
+        _originalText = _text;
+        _originalAlignment = Alignment = alignment;
+        FrameId = textId;
+    }
+
+    /// <summary>A paragraph's text as the editor keeps it, with the look of every character from its runs.</summary>
+    private static (string Text, List<CharFormat> Formats) Read(string text, IReadOnlyList<PdfTextRun> runs, TextLook defaultLook)
+    {
+        string normalized = Normalize(text, out int[] map);
+        var formats = new List<CharFormat>(normalized.Length);
+        var looks = new TextLook?[normalized.Length];
         foreach (var run in runs)
         {
             var look = TextLook.Of(run);
             for (int i = Math.Max(run.Start, 0); i < Math.Min(run.Start + run.Length, text.Length); i++)
                 if (map[i] < looks.Length) looks[map[i]] ??= look;
         }
-        for (int k = 0; k < _text.Length; k++) _formats.Add(new CharFormat(looks[k] ?? (k > 0 ? _formats[k - 1].Base : defaultLook), TextFormat.None));
-        _originalText = _text;
-        _originalAlignment = Alignment = alignment;
+        for (int k = 0; k < normalized.Length; k++) formats.Add(new CharFormat(looks[k] ?? (k > 0 ? formats[k - 1].Base : defaultLook), TextFormat.None));
+        return (normalized, formats);
     }
+
+    /// <summary>The paragraph the edit replaces: the first of those it spans.</summary>
+    public int FrameId { get; private set; }
+
+    /// <summary>The paragraphs joined onto it (in order).</summary>
+    public IReadOnlyList<int> JoinedIds => _joined;
+
+    /// <summary>
+    /// Finds the paragraph to join: the one above (false) or below (true) paragraph <c>id</c> of the
+    /// page, or null when there is none to join. Without it, nothing is joined.
+    /// </summary>
+    public Func<int, bool, ParagraphSource?>? FindParagraph { get; set; }
 
     /// <summary>Raised after every change, with what it touched.</summary>
     public event EventHandler<ParagraphChange>? Changed;
@@ -118,11 +160,67 @@ public sealed class ParagraphEditor
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
-    /// <summary>The text differs from the paragraph's (looks and alignment aside).</summary>
-    public bool IsTextModified => _text != _originalText;
+    /// <summary>The text differs from the paragraph's (looks and alignment aside), or paragraphs were joined.</summary>
+    public bool IsTextModified => Written().Text is var text && (_joined.Count > 0 ? !IsUnjoined(text) : text != _originalText);
 
-    /// <summary>The paragraph differs from what the page has: its text, a character's look, or its alignment.</summary>
-    public bool IsModified => _text != _originalText || Alignment != _originalAlignment || _formats.Any(f => !f.Change.IsEmpty);
+    /// <summary>
+    /// The text is again the joined paragraphs as the page has them, each its own paragraph (a join
+    /// split again where it was made): writing it would change nothing.
+    /// </summary>
+    private bool IsUnjoined(string text) =>
+        _joined.Count > 0 && text == string.Join(PdfContentEditor.ParagraphSeparator, _joinedTexts.Prepend(_originalText));
+
+    /// <summary>
+    /// The paragraph differs from what the page has: its text, a character's look, its alignment, or
+    /// paragraphs joined (an empty new paragraph is no change: it is not written).
+    /// </summary>
+    public bool IsModified
+    {
+        get
+        {
+            var (text, formats) = Written();
+            bool textChanged = _joined.Count > 0 ? !IsUnjoined(text) : text != _originalText;
+            return textChanged || Alignment != _originalAlignment || formats.Any(f => !f.Change.IsEmpty);
+        }
+    }
+
+    /// <summary>The text as written: without the separators that would leave an empty paragraph.</summary>
+    private (string Text, List<CharFormat> Formats) Written()
+    {
+        var (text, formats) = (_text, _formats);
+        // Each pass drops one separator per empty paragraph; a separator left at the end then makes another.
+        while (DropEmptyParagraphs(text, formats) is { } fewer) (text, formats) = fewer;
+        return (text, formats);
+    }
+
+    private static (string Text, List<CharFormat> Formats)? DropEmptyParagraphs(string text, List<CharFormat> formats)
+    {
+        var keep = new bool[text.Length];
+        Array.Fill(keep, true);
+        bool dropped = false;
+        int start = 0;
+        for (int i = 0; i <= text.Length; i++)
+        {
+            if (i < text.Length && text[i] != Separator) continue;
+            // The paragraph from start to i is empty: drop the separator after it, or (the last) the one before it.
+            if (i == start && (i < text.Length || start > 0))
+            {
+                keep[i < text.Length ? i : start - 1] = false;
+                dropped = true;
+            }
+            start = i + 1;
+        }
+        if (!dropped) return null;
+        var sb = new StringBuilder(text.Length);
+        var kept = new List<CharFormat>(text.Length);
+        for (int i = 0; i < text.Length; i++)
+            if (keep[i])
+            {
+                sb.Append(text[i]);
+                kept.Add(formats[i]);
+            }
+        return (sb.ToString(), kept);
+    }
 
     /// <summary>The latest layout of the paragraph (it may be of an earlier text: see <see cref="HasLayout"/>).</summary>
     public PdfTextPreview? Layout => _layout;
@@ -130,7 +228,7 @@ public sealed class ParagraphEditor
     /// <summary>The layout is of the text as it is now.</summary>
     public bool HasLayout => _layout != null && _layout.Text == _text && _layout.Carets.Count == _text.Length + 1;
 
-    /// <summary>A new layout of the paragraph (the engine's preview of <see cref="ToEdit"/>).</summary>
+    /// <summary>A new layout of the paragraph (the engine's preview of <see cref="ToLayoutEdit"/>).</summary>
     public void SetLayout(PdfTextPreview layout)
     {
         _layout = layout ?? throw new ArgumentNullException(nameof(layout));
@@ -149,7 +247,7 @@ public sealed class ParagraphEditor
         if (HasSelection)
         {
             var range = Enumerable.Range(SelectionStart, SelectionLength).ToList();
-            var visible = range.Where(i => _text[i] != '\n').ToList();
+            var visible = range.Where(i => !IsBreak(_text[i])).ToList();
             return TextFormat.Common((visible.Count > 0 ? visible : range).Select(i => _formats[i].Look));
         }
         return TextFormat.Common(new[] { TypingFormat(Caret).Look });
@@ -158,28 +256,40 @@ public sealed class ParagraphEditor
     // ------------------------------------------------------------------ the edit
 
     /// <summary>The ranges whose look was changed, as the engine takes them (none when nothing was formatted).</summary>
-    public IReadOnlyList<PdfStyledRange> Styles()
+    public IReadOnlyList<PdfStyledRange> Styles() => Styles(_formats);
+
+    private static List<PdfStyledRange> Styles(List<CharFormat> formats)
     {
         var ranges = new List<PdfStyledRange>();
-        for (int i = 0; i < _formats.Count;)
+        for (int i = 0; i < formats.Count;)
         {
-            var change = _formats[i].Change;
+            var change = formats[i].Change;
             int j = i + 1;
-            while (j < _formats.Count && _formats[j].Change == change) j++;
+            while (j < formats.Count && formats[j].Change == change) j++;
             if (!change.IsEmpty) ranges.Add(new PdfStyledRange(i, j - i, change.ToStyle()));
             i = j;
         }
         return ranges;
     }
 
-    /// <summary>The paragraph's replacement: its text, the ranges given a new look, and its alignment when that changed.</summary>
-    public PdfReplaceText ToEdit(int pageNumber, int textId)
+    /// <summary>
+    /// The edit to write: one replacement of the first paragraph, with the ranges given a new look,
+    /// its alignment when that changed, and the paragraphs joined onto it. Empty paragraphs are left out.
+    /// </summary>
+    public PdfReplaceText ToEdit(int pageNumber) => Edit(pageNumber, written: true);
+
+    /// <summary>The edit as it is now, empty paragraphs included: what to lay out, so the caret has its place in them.</summary>
+    public PdfReplaceText ToLayoutEdit(int pageNumber) => Edit(pageNumber, written: false);
+
+    private PdfReplaceText Edit(int pageNumber, bool written)
     {
-        var styles = Styles();
-        return new PdfReplaceText(pageNumber, textId, _text)
+        var (text, formats) = written ? Written() : (_text, _formats);
+        var styles = Styles(formats);
+        return new PdfReplaceText(pageNumber, FrameId, text)
         {
             Styles = styles.Count > 0 ? styles : null,
             Alignment = Alignment != _originalAlignment ? Alignment : null,
+            Joins = _joined.Count > 0 ? _joined.ToArray() : null,
         };
     }
 
@@ -188,7 +298,8 @@ public sealed class ParagraphEditor
     /// <summary>
     /// A key pressed: moves (Shift extends the selection, Ctrl moves by word, or to the text's start
     /// and end with Home and End), deletes (Ctrl by word), line breaks, the clipboard (Ctrl+C, X, V,
-    /// Ctrl+Insert, Shift+Insert, Shift+Delete), Ctrl+A, Ctrl+B, Ctrl+I, the alignments of a word
+    /// Ctrl+Insert, Shift+Insert, Shift+Delete), Enter (a paragraph break) and Shift+Enter (a line
+    /// break), Backspace at the start and Delete at the end (joining the paragraph above or below), Ctrl+A, Ctrl+B, Ctrl+I, the alignments of a word
     /// processor (Ctrl+L, E, R, J), Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z). False for a key the editor
     /// does not handle.
     /// </summary>
@@ -210,7 +321,8 @@ public sealed class ParagraphEditor
                 return true;
             case EditorKey.Insert when ctrl: Copy(); return true;
             case EditorKey.Insert when shift: Paste(); return true;
-            case EditorKey.Enter when !ctrl: Type("\n"); return true;
+            // Enter ends the paragraph (a new one at its end); Shift+Enter breaks the line inside it, as in Word.
+            case EditorKey.Enter when !ctrl: Type(shift ? "\n" : Separator.ToString()); return true;
             case EditorKey.Tab when !ctrl: Type("\t"); return true;
         }
         if (!ctrl) return false;
@@ -272,15 +384,15 @@ public sealed class ParagraphEditor
     {
         if (_text.Length == 0) return;
         int i = Math.Clamp(index, 0, _text.Length - 1);
-        if (_text[i] == '\n' && i > 0 && _text[i - 1] != '\n') i--;
-        if (_text[i] == '\n')
+        if (IsBreak(_text[i]) && i > 0 && !IsBreak(_text[i - 1])) i--;
+        if (IsBreak(_text[i]))
         {
             MoveTo(i);
             return;
         }
         int kind = Class(_text[i]), start = i, end = i + 1;
-        while (start > 0 && _text[start - 1] != '\n' && Class(_text[start - 1]) == kind) start--;
-        while (end < _text.Length && _text[end] != '\n' && Class(_text[end]) == kind) end++;
+        while (start > 0 && !IsBreak(_text[start - 1]) && Class(_text[start - 1]) == kind) start--;
+        while (end < _text.Length && !IsBreak(_text[end]) && Class(_text[end]) == kind) end++;
         Select(start, end);
     }
 
@@ -324,6 +436,11 @@ public sealed class ParagraphEditor
             Insert(string.Empty);
             return;
         }
+        if (Caret == 0)
+        {
+            JoinAbove();
+            return;
+        }
         int from = word ? WordLeft(Caret) : PreviousStop(Caret);
         if (from == Caret) return;
         Record(EditKind.Deleting);
@@ -339,6 +456,11 @@ public sealed class ParagraphEditor
             Insert(string.Empty);
             return;
         }
+        if (Caret == _text.Length)
+        {
+            JoinBelow();
+            return;
+        }
         int to = word ? WordRight(Caret) : NextStop(Caret);
         if (to == Caret) return;
         Record(EditKind.Deleting);
@@ -348,7 +470,9 @@ public sealed class ParagraphEditor
 
     public void Copy()
     {
-        if (HasSelection) _clipboard?.SetText(SelectedText.Replace("\n", Environment.NewLine, StringComparison.Ordinal));
+        if (HasSelection)
+            _clipboard?.SetText(SelectedText.Replace("\n", Environment.NewLine, StringComparison.Ordinal)
+                .Replace(Separator.ToString(), Environment.NewLine, StringComparison.Ordinal));
     }
 
     public void Cut()
@@ -361,6 +485,60 @@ public sealed class ParagraphEditor
     public void Paste()
     {
         if (_clipboard?.GetText() is { Length: > 0 } text) Insert(text);
+    }
+
+    // ------------------------------------------------------------------ paragraphs
+
+    /// <summary>A new, empty paragraph after the one the caret is in, the caret in it (Enter at that paragraph's end).</summary>
+    public void NewParagraphBelow()
+    {
+        int end = _text.IndexOf(Separator, Caret);
+        SetCaret(end < 0 ? _text.Length : end, extend: false);
+        Record(EditKind.Other);
+        Replace(Caret, 0, Separator.ToString());
+        Done(EditKind.Other);
+    }
+
+    /// <summary>
+    /// Joins the paragraph above onto the start of the edit: it becomes the paragraph edited (its frame,
+    /// width and alignment), this text following it; the caret at the join. Nothing when there is none.
+    /// </summary>
+    public bool JoinAbove()
+    {
+        if (FindParagraph?.Invoke(FrameId, false) is not { } above || above.Id == FrameId || _joined.Contains(above.Id)) return false;
+        Record(EditKind.Other);
+        var (text, formats) = Read(above.Text, above.Runs, _defaultLook);
+        _joined.Insert(0, FrameId);
+        _joinedTexts.Insert(0, _originalText);
+        FrameId = above.Id;
+        _originalText = text;
+        _originalAlignment = Alignment = above.Alignment;
+        _text = text + _text;
+        _formats.InsertRange(0, formats);
+        Caret = Anchor = text.Length;
+        Pending = TextFormat.None;
+        Recompose();
+        Done(EditKind.Other);
+        return true;
+    }
+
+    /// <summary>Joins the paragraph below onto the end of the edit, the caret staying at the join. Nothing when there is none.</summary>
+    public bool JoinBelow()
+    {
+        int last = _joined.Count > 0 ? _joined[^1] : FrameId;
+        if (FindParagraph?.Invoke(last, true) is not { } below || below.Id == FrameId || _joined.Contains(below.Id)) return false;
+        Record(EditKind.Other);
+        var (text, formats) = Read(below.Text, below.Runs, _defaultLook);
+        _joined.Add(below.Id);
+        _joinedTexts.Add(text);
+        int caret = Caret;
+        _text += text;
+        _formats.AddRange(formats);
+        Caret = Anchor = caret;
+        Pending = TextFormat.None;
+        Recompose();
+        Done(EditKind.Other);
+        return true;
     }
 
     // ------------------------------------------------------------------ formatting
@@ -414,6 +592,11 @@ public sealed class ParagraphEditor
         Caret = s.Caret;
         Anchor = s.Anchor;
         Alignment = s.Alignment;
+        FrameId = s.FrameId;
+        _joined = s.Joined.ToList();
+        _joinedTexts = s.JoinedTexts.ToList();
+        _originalText = s.OriginalText;
+        _originalAlignment = s.OriginalAlignment;
         Pending = TextFormat.None;
         _desiredAlong = null;
         _lastEdit = EditKind.None;
@@ -422,7 +605,7 @@ public sealed class ParagraphEditor
         return true;
     }
 
-    private Snapshot Take() => new(_text, _formats.ToArray(), Caret, Anchor, Alignment);
+    private Snapshot Take() => new(_text, _formats.ToArray(), Caret, Anchor, Alignment, FrameId, _joined.ToArray(), _joinedTexts.ToArray(), _originalText, _originalAlignment);
 
     /// <summary>Keeps the state before an edit for undo, unless the edit goes on the one before it (typing on, deleting on).</summary>
     private void Record(EditKind kind)
@@ -492,7 +675,7 @@ public sealed class ParagraphEditor
         _formats = list;
     }
 
-    /// <summary>Line breaks as '\n', tabs as spaces, other control characters dropped.</summary>
+    /// <summary>Line breaks as '\n' (paragraph separators kept), tabs as spaces, other control characters dropped.</summary>
     private static string Clean(string text)
     {
         var sb = new StringBuilder(text.Length);
@@ -505,7 +688,7 @@ public sealed class ParagraphEditor
                 if (i + 1 < text.Length && text[i + 1] == '\n') i++;
             }
             else if (c == '\t') sb.Append(' ');
-            else if (c == '\n' || (c >= ' ' && c != '\u007F')) sb.Append(c);
+            else if (c == '\n' || (c >= ' ' && c != '\u007F')) sb.Append(c); // a paragraph separator too
         }
         return sb.ToString();
     }
@@ -545,8 +728,8 @@ public sealed class ParagraphEditor
     private int PreviousStop(int i)
     {
         if (i <= 0) return 0;
-        if (_text[i - 1] == '\n') return i - 1;
-        int p = _text.LastIndexOf('\n', i - 1) + 1, last = p;
+        if (IsBreak(_text[i - 1])) return i - 1;
+        int p = _text.LastIndexOfAny(Breaks, i - 1) + 1, last = p;
         while (p < i)
         {
             last = p;
@@ -567,10 +750,10 @@ public sealed class ParagraphEditor
     {
         int n = _text.Length;
         if (i >= n) return n;
-        if (_text[i] == '\n') return i + 1;
+        if (IsBreak(_text[i])) return i + 1;
         int kind = Class(_text[i]);
-        if (kind != 0) while (i < n && _text[i] != '\n' && Class(_text[i]) == kind) i++;
-        while (i < n && _text[i] != '\n' && Class(_text[i]) == 0) i++;
+        if (kind != 0) while (i < n && !IsBreak(_text[i]) && Class(_text[i]) == kind) i++;
+        while (i < n && !IsBreak(_text[i]) && Class(_text[i]) == 0) i++;
         return i;
     }
 
@@ -578,27 +761,27 @@ public sealed class ParagraphEditor
     private int WordLeft(int i)
     {
         if (i <= 0) return 0;
-        if (_text[i - 1] == '\n') return i - 1;
-        while (i > 0 && _text[i - 1] != '\n' && Class(_text[i - 1]) == 0) i--;
-        if (i > 0 && _text[i - 1] != '\n')
+        if (IsBreak(_text[i - 1])) return i - 1;
+        while (i > 0 && !IsBreak(_text[i - 1]) && Class(_text[i - 1]) == 0) i--;
+        if (i > 0 && !IsBreak(_text[i - 1]))
         {
             int kind = Class(_text[i - 1]);
-            while (i > 0 && _text[i - 1] != '\n' && Class(_text[i - 1]) == kind) i--;
+            while (i > 0 && !IsBreak(_text[i - 1]) && Class(_text[i - 1]) == kind) i--;
         }
         return i;
     }
 
-    private int LineOf(int index) => HasLayout ? _layout!.Carets[index].Line : _text.Take(index).Count(c => c == '\n');
+    private int LineOf(int index) => HasLayout ? _layout!.Carets[index].Line : _text.Take(index).Count(IsBreak);
 
     private PdfPreviewLine? LayoutLine(int line) => HasLayout && line >= 0 && line < _layout!.Lines.Count ? _layout.Lines[line] : null;
 
     private int LineStart(int index) =>
-        LayoutLine(LineOf(index)) is { } line ? line.Start : index == 0 ? 0 : _text.LastIndexOf('\n', index - 1) + 1;
+        LayoutLine(LineOf(index)) is { } line ? line.Start : index == 0 ? 0 : _text.LastIndexOfAny(Breaks, index - 1) + 1;
 
     private int LineEnd(int index)
     {
         if (LayoutLine(LineOf(index)) is { } line) return line.Start + line.Length;
-        int end = _text.IndexOf('\n', index);
+        int end = _text.IndexOfAny(Breaks, index);
         return end < 0 ? _text.Length : end;
     }
 

@@ -36,6 +36,9 @@ public sealed partial class ContentEditItem : ObservableObject
     public PdfTextAlignment Alignment { get; init; }
     /// <summary>Baseline direction in user space (counter-clockwise from +x); the layer turns the editor by its opposite.</summary>
     public double AngleDegrees { get; init; }
+
+    /// <summary>Text written in vertical lines (columns), as in vertical Japanese.</summary>
+    public bool Vertical { get; init; }
     public int LineCount { get; init; } = 1;
     /// <summary>The paragraph's text as runs of one look each (offsets in <see cref="Text"/>).</summary>
     public IReadOnlyList<PdfTextRun> Runs { get; init; } = Array.Empty<PdfTextRun>();
@@ -46,6 +49,10 @@ public sealed partial class ContentEditItem : ObservableObject
 
     [ObservableProperty]
     private bool _isSelected;
+
+    /// <summary>A paragraph being edited reaches over it (it did not before): outlined in a warning colour.</summary>
+    [ObservableProperty]
+    private bool _isOverlapped;
 
     public string AccessibleName => Kind == ContentEditKind.Text
         ? $"Paragraph: {(Text.Length > 60 ? Text[..57] + "..." : Text)}"

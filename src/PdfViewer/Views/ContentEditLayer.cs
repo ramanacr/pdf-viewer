@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
@@ -67,6 +68,7 @@ public sealed class ContentEditLayer : Canvas
             // The layer shows another page now (it is reused as pages scroll): the edit is kept, as by a click elsewhere.
             CommitEditor();
         }
+        Unwatch();
         if (e.OldValue is PageViewModel old)
         {
             old.EditItems.CollectionChanged -= OnItemsChanged;
@@ -85,7 +87,11 @@ public sealed class ContentEditLayer : Canvas
         Rebuild();
     }
 
-    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e) => Rebuild();
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Reset || e.OldItems != null) Unwatch();
+        Rebuild();
+    }
 
     private void OnPagePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -146,14 +152,50 @@ public sealed class ContentEditLayer : Canvas
     private double H => Page?.UnrotatedDisplayHeight ?? 0;
     private Rect ToScreen(Rect n) => new(n.X * W, n.Y * H, Math.Max(2, n.Width * W), Math.Max(2, n.Height * H));
 
+    // Items whose changes (overlapped or not) are followed, and how many paragraphs the edit covered at the last rebuild.
+    private readonly HashSet<ContentEditItem> _watched = new();
+    private int _covered;
+
+    private void Watch(ContentEditItem item)
+    {
+        if (_watched.Add(item)) item.PropertyChanged += OnItemPropertyChanged;
+    }
+
+    private void Unwatch()
+    {
+        foreach (var item in _watched) item.PropertyChanged -= OnItemPropertyChanged;
+        _watched.Clear();
+    }
+
+    private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(ContentEditItem.IsOverlapped)) return;
+        if (Dispatcher.CheckAccess()) Rebuild();
+        else Dispatcher.BeginInvoke(Rebuild);
+    }
+
+    /// <summary>A join changes which paragraphs the edit covers: their outlines go (or come back).</summary>
+    private void OnSessionGeometryChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnSessionGeometryChanged(sender, e));
+            return;
+        }
+        if (_surface != null && _surface.Session.Paragraphs.Count != _covered) Rebuild();
+    }
+
     private void Rebuild()
     {
         foreach (var child in Children.OfType<FrameworkElement>().Where(c => !ReferenceEquals(c, _editor) && !ReferenceEquals(c, _surface) && !ReferenceEquals(c, _bar)).ToList())
             Children.Remove(child);
         if (Page is not { } page) return;
+        _covered = _surface?.Session.Paragraphs.Count ?? 0;
         foreach (var item in page.EditItems)
         {
-            if (ReferenceEquals(item, _editing)) continue;
+            Watch(item);
+            // The paragraphs being edited are drawn by the edit itself.
+            if (ReferenceEquals(item, _editing) || _surface?.Session.Covers(item) == true) continue;
             var r = ToScreen(item.Bounds);
             bool selected = item.IsSelected;
             var box = new Rectangle
@@ -168,7 +210,15 @@ public sealed class ContentEditLayer : Canvas
                 ToolTip = item.Kind == ContentEditKind.Text ? "Double-click to edit the text; drag to move" : "Drag to move; drag a corner to resize",
                 ContextMenu = MenuFor(item),
             };
-            AutomationProperties.SetName(box, item.AccessibleName);
+            if (item.IsOverlapped)
+            {
+                // An edited paragraph now reaches over it: outlined in the warning colour, so one of them can be moved.
+                box.SetResourceReference(Shape.StrokeProperty, "WarningBrush");
+                box.StrokeThickness = 2;
+                box.StrokeDashArray = null;
+                box.ToolTip = "The edited paragraph now reaches over this. Drag one of them to move it.";
+            }
+            AutomationProperties.SetName(box, item.IsOverlapped ? item.AccessibleName + " (overlapped by the edited paragraph)" : item.AccessibleName);
             box.MouseEnter += (_, _) => { if (!item.IsSelected) box.Fill = HoverFill; };
             box.MouseLeave += (_, _) => box.Fill = Brushes.Transparent;
             box.MouseLeftButtonDown += (s, e) => OnItemDown(item, e, -1);
@@ -214,6 +264,7 @@ public sealed class ContentEditLayer : Canvas
         if (item.Kind == ContentEditKind.Text)
         {
             Add("_Edit Text", IconGlyphs.EditContent, () => BeginEdit(item));
+            Add("New _Paragraph Below", IconGlyphs.AddText, () => _ = ObserveAsync(NewParagraphBelowAsync(item)));
         }
         else
         {
@@ -344,6 +395,15 @@ public sealed class ContentEditLayer : Canvas
         _ = ObserveAsync(BeginEditAsync(_owner, item));
     }
 
+    /// <summary>Edits a paragraph with a new, empty paragraph below it, the caret in it.</summary>
+    private async Task NewParagraphBelowAsync(ContentEditItem item)
+    {
+        if (item.Kind != ContentEditKind.Text || _owner is not { } owner) return;
+        CommitEditor();
+        await BeginEditAsync(owner, item);
+        if (owner.ActiveTextEdit is { } session && ReferenceEquals(_surface?.Session, session)) session.NewParagraphBelowCommand.Execute(null);
+    }
+
     private async Task BeginEditAsync(MainViewModel owner, ContentEditItem item)
     {
         var session = await owner.BeginTextEditAsync(item);
@@ -359,6 +419,7 @@ public sealed class ContentEditLayer : Canvas
         _surface.CommitRequested += OnSurfaceCommit;
         _surface.CancelRequested += OnSurfaceCancel;
         _surface.FocusLeft += OnSurfaceFocusLeft;
+        session.GeometryChanged += OnSessionGeometryChanged;
         Panel.SetZIndex(_surface, 1);
         Children.Add(_surface);
         _bar = new TextFormatBar(session, _surface);
@@ -426,6 +487,7 @@ public sealed class ContentEditLayer : Canvas
             _surface.CommitRequested -= OnSurfaceCommit;
             _surface.CancelRequested -= OnSurfaceCancel;
             _surface.FocusLeft -= OnSurfaceFocusLeft;
+            _surface.Session.GeometryChanged -= OnSessionGeometryChanged;
             _surface.Detach();
             Children.Remove(_surface);
             _surface = null;

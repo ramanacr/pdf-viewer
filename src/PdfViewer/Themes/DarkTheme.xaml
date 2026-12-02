@@ -26,6 +26,8 @@
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource AccentHoverColor}" />
     <SolidColorBrush x:Key="AccentLightBrush" Color="{StaticResource AccentLightColor}" />
+    <!-- Warnings drawn on the page (a paragraph that an edit now overlaps). -->
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFB74D" />
     <SolidColorBrush x:Key="ToolbarBgBrush" Color="{StaticResource ToolbarBgColor}" />
     <SolidColorBrush x:Key="SidebarBgBrush" Color="{StaticResource SidebarBgColor}" />
     <SolidColorBrush x:Key="DocumentViewportBgBrush" Color="{StaticResource DocumentViewportBgColor}" />

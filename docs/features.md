@@ -159,7 +159,11 @@ For the browser demo and the Android app (a preview), see their own READMEs
   the selection are drawn on it, and the paragraph re-wraps in its own fonts as you type. Select with
   the mouse or `Shift`, and cut, copy and paste plain text. The formatting bar sets the font, size,
   bold, italic and colour of the selection (or of the text you type next) and the paragraph's
-  alignment. `Ctrl+Z` undoes typing while you edit; the finished edit is one undo step. Move,
+  alignment. `Enter` splits a paragraph (at its end, starts a new one below in the same look),
+  `Shift+Enter` breaks the line, and `Backspace` at a paragraph's start or `Delete` at its end joins
+  it to the one above or below. A paragraph that grows over the text or image below it has that one
+  outlined in orange. `Ctrl+Z` undoes typing, splits and joins while you edit; the finished edit is
+  one undo step. Move,
   resize, rotate, replace or delete images. Add new text and images. Right-to-left (Arabic, Hebrew) and Indic scripts are shaped, and vertical
   Japanese and Chinese columns are kept. Every edit can be undone, and changes are saved as an
   incremental update.
@@ -388,6 +392,8 @@ encryption and the engine status.
 | Arrow keys / `Ctrl`+arrows | Editing a paragraph | Move by character or line / by word |
 | `Home` / `End` (`Ctrl`: of the paragraph) | Editing a paragraph | Start / end of the line |
 | `Shift` + a move, drag, double-click, triple-click, `Ctrl+A` | Editing a paragraph | Select / a word / the paragraph / all |
+| `Enter` / `Shift+Enter` | Editing a paragraph | New paragraph (split it at the caret) / line break inside it |
+| `Backspace` at its start / `Delete` at its end | Editing a paragraph | Join the paragraph above / below |
 | `Ctrl+Backspace` / `Ctrl+Delete` | Editing a paragraph | Delete to the start of the word / the next word |
 | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Editing a paragraph | Cut / copy / paste plain text |
 | `Ctrl+B` / `Ctrl+I` | Editing a paragraph | Bold / italic (the selection, or the text typed next) |
