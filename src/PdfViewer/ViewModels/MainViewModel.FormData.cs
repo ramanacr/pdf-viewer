@@ -18,9 +18,12 @@ namespace PdfViewer.ViewModels;
 public partial class MainViewModel
 {
     /// <summary>The current revision, opened for a form edit (a decrypted copy needs no password).</summary>
-    private async Task<PdfEditableDocument> OpenCurrentRevisionAsync() =>
-        await PdfEditableDocument.OpenAsync(_docService.CurrentBytes ?? throw new InvalidOperationException("No document is open."),
+    private async Task<PdfEditableDocument> OpenCurrentRevisionAsync()
+    {
+        await CommitActiveTextEditAsync(); // a paragraph being edited is part of the revision
+        return await PdfEditableDocument.OpenAsync(_docService.CurrentBytes ?? throw new InvalidOperationException("No document is open."),
             _docService.CurrentFilePath, _docService.IsDecryptedCopy ? null : _openPassword);
+    }
 
     /// <summary>A form edit is allowed: the document has a form, permits filling, and can take an update.</summary>
     private bool CanEditForm(string action)

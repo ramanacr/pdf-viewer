@@ -53,6 +53,8 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
 
     public ContentEditItem Item { get; }
     public ParagraphEditor Editor { get; }
+    /// <summary>The revision the edit was begun on (its paragraph's id belongs to it).</summary>
+    internal byte[]? BeganOn { get; init; }
 
     /// <summary>Raised when what is drawn changed: the caret, the selection, the layout or the live drawing.</summary>
     public event EventHandler? GeometryChanged;
@@ -201,9 +203,13 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
         _ = RunPreviewsAsync();
     }
 
-    /// <summary>Takes the wanted layout, or stops (and says so to whoever waits) when none is wanted.</summary>
+    /// <summary>
+    /// Takes the wanted layout, or stops (and says so to whoever waits) when none is wanted: in one
+    /// lock with the check, so a request made meanwhile either is taken or starts a new loop.
+    /// </summary>
     private PreviewRequest? NextPreview()
     {
+        TaskCompletionSource? idle;
         lock (_gate)
         {
             if (_wanted is { } request && !_disposed)
@@ -211,53 +217,39 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
                 _wanted = null;
                 return request;
             }
-        }
-        StopPreviews();
-        return null;
-    }
-
-    private void StopPreviews()
-    {
-        TaskCompletionSource? idle;
-        lock (_gate)
-        {
+            _wanted = null;
             _previewRunning = false;
             idle = _idle;
             _idle = null;
         }
         idle?.TrySetResult();
+        return null;
     }
 
     private async Task RunPreviewsAsync()
     {
-        try
+        while (NextPreview() is { } request)
         {
-            while (NextPreview() is { } request)
+            try
             {
-                PdfTextPreview preview;
-                try
-                {
-                    preview = await _owner.PreviewTextAsync(request.Edit);
-                    Problem = null;
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or System.IO.IOException)
-                {
-                    Problem = ex.Message;
-                    continue;
-                }
+                var preview = await _owner.PreviewTextAsync(request.Edit);
+                Problem = null;
                 if (_disposed || preview.Text != Editor.Text) continue; // the text changed meanwhile: the next layout is coming
                 Editor.SetLayout(preview); // updates what is drawn
-                bool newer;
-                lock (_gate) newer = _wanted != null;
-                if (!newer) _ = DrawLiveAsync(request);
             }
-        }
-        catch
-        {
-            StopPreviews(); // the next change starts again
-            throw;
+            catch (Exception ex) when (!IsCritical(ex))
+            {
+                // The layout is kept as it was; the next change tries again.
+                Problem = ex.Message;
+                continue;
+            }
+            bool newer;
+            lock (_gate) newer = _wanted != null;
+            if (!newer) _ = DrawLiveAsync(request);
         }
     }
+
+    private static bool IsCritical(Exception ex) => ex is OutOfMemoryException or StackOverflowException or AccessViolationException;
 
     /// <summary>Completes when no layout is being made (tests wait on it).</summary>
     public Task WhenLaidOutAsync() => _idle?.Task ?? Task.CompletedTask;
@@ -277,7 +269,15 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
         var region = EditBounds;
         region.Inflate(2 / crop.Width, 2 / crop.Height);
         var request = new LiveRenderRequest(drawn.Edit, crop, _page.IntrinsicRotation, region, _page.DisplayScale * DevicePixelsPerDip, _owner.IsNightMode);
-        var render = await _live.RenderAsync(request);
+        LiveRender? render;
+        try
+        {
+            render = await _live.RenderAsync(request);
+        }
+        catch (Exception ex) when (!IsCritical(ex))
+        {
+            render = null; // the drawing from the layout stays
+        }
         if (_disposed || render == null || drawn.Version != Editor.Version) return;
         SetLive(render, drawn.Version);
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -61,6 +62,11 @@ public sealed class ContentEditLayer : Canvas
 
     private void OnPageChanged(DependencyPropertyChangedEventArgs e)
     {
+        if (_surface != null)
+        {
+            // The layer shows another page now (it is reused as pages scroll): the edit is kept, as by a click elsewhere.
+            CommitEditor();
+        }
         if (e.OldValue is PageViewModel old)
         {
             old.EditItems.CollectionChanged -= OnItemsChanged;
@@ -106,11 +112,24 @@ public sealed class ContentEditLayer : Canvas
             if (_owner is { IsEditingContent: false }) CancelEditor();
         }
         else if (e.PropertyName == nameof(MainViewModel.SelectedEditItem)) Rebuild();
-        else if (e.PropertyName == nameof(MainViewModel.ActiveTextEdit) && _surface != null && !ReferenceEquals(_owner?.ActiveTextEdit, _surface.Session))
+        else if (e.PropertyName == nameof(MainViewModel.ActiveTextEdit)) OnActiveTextEditChanged();
+    }
+
+    /// <summary>
+    /// Follows the view model's paragraph edit: closes the surface when the edit ended elsewhere (a
+    /// new revision, the edit mode turned off), and opens one when an edit of this page comes back
+    /// (its write was declined or failed) while this layer is shown.
+    /// </summary>
+    private void OnActiveTextEditChanged()
+    {
+        var active = _owner?.ActiveTextEdit;
+        if (_surface != null && !ReferenceEquals(active, _surface.Session))
         {
-            CloseSurface(); // ended elsewhere (a new revision, the edit mode turned off)
+            CloseSurface();
             Rebuild();
         }
+        if (active != null && _surface == null && IsVisible && Page is { } page && page.PageNumber == active.Item.PageNumber && page.EditItems.Contains(active.Item))
+            OpenSurface(active);
     }
 
     private void UpdateMode()
@@ -223,6 +242,7 @@ public sealed class ContentEditLayer : Canvas
             BeginEdit(item);
             return;
         }
+        if (_owner.IsWritingTextEdit) return; // the items are read again when it lands: no drag on the old ones
         _dragItem = item;
         _dragCorner = corner;
         _dragStart = e.GetPosition(this);
@@ -312,13 +332,29 @@ public sealed class ContentEditLayer : Canvas
 
     // ------------------------------------------------------------------ editing a paragraph on the page
 
-    /// <summary>Starts editing a paragraph where it is: the caret, the selection and the edited text drawn on the page.</summary>
+    /// <summary>
+    /// Starts editing a paragraph where it is: the caret, the selection and the edited text drawn on
+    /// the page. An edit being written is waited for first (the paragraph is then found again in the
+    /// new revision).
+    /// </summary>
     public void BeginEdit(ContentEditItem item)
     {
         if (item.Kind != ContentEditKind.Text || _owner == null || Page == null) return;
         CommitEditor();
-        if (_owner.BeginTextEdit(item) is not { } session) return;
-        _editing = item;
+        _ = ObserveAsync(BeginEditAsync(_owner, item));
+    }
+
+    private async Task BeginEditAsync(MainViewModel owner, ContentEditItem item)
+    {
+        var session = await owner.BeginTextEditAsync(item);
+        if (session != null && ReferenceEquals(_owner, owner) && ReferenceEquals(owner.ActiveTextEdit, session) && _surface?.Session != session)
+            OpenSurface(session);
+    }
+
+    private void OpenSurface(ParagraphEditSession session)
+    {
+        CloseSurface();
+        _editing = session.Item;
         _surface = new ParagraphEditorSurface(session) { Width = W, Height = H };
         _surface.CommitRequested += OnSurfaceCommit;
         _surface.CancelRequested += OnSurfaceCancel;
@@ -333,6 +369,19 @@ public sealed class ContentEditLayer : Canvas
         Rebuild();
         _surface.Loaded += (_, _) => _surface?.Focus();
         _surface.Focus();
+    }
+
+    /// <summary>Runs a write or a start in the background, reporting what goes wrong in the status bar instead of losing it.</summary>
+    private async Task ObserveAsync(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
+        {
+            if (_owner != null) _owner.StatusText = $"The text edit could not be finished: {ex.Message}";
+        }
     }
 
     /// <summary>The formatting bar above the paragraph (below it when there is no room above), upright as the page is shown.</summary>
@@ -360,6 +409,12 @@ public sealed class ContentEditLayer : Canvas
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
             if (surface == null || !ReferenceEquals(surface, _surface) || surface.IsKeyboardFocusWithin || _bar?.IsKeyboardFocusWithin == true) return;
+            // To the layer itself (a click on the bar's buttons can end there), or nowhere: still editing.
+            if (Keyboard.FocusedElement == null || ReferenceEquals(Keyboard.FocusedElement, this))
+            {
+                surface.Focus();
+                return;
+            }
             CommitEditor();
         });
     }
@@ -458,7 +513,8 @@ public sealed class ContentEditLayer : Canvas
         {
             var session = _surface.Session;
             CloseSurface();
-            if (_owner != null) _ = _owner.CommitTextEditAsync(session);
+            // A write that is declined or fails gives the edit back (the surface opens again).
+            if (_owner != null) _ = ObserveAsync(_owner.CommitTextEditAsync(session));
             Rebuild();
             return;
         }

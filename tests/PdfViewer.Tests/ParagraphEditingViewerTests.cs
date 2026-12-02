@@ -34,14 +34,15 @@ public class ParagraphEditingViewerTests : IDisposable
     }
 
     /// <summary>A three-line left-aligned paragraph at 12 pt with 14 pt leading (as written, or turned a quarter left), on a 400 pt page.</summary>
-    private string Document(bool turned = false)
+    private string Document(bool turned = false, bool heading = false)
     {
         var b = new VectorPdfBuilder();
         int font = b.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
         string place = turned ? "0 1 -1 0 300 40 Tm" : "40 320 Td";
-        b.AddPage($"BT /F1 12 Tf 14 TL {place} (The committee reviewed the budget) Tj T* (and agreed to fund the new) Tj T* (construction next spring.) Tj ET",
+        string above = heading ? "BT /F1 18 Tf 40 360 Td (Quarterly report) Tj ET\n" : string.Empty;
+        b.AddPage($"{above}BT /F1 12 Tf 14 TL {place} (The committee reviewed the budget) Tj T* (and agreed to fund the new) Tj T* (construction next spring.) Tj ET",
             $"<< /Font << /F1 {font} 0 R >> >>", mediaBox: "[0 0 400 400]");
-        string path = Path.Combine(_dir, turned ? "turned.pdf" : "doc.pdf");
+        string path = Path.Combine(_dir, turned ? "turned.pdf" : heading ? "two.pdf" : "doc.pdf");
         File.WriteAllBytes(path, b.Build());
         return path;
     }
@@ -57,9 +58,12 @@ public class ParagraphEditingViewerTests : IDisposable
 
     private static ContentEditItem Paragraph(MainViewModel vm) => vm.Pages[0].EditItems.Single(i => i.Kind == ContentEditKind.Text);
 
-    private static async Task<ParagraphEditSession> Begin(MainViewModel vm)
+    private static ContentEditItem Paragraph(MainViewModel vm, string start) =>
+        vm.Pages[0].EditItems.Single(i => i.Kind == ContentEditKind.Text && i.Text.StartsWith(start, StringComparison.Ordinal));
+
+    private static async Task<ParagraphEditSession> Begin(MainViewModel vm, ContentEditItem? item = null)
     {
-        var session = vm.BeginTextEdit(Paragraph(vm));
+        var session = vm.BeginTextEdit(item ?? Paragraph(vm));
         Assert.NotNull(session);
         Assert.Same(session, vm.ActiveTextEdit);
         await session!.WhenLaidOutAsync();
@@ -67,10 +71,12 @@ public class ParagraphEditingViewerTests : IDisposable
         return session;
     }
 
-    private static async Task<PdfEditableText> ReadBack(MainViewModel vm)
+    private static async Task<PdfEditableText> ReadBack(MainViewModel vm) => (await ReadAll(vm)).Single();
+
+    private static async Task<System.Collections.Generic.IReadOnlyList<PdfEditableText>> ReadAll(MainViewModel vm)
     {
         using var doc = await PdfVectorDocument.OpenAsync(vm.CurrentDocumentBytes()!);
-        return PdfContentEditor.Read(doc, 1).Texts.Single();
+        return PdfContentEditor.Read(doc, 1).Texts;
     }
 
     [Fact]
@@ -245,6 +251,98 @@ public class ParagraphEditingViewerTests : IDisposable
         s.Editor.Type("X");
         Assert.True(await vm.CommitTextEditAsync(s));
         Assert.Contains("X", (await ReadBack(vm)).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AWriteDeclinedOrRefused_KeepsTheEditAndItsText()
+    {
+        using var vm = await Open(Document());
+        var s = await Begin(vm);
+        s.Editor.Type("Kept ");
+
+        // A signed document: the user says no to editing it. The edit goes on, nothing is written.
+        vm.HasSignatures = true;
+        int asked = 0;
+        vm.ConfirmFunc = (_, _) => { asked++; return false; };
+        Assert.False(await vm.CommitTextEditAsync(s));
+        Assert.Equal(1, asked);
+        Assert.Same(s, vm.ActiveTextEdit);
+        Assert.StartsWith("Kept The committee", s.Editor.Text, StringComparison.Ordinal);
+        Assert.False(vm.CanUndo);
+
+        // The write is refused (the document may no longer be changed): the edit comes back.
+        vm.ConfirmFunc = (_, _) => true;
+        vm.DocumentPermissions = PdfEngine.Documents.PdfDocumentPermissions.Unencrypted with { CanModify = false };
+        Assert.False(await vm.CommitTextEditAsync(s));
+        Assert.Same(s, vm.ActiveTextEdit);
+        Assert.StartsWith("Kept ", s.Editor.Text, StringComparison.Ordinal);
+        Assert.False(vm.CanUndo);
+
+        // Allowed again: written, as one undo step.
+        vm.DocumentPermissions = PdfEngine.Documents.PdfDocumentPermissions.Unencrypted;
+        Assert.True(await vm.CommitTextEditAsync(s));
+        Assert.Null(vm.ActiveTextEdit);
+        Assert.StartsWith("Kept The committee", (await ReadBack(vm)).Text, StringComparison.Ordinal);
+        Assert.True(vm.CanUndo);
+    }
+
+    [Fact]
+    public async Task Closing_WritesTheEditFirst_SoTheSaveOrDiscardPromptCoversIt()
+    {
+        using var vm = await Open(Document());
+        var s = await Begin(vm);
+        s.Editor.Type("Unsaved ");
+        Assert.False(vm.HasUnsavedChanges);
+        Assert.True(vm.HasUnsavedWork);
+
+        // Cancelling the prompt keeps the document open, with the edit written into it.
+        int asked = 0;
+        vm.ConfirmSaveBeforeClosingFunc = _ => { asked++; return null; };
+        Assert.False(await vm.ConfirmDiscardChangesAsync());
+        Assert.Equal(1, asked);
+        Assert.Null(vm.ActiveTextEdit);
+        Assert.True(vm.HasUnsavedChanges);
+        Assert.StartsWith("Unsaved The committee", (await ReadBack(vm)).Text, StringComparison.Ordinal);
+
+        // A new edit, then discarding at the prompt: the document may close.
+        s = await Begin(vm);
+        s.Editor.Type("More ");
+        vm.ConfirmSaveBeforeClosingFunc = _ => { asked++; return false; };
+        Assert.True(await vm.ConfirmDiscardChangesAsync());
+        Assert.Equal(2, asked);
+        Assert.Null(vm.ActiveTextEdit);
+    }
+
+    [Fact]
+    public async Task ANewEdit_BegunWhileTheLastIsWritten_StartsOnTheNewRevision_AndSurvivesIt()
+    {
+        using var vm = await Open(Document(heading: true));
+        var a = await Begin(vm, Paragraph(vm, "Quarterly"));
+        a.Editor.HandleKey(EditorKey.End, EditorModifiers.Control);
+        a.Editor.Type(" 2026");
+        var oldBody = Paragraph(vm, "The committee");
+
+        // A's write is not awaited before B is begun (a click on B right after the edit of A).
+        var writeA = vm.CommitTextEditAsync(a);
+        Assert.True(vm.IsWritingTextEdit);
+        var b = await vm.BeginTextEditAsync(oldBody);
+        Assert.True(await writeA);
+        Assert.NotNull(b);
+        Assert.Same(b, vm.ActiveTextEdit);
+        Assert.NotSame(oldBody, b!.Item); // read again from A's revision
+        Assert.Equal(oldBody.Text, b.Item.Text);
+
+        await b.WhenLaidOutAsync();
+        b.Editor.Type("Note: ");
+        Assert.True(await vm.CommitTextEditAsync(b));
+        var texts = await ReadAll(vm);
+        Assert.Contains(texts, t => t.Text == "Quarterly report 2026");
+        Assert.Contains(texts, t => t.Text.StartsWith("Note: The committee", StringComparison.Ordinal));
+
+        // Two undo steps: B, then A.
+        await vm.UndoAsync();
+        await vm.UndoAsync();
+        Assert.False(vm.CanUndo);
     }
 }
 

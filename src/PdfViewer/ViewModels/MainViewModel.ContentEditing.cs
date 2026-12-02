@@ -212,37 +212,128 @@ public partial class MainViewModel
 
     /// <summary>
     /// Starts editing a paragraph on the page (any paragraph being edited is dropped first: commit it
-    /// before). Null when it is not a paragraph of a shown page.
+    /// before). Null when it is not a paragraph of a shown page, or while a commit is being written
+    /// (<see cref="BeginTextEditAsync"/> waits for it).
     /// </summary>
     public ParagraphEditSession? BeginTextEdit(ContentEditItem item)
     {
-        if (item.Kind != ContentEditKind.Text || !IsEditingContent || item.PageNumber < 1 || item.PageNumber > Pages.Count) return null;
+        if (item.Kind != ContentEditKind.Text || !IsEditingContent || item.PageNumber < 1 || item.PageNumber > Pages.Count || _pendingCommit != null)
+            return null;
         CancelTextEdit();
         var live = new Services.LiveParagraphRenderer(ApplySpeculativelyAsync, _docService, _openPassword);
-        var session = new ParagraphEditSession(this, item, Pages[item.PageNumber - 1], TextClipboard, live);
+        var session = new ParagraphEditSession(this, item, Pages[item.PageNumber - 1], TextClipboard, live) { BeganOn = _docService.CurrentBytes };
         ActiveTextEdit = session;
         SelectedEditItem = item;
         StatusText = "Editing text: Ctrl+B bold, Ctrl+I italic, Ctrl+Z undo typing. Ctrl+Enter or click elsewhere to keep the change, Esc to cancel.";
         return session;
     }
 
-    /// <summary>Ends a paragraph's edit and writes it: one revision (one undo step), or none when nothing changed.</summary>
+    /// <summary>
+    /// Starts editing a paragraph once the edit being written (if any) has landed: the paragraph is
+    /// then looked up again in the new revision (its id may have changed), by where it is.
+    /// </summary>
+    public async Task<ParagraphEditSession?> BeginTextEditAsync(ContentEditItem item)
+    {
+        if (_pendingCommit is { } pending)
+        {
+            try
+            {
+                await pending;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Reported by whoever started the commit; the paragraph is looked up again all the same.
+            }
+            if (await CurrentItemAsync(item) is not { } current) return null;
+            item = current;
+        }
+        return BeginTextEdit(item);
+    }
+
+    /// <summary>The paragraph of the shown revision where <paramref name="item"/> (perhaps of an earlier revision) is: itself, or the text item it overlaps most nearly.</summary>
+    private async Task<ContentEditItem?> CurrentItemAsync(ContentEditItem item)
+    {
+        if (item.PageNumber < 1 || item.PageNumber > Pages.Count) return null;
+        var page = Pages[item.PageNumber - 1];
+        await EnsureEditItemsAsync(page);
+        if (page.EditItems.Contains(item)) return item;
+        var centre = new Point(item.Bounds.X + item.Bounds.Width / 2, item.Bounds.Y + item.Bounds.Height / 2);
+        return page.EditItems
+            .Where(i => i.Kind == ContentEditKind.Text && i.Bounds.IntersectsWith(item.Bounds))
+            .OrderBy(i => (new Point(i.Bounds.X + i.Bounds.Width / 2, i.Bounds.Y + i.Bounds.Height / 2) - centre).Length)
+            .FirstOrDefault();
+    }
+
+    // The paragraph edit being written, while it is.
+    private Task<bool>? _pendingCommit;
+
+    /// <summary>A paragraph's edit is being written (the page's items are read again when it lands).</summary>
+    public bool IsWritingTextEdit => _pendingCommit != null;
+
+    /// <summary>
+    /// Ends a paragraph's edit and writes it: one revision (one undo step), or none when nothing
+    /// changed. When the write is declined (a signed document) or fails, the edit stays open with
+    /// its text, so nothing typed is lost.
+    /// </summary>
     public async Task<bool> CommitTextEditAsync(ParagraphEditSession session)
     {
         if (!ReferenceEquals(ActiveTextEdit, session)) return false;
-        ActiveTextEdit = null;
-        session.Dispose();
         var editor = session.Editor;
         if (!editor.IsModified)
         {
+            ActiveTextEdit = null;
+            session.Dispose();
             StatusText = "Finished editing the paragraph; nothing changed.";
             return false;
         }
+        if (!ConfirmSignedEdit())
+        {
+            StatusText = "The paragraph is still being edited: Esc drops the change.";
+            return false;
+        }
+        var write = WriteTextEditAsync(session);
+        _pendingCommit = write;
+        try
+        {
+            return await write;
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingCommit, write)) _pendingCommit = null;
+        }
+    }
+
+    private async Task<bool> WriteTextEditAsync(ParagraphEditSession session)
+    {
+        var editor = session.Editor;
         var edit = editor.ToEdit(session.Item.PageNumber, session.Item.Id);
         bool deleted = edit.NewText.Trim().Length == 0;
-        return await ApplyContentEditsAsync(new PdfContentEdit[] { edit },
-            deleted ? "Deleted the paragraph." : editor.IsTextModified ? "Edited the text." : "Formatted the text.",
-            deleted ? "Delete Paragraph" : editor.IsTextModified ? "Edit Text" : "Format Text");
+        ActiveTextEdit = null; // the page shows the edit as written from here on
+        EditOutcome outcome;
+        try
+        {
+            outcome = await ApplyContentEditsCoreAsync(new PdfContentEdit[] { edit },
+                deleted ? "Deleted the paragraph." : editor.IsTextModified ? "Edited the text." : "Formatted the text.",
+                deleted ? "Delete Paragraph" : editor.IsTextModified ? "Edit Text" : "Format Text");
+        }
+        catch
+        {
+            _pendingCommit = null;
+            Reopen(session);
+            throw;
+        }
+        // Landed: whoever waits for it (a new edit) may begin before this task's other awaiters run.
+        _pendingCommit = null;
+        if (outcome == EditOutcome.Refused) Reopen(session);
+        else session.Dispose();
+        return outcome == EditOutcome.Applied;
+    }
+
+    /// <summary>An edit that could not be written goes on, unless another one began meanwhile.</summary>
+    private void Reopen(ParagraphEditSession session)
+    {
+        if (ActiveTextEdit == null && IsEditingContent && ReferenceEquals(_docService.CurrentBytes, session.BeganOn)) ActiveTextEdit = session;
+        else session.Dispose();
     }
 
     /// <summary>
@@ -250,7 +341,7 @@ public partial class MainViewModel
     /// what is on the screen. False when there was no edit or it changed nothing.
     /// </summary>
     internal Task<bool> CommitActiveTextEditAsync() =>
-        ActiveTextEdit is { } session ? CommitTextEditAsync(session) : Task.FromResult(false);
+        ActiveTextEdit is { } session ? CommitTextEditAsync(session) : _pendingCommit ?? Task.FromResult(false);
 
     /// <summary>Drops the paragraph's edit: the page stays as it is.</summary>
     public void CancelTextEdit()
@@ -410,44 +501,54 @@ public partial class MainViewModel
     /// the previous revision kept for Undo. Signed documents are warned about once: the edit
     /// is recorded after the signatures, which then show the document was changed.
     /// </summary>
-    public async Task<bool> ApplyContentEditsAsync(IReadOnlyList<PdfContentEdit> edits, string description, string undoName = "Edit")
+    public async Task<bool> ApplyContentEditsAsync(IReadOnlyList<PdfContentEdit> edits, string description, string undoName = "Edit") =>
+        await ApplyContentEditsCoreAsync(edits, description, undoName) == EditOutcome.Applied;
+
+    private enum EditOutcome { Applied, NothingChanged, Refused }
+
+    /// <summary>Signed documents are warned about once: the edit is recorded after the signatures, which then show the document was changed.</summary>
+    private bool ConfirmSignedEdit()
+    {
+        if (!HasSignatures || _signedEditConfirmed) return true;
+        if (!Confirm("This document is signed. Editing it adds a revision after the signatures, and they will show that the document was changed after signing.\n\nEdit it anyway?",
+                "Edit a signed document"))
+            return false;
+        _signedEditConfirmed = true;
+        return true;
+    }
+
+    private async Task<EditOutcome> ApplyContentEditsCoreAsync(IReadOnlyList<PdfContentEdit> edits, string description, string undoName)
     {
         if (WhyCannotEditContent() is { } reason)
         {
             StatusText = reason;
-            return false;
+            return EditOutcome.Refused;
         }
-        if (HasSignatures && !_signedEditConfirmed)
-        {
-            if (!Confirm("This document is signed. Editing it adds a revision after the signatures, and they will show that the document was changed after signing.\n\nEdit it anyway?",
-                    "Edit a signed document"))
-                return false;
-            _signedEditConfirmed = true;
-        }
+        if (!ConfirmSignedEdit()) return EditOutcome.Refused;
         byte[] before = _docService.CurrentBytes!;
         PdfContentEditResult result;
-        if (edits.Count == 0) return false;
+        if (edits.Count == 0) return EditOutcome.NothingChanged;
         try
         {
             var fonts = EditFontCatalog ?? SystemFontCatalog.Installed;
             result = await WithEditDocumentAsync((doc, bytes) => PdfContentEditor.Apply(doc, bytes, edits, new PdfContentEditOptions { Fonts = fonts }));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or System.IO.IOException)
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or System.IO.IOException or PdfEngine.Exceptions.PdfException)
         {
             StatusText = "The edit could not be made.";
             ShowAlert($"The edit could not be made:\n\n{ex.Message}", "Edit Text & Images", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return false;
+            return EditOutcome.Refused;
         }
         if (ReferenceEquals(result.Bytes, before))
         {
             StatusText = result.Warnings.FirstOrDefault() ?? "Nothing changed.";
-            return false;
+            return EditOutcome.NothingChanged;
         }
 
         await RecordRevisionAsync(undoName, before, result.Bytes, edits.Select(e => e.PageNumber).Distinct().ToList());
         string fontsNote = result.EmbeddedFonts.Count > 0 ? $" Embedded {string.Join(", ", result.EmbeddedFonts)} for characters the document's fonts lack." : string.Empty;
         StatusText = description + fontsNote + (result.Warnings.Count > 0 ? " " + string.Join(" ", result.Warnings) : string.Empty);
-        return true;
+        return EditOutcome.Applied;
     }
 
     /// <summary>Loads a revision: the pages it changed are drawn again, and their text and edit items re-read.</summary>
@@ -456,7 +557,9 @@ public partial class MainViewModel
         await _docService.ReloadFromBytesAsync(bytes);
         await LoadFormAsync();
         var changed = pages ?? Enumerable.Range(1, Pages.Count).ToList();
-        CancelTextEdit(); // its paragraph's id belongs to the old revision
+        // A paragraph being edited on another revision: its id belongs to that one. (One begun on
+        // this revision, after the commit that made it, goes on.)
+        if (ActiveTextEdit is { } editing && !ReferenceEquals(editing.BeganOn, bytes)) CancelTextEdit();
         SelectedEditItem = null;
         var reread = new List<PageViewModel>();
         foreach (int number in changed.Where(n => n >= 1 && n <= Pages.Count))

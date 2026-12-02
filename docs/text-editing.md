@@ -189,7 +189,10 @@ The Windows app:
   (through the revision's open document, off the UI thread, one at a time, the newest change winning).
   It gives the caret, the selection areas, the lines and the characters normalized to the page, and
   the look at the caret for the formatting bar. Ending it makes one revision, or none when nothing
-  changed; `Esc` drops it.
+  changed; `Esc` drops it. A write that is declined (a signed document) or fails leaves the edit open
+  with its text. Save, closing, opening another file, form edits and OCR write an open edit first, so
+  the save-or-discard prompt covers it. An edit begun while the last one is written waits for it and
+  starts on the paragraph as the new revision has it.
 - **Live result.** `LiveParagraphRenderer`: 150 ms after typing pauses, the edit is applied to the
   revision's open document without recording it. The result is opened, and only the paragraph's part of
   the page is drawn from it through the Direct2D path at the screen's scale, then the copy is closed. A

@@ -2136,6 +2136,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
+    /// <summary>Unsaved changes, or a paragraph edit not yet written (closing asks about either).</summary>
+    public bool HasUnsavedWork => HasUnsavedChanges || ActiveTextEdit is { Editor.IsModified: true };
+
     public bool CanSave() => IsDocumentLoaded && (HasUnsavedChanges || ActiveTextEdit != null) && Metadata != null
                              && !string.IsNullOrEmpty(Metadata.FilePath)
                              // A certificate-encrypted original is never overwritten by its decrypted copy.
@@ -2223,6 +2226,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     public async Task<bool> ConfirmDiscardChangesAsync()
     {
+        // A paragraph being edited is written first, so the prompt below covers it as any other change.
+        await CommitActiveTextEditAsync();
+        if (ActiveTextEdit is { Editor.IsModified: true } && Metadata != null)
+        {
+            // Its write was declined or failed: keep it unless the user discards it.
+            if (ConfirmSaveBeforeClosingFunc == null) return true;
+            if (ConfirmSaveBeforeClosingFunc(Metadata.FileName) != false) return false;
+            CancelTextEdit();
+            return true;
+        }
         if (!HasUnsavedChanges || Metadata == null) return true;
 
         // No prompt wired means there is nobody to ask, which is not the same as being told

@@ -561,7 +561,7 @@ public partial class MainWindow : Window
 
         // Every open document is asked about, not just the one on screen - closing the window
         // takes them all with it.
-        _closePrompt ??= new ClosePrompt(this, () => _shell.Documents.Any(d => d.HasUnsavedChanges), _shell.ConfirmCloseAllAsync);
+        _closePrompt ??= new ClosePrompt(this, () => _shell.Documents.Any(d => d.HasUnsavedWork), _shell.ConfirmCloseAllAsync);
         _closePrompt.OnClosing(e);
     }
 

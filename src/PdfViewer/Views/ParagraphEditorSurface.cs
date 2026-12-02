@@ -48,9 +48,14 @@ public sealed class ParagraphEditorSurface : FrameworkElement
         var blinkTime = CaretBlinkTime();
         _blinks = blinkTime != null;
         _blink = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = blinkTime ?? TimeSpan.FromMilliseconds(530) };
-        _blink.Tick += OnBlink;
-        _session.GeometryChanged += OnGeometryChanged;
-        Loaded += (_, _) => _session.DevicePixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        Attach();
+        Loaded += (_, _) =>
+        {
+            Attach();
+            _session.DevicePixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        };
+        // Taken out of the window without CloseSurface (its page scrolled away, the tab closed): stop blinking and listening.
+        Unloaded += (_, _) => Detach();
     }
 
     public ParagraphEditSession Session => _session;
@@ -62,9 +67,23 @@ public sealed class ParagraphEditorSurface : FrameworkElement
     /// <summary>Keyboard focus went to another element of the window.</summary>
     public event EventHandler? FocusLeft;
 
+    private bool _attached;
+
+    /// <summary>Listens to the session and blinks (again, when the surface is loaded back).</summary>
+    private void Attach()
+    {
+        if (_attached) return;
+        _attached = true;
+        _session.GeometryChanged += OnGeometryChanged;
+        _blink.Tick += OnBlink;
+        InvalidateVisual();
+    }
+
     /// <summary>Stops listening to the session and blinking (the surface is being removed).</summary>
     public void Detach()
     {
+        if (!_attached) return;
+        _attached = false;
         _session.GeometryChanged -= OnGeometryChanged;
         _blink.Stop();
         _blink.Tick -= OnBlink;
