@@ -118,6 +118,15 @@ public partial class MainActivity
     /// </summary>
     private bool ToolScreensHold(Action then)
     {
+        if (_contentEditor is { TextEdit: { } edit } editing && ReferenceEquals(editing.Doc, _doc) && edit.Editor.IsModified)
+        {
+            // The paragraph being edited is written first; then the screen's edits are asked about.
+            _ = CommitParagraphThenAsync(editing, () =>
+            {
+                if (!ToolScreensHold(then)) then();
+            });
+            return true;
+        }
         if (_contentEditor is { Unsaved: true } editor && ReferenceEquals(editor.Doc, _doc))
         {
             new AlertDialog.Builder(this)

@@ -44,6 +44,13 @@ public partial class MainActivity
 
     private void ContentTapped(ContentEditor editor, ContentEditView.Box? box, PointF point)
     {
+        if (editor.Committing) return;
+        if (editor.TextEdit != null)
+        {
+            // Outside the paragraph being edited: it is written first.
+            TappedWhileEditing(editor, box, point, longPress: false);
+            return;
+        }
         if (editor.Placing == ContentPlacing.Text)
         {
             EndContentPlacing(editor);
@@ -57,8 +64,18 @@ public partial class MainActivity
             if (picture != null) _ = AddContentPictureAsync(editor, picture, point);
             return;
         }
-        SelectContent(editor, box);
-        if (box is { Kind: PdfEditTarget.Text }) EditContentText(editor, box);
+        // A paragraph is edited where it is, the caret where it was tapped; a picture is selected.
+        if (box is { Kind: PdfEditTarget.Text }) BeginParagraphEdit(editor, box.Id, point);
+        else SelectContent(editor, box);
+    }
+
+    /// <summary>A long press on a paragraph edits it with the word there selected (outside the one being edited, after writing that).</summary>
+    private void ContentLongPressed(ContentEditor editor, ContentEditView.Box? box, PointF point)
+    {
+        if (editor.Committing || editor.Placing != ContentPlacing.None) return;
+        if (editor.TextEdit != null) TappedWhileEditing(editor, box, point, longPress: true);
+        else if (box is { Kind: PdfEditTarget.Text }) BeginParagraphEdit(editor, box.Id, point, selectWord: true);
+        else SelectContent(editor, box);
     }
 
     private void BeginContentPlacing(ContentEditor editor, ContentPlacing placing)
@@ -103,47 +120,14 @@ public partial class MainActivity
             .SetItems(names, (_, e) =>
             {
                 var box = boxes[e.Which];
-                SelectContent(editor, box);
-                if (box.Kind == PdfEditTarget.Text) EditContentText(editor, box);
+                if (box.Kind == PdfEditTarget.Text) BeginParagraphEdit(editor, box.Id, null);
+                else SelectContent(editor, box);
             })!
             .SetNegativeButton("Cancel", (_, _) => { })!
             .Show();
     }
 
     // ------------------------------------------------------------------ text
-
-    /// <summary>A paragraph's text in a dialog; the new text reflows in the paragraph and keeps its look. Empty deletes it.</summary>
-    private void EditContentText(ContentEditor editor, ContentEditView.Box box)
-    {
-        var paragraph = editor.Items?.Texts.FirstOrDefault(t => t.Id == box.Id);
-        if (paragraph == null) return;
-        var input = new EditText(this)
-        {
-            Text = paragraph.Text,
-            InputType = InputTypes.ClassText | InputTypes.TextFlagMultiLine | InputTypes.TextFlagCapSentences,
-            ContentDescription = "Text of the paragraph",
-        };
-        input.SetMinLines(3);
-        input.SetMaxLines(10);
-        input.Gravity = GravityFlags.Top | GravityFlags.Start;
-        var frame = new FrameLayout(this);
-        frame.SetPadding((int)Dp(20), (int)Dp(8), (int)Dp(20), 0);
-        frame.AddView(input);
-        new AlertDialog.Builder(this)
-            .SetTitle("Edit text")!
-            .SetMessage("The text keeps its font, size and colour, and reflows within the paragraph's width.")!
-            .SetView(frame)!
-            .SetPositiveButton("Change", (_, _) =>
-            {
-                string text = (input.Text ?? "").Replace("\r\n", "\n");
-                if (text == paragraph.Text) return;
-                bool delete = text.Trim().Length == 0;
-                _ = ApplyContentEditAsync(editor, new PdfReplaceText(editor.Page, box.Id, text), delete ? "Paragraph deleted." : "Text changed.");
-            })!
-            .SetNegativeButton("Cancel", (_, _) => { })!
-            .Show();
-        input.RequestFocus();
-    }
 
     /// <summary>New text at a point: the text, its size, font, colour and weight.</summary>
     private void AskNewText(ContentEditor editor, PointF at)
@@ -402,23 +386,10 @@ public partial class MainActivity
     /// result; <paramref name="reselect"/> selects the item that went there (kind and centre, page as shown).
     /// A signed document is warned about before its first edit.
     /// </summary>
-    private async Task ApplyContentEditAsync(ContentEditor editor, PdfContentEdit edit, string done, (PdfEditTarget Kind, float X, float Y)? reselect = null)
+    private async Task<bool> ApplyContentEditAsync(ContentEditor editor, PdfContentEdit edit, string done, (PdfEditTarget Kind, float X, float Y)? reselect = null)
     {
-        if (!ReferenceEquals(editor, _contentEditor)) return;
-        if (editor.Doc.IsSigned && !editor.SignedConfirmed)
-        {
-            new AlertDialog.Builder(this)
-                .SetTitle("Edit a signed document?")!
-                .SetMessage("This document is signed. The edits are added after the signatures, which will then show that the document was changed after signing.")!
-                .SetPositiveButton("Edit anyway", (_, _) =>
-                {
-                    editor.SignedConfirmed = true;
-                    _ = ApplyContentEditAsync(editor, edit, done, reselect);
-                })!
-                .SetNegativeButton("Cancel", (_, _) => { })!
-                .Show();
-            return;
-        }
+        if (!ReferenceEquals(editor, _contentEditor)) return false;
+        if (!await ConfirmSignedEditAsync(editor) || !ReferenceEquals(editor, _contentEditor)) return false;
         byte[] bytes = editor.Current;
         var (w, h) = ContentViewSize(editor);
         string? password = _password;
@@ -435,20 +406,40 @@ public partial class MainActivity
         if (!ReferenceEquals(editor, _contentEditor))
         {
             result.Page?.Bitmap.Recycle();
-            return;
+            return false;
         }
         if (result.Bytes == null)
         {
             // Failed or cancelled: the screen still shows the last revision; reselect nothing.
             editor.View.Select(null);
             UpdateContentChrome(editor);
-            return;
+            return false;
         }
         editor.Revisions.Add(result.Bytes);
         editor.Descriptions.Add(done);
         ShowContentPage(editor, result.Page, reselect);
         string fonts = result.Fonts.Count > 0 ? $" Embedded {string.Join(", ", result.Fonts)} for characters the document's fonts lack." : "";
         Toast.MakeText(this, done + fonts, fonts.Length > 0 ? ToastLength.Long : ToastLength.Short)?.Show();
+        return true;
+    }
+
+    /// <summary>A signed document's first edit asks first (the signatures will show the change); true to go on.</summary>
+    private Task<bool> ConfirmSignedEditAsync(ContentEditor editor)
+    {
+        if (!editor.Doc.IsSigned || editor.SignedConfirmed) return Task.FromResult(true);
+        var answer = new TaskCompletionSource<bool>();
+        new AlertDialog.Builder(this)
+            .SetTitle("Edit a signed document?")!
+            .SetMessage("This document is signed. The edits are added after the signatures, which will then show that the document was changed after signing.")!
+            .SetCancelable(false)!
+            .SetPositiveButton("Edit anyway", (_, _) =>
+            {
+                editor.SignedConfirmed = true;
+                answer.TrySetResult(true);
+            })!
+            .SetNegativeButton("Cancel", (_, _) => answer.TrySetResult(false))!
+            .Show();
+        return answer.Task;
     }
 
     /// <summary>Undo: back to the revision before the last edit, and its page drawn again.</summary>

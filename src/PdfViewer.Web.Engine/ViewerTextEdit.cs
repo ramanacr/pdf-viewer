@@ -17,7 +17,11 @@ public readonly record struct ViewerGlyph(string Text, double X, double Y, doubl
 /// edit as one text edit of the document (<see cref="ViewerDocument.ApplyTextEditAsync"/>). The same
 /// as the desktop app's paragraph session, for the browser viewer (and other hosts of the engine layer).
 /// </summary>
-/// <remarks>Not thread-safe: one viewer uses it from its UI thread (the browser's only thread).</remarks>
+/// <remarks>
+/// Not thread-safe: one viewer uses it from its UI thread (the browser's only thread). Given that
+/// thread's <see cref="SynchronizationContext"/> (an app with a UI thread and workers), the engine's
+/// layouts and drawings run on workers and what they bring is applied on the UI thread through it.
+/// </remarks>
 public sealed class ViewerTextEdit : IDisposable
 {
     private readonly ViewerDocument _doc;
@@ -27,13 +31,16 @@ public sealed class ViewerTextEdit : IDisposable
     private PreviewRequest? _wanted;
     private bool _running, _disposed;
     private TaskCompletionSource? _idle;
+    private readonly SynchronizationContext? _ui;
 
     private sealed record PreviewRequest(PdfReplaceText Edit, int Version);
 
     /// <param name="paragraphs">The page's paragraphs and images as <see cref="ViewerDocument.ReadParagraphsAsync"/> read them, in revision <see cref="ViewerDocument.TextRevision"/>.</param>
     /// <param name="textId">The paragraph to edit.</param>
-    public ViewerTextEdit(ViewerDocument document, PdfEditablePage paragraphs, int textId, ITextClipboard? clipboard = null)
+    /// <param name="uiContext">The UI thread's context, when the engine's work should run on workers (null: it runs where it is called, as in the browser).</param>
+    public ViewerTextEdit(ViewerDocument document, PdfEditablePage paragraphs, int textId, ITextClipboard? clipboard = null, SynchronizationContext? uiContext = null)
     {
+        _ui = uiContext;
         _doc = document ?? throw new ArgumentNullException(nameof(document));
         _page = paragraphs ?? throw new ArgumentNullException(nameof(paragraphs));
         Paragraph = paragraphs.Texts.FirstOrDefault(t => t.Id == textId) ?? throw new ArgumentOutOfRangeException(nameof(textId));
@@ -129,6 +136,16 @@ public sealed class ViewerTextEdit : IDisposable
         if (ParagraphNeighbours.Find(new PlacedContent(from.Id, from.Bounds, from.AngleDegrees, true), others, below) is not int found) return null;
         var text = _page.Texts.First(t => t.Id == found);
         return new ParagraphSource(text.Id, text.Text, text.Runs, text.Alignment);
+    }
+
+    /// <summary>The caret at <paramref name="index"/> (a selection's end, for its handle), from its bottom to its top on the page as shown; null without a layout.</summary>
+    public (double X1, double Y1, double X2, double Y2)? CaretAt(int index)
+    {
+        if (!Editor.HasLayout) return null;
+        var stop = Editor.Layout!.Carets[Math.Clamp(index, 0, Editor.Text.Length)];
+        var (bx, by) = Shown(stop.Bottom);
+        var (tx, ty) = Shown(stop.Top);
+        return (bx, by, tx, ty);
     }
 
     private ViewerRect Shown(PdfRect r) => _geometry.ToShown(ViewerBox.Normalized(r.X, r.Y, r.X + r.Width, r.Y + r.Height));
@@ -232,18 +249,34 @@ public sealed class ViewerTextEdit : IDisposable
         {
             try
             {
-                var preview = await _doc.PreviewTextAsync(request.Edit).ConfigureAwait(false);
-                Problem = null;
-                if (_disposed || preview.Text != Editor.Text) continue; // a newer text's layout is coming
-                Editor.SetLayout(preview);
+                var preview = _ui == null
+                    ? await _doc.PreviewTextAsync(request.Edit).ConfigureAwait(false)
+                    : await Task.Run(() => _doc.PreviewTextAsync(request.Edit)).ConfigureAwait(false);
+                OnUi(() =>
+                {
+                    Problem = null;
+                    if (_disposed || preview.Text != Editor.Text) return; // a newer text's layout is coming
+                    Editor.SetLayout(preview);
+                });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // Type names only, never document content.
-                Problem = ex.GetType().Name;
-                Changed?.Invoke();
+                string problem = ex.GetType().Name;
+                OnUi(() =>
+                {
+                    Problem = problem;
+                    if (!_disposed) Changed?.Invoke();
+                });
             }
         }
+    }
+
+    /// <summary>Runs <paramref name="apply"/> on the UI thread (here, without a UI context).</summary>
+    private void OnUi(Action apply)
+    {
+        if (_ui == null) apply();
+        else _ui.Post(_ => apply(), null);
     }
 
     /// <summary>Completes when no layout is being made.</summary>
@@ -271,7 +304,10 @@ public sealed class ViewerTextEdit : IDisposable
         int x0 = Math.Clamp((int)Math.Floor((r.X - 2) * scale), 0, pw), y0 = Math.Clamp((int)Math.Floor((r.Y - 2) * scale), 0, ph);
         int x1 = Math.Clamp((int)Math.Ceiling((r.X + r.Width + 2) * scale), 0, pw), y1 = Math.Clamp((int)Math.Ceiling((r.Y + r.Height + 2) * scale), 0, ph);
         if (x1 <= x0 || y1 <= y0) return null;
-        var bitmap = await _doc.RenderTextEditAsync(edit, scale, new PageTile(0, 0, x0, y0, x1 - x0, y1 - y0), night, cancellationToken).ConfigureAwait(false);
+        var tile = new PageTile(0, 0, x0, y0, x1 - x0, y1 - y0);
+        var bitmap = _ui == null
+            ? await _doc.RenderTextEditAsync(edit, scale, tile, night, cancellationToken).ConfigureAwait(false)
+            : await Task.Run(() => _doc.RenderTextEditAsync(edit, scale, tile, night, cancellationToken), cancellationToken).ConfigureAwait(false);
         return (bitmap, new ViewerRect(x0 / scale, y0 / scale, (x1 - x0) / scale, (y1 - y0) / scale), version);
     }
 

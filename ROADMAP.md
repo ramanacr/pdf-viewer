@@ -5,12 +5,6 @@ What is planned next for PDF Viewer Native. Plans change; dates are not promised
 
 ## Next
 
-### All apps
-- **Word-like text editing.** Click into a paragraph and edit it as in a word processor: a caret
-  and selection on the page, the paragraph re-wrapping as you type, bold, italic, font, size and
-  colour on any selection, and Enter and Backspace to split and join paragraphs. First on Windows,
-  then in the web viewer and on Android. See the [plan](docs/text-editing.md).
-
 ### Android
 - Production release on Google Play after the closed test.
 

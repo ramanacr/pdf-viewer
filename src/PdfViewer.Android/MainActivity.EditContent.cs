@@ -101,6 +101,21 @@ public partial class MainActivity
         public PdfImageContent? PendingPicture { get; set; }
         /// <summary>The signed-document warning was accepted.</summary>
         public bool SignedConfirmed { get; set; }
+
+        /// <summary>The paragraph edited on the page (MainActivity.EditContentText.cs), or null.</summary>
+        public ViewerTextEdit? TextEdit { get; set; }
+        /// <summary>The paragraph edit is being written.</summary>
+        public bool Committing { get; set; }
+        /// <summary>The editor version the last drawing of the edited area was asked for.</summary>
+        public int LiveVersion { get; set; } = -1;
+        /// <summary>The edited area the last drawing of it was asked for.</summary>
+        public ViewerRect LiveBounds { get; set; }
+        public CancellationTokenSource? LiveRender { get; set; }
+        public Java.Lang.IRunnable? LiveTimer { get; set; }
+        public CancellationTokenSource? DetailRender { get; set; }
+        /// <summary>The window's keyboard mode before the paragraph edit (restored after it).</summary>
+        public SoftInput? SoftInputBefore { get; set; }
+        public FormatBar? Format { get; set; }
     }
 
     private enum ContentPlacing { None, Text, Picture }
@@ -144,13 +159,18 @@ public partial class MainActivity
         var column = new LinearLayout(this) { Orientation = global::Android.Widget.Orientation.Vertical, Clickable = true };
         column.SetBackgroundColor(ScreenColor);
 
-        editor.Undo = ToolButton("Undo", "Undo the last edit", (_, _) => _ = UndoContentEditAsync(editor));
-        editor.Save = ToolButton("Save", "Save the edited document as a new PDF", (_, _) => SaveContentEdits(editor));
+        editor.Undo = ToolButton("Undo", "Undo the last edit", (_, _) =>
+        {
+            // While a paragraph is edited, its typing is undone.
+            if (editor.TextEdit is { } edit) edit.Editor.Undo();
+            else if (!editor.Committing) _ = UndoContentEditAsync(editor);
+        });
+        editor.Save = ToolButton("Save", "Save the edited document as a new PDF", (_, _) => _ = CommitParagraphThenAsync(editor, () => SaveContentEdits(editor)));
         column.AddView(ToolScreenBar("Edit text and images", out _, editor.Undo, editor.Save));
 
         var pageRow = Bar();
-        editor.Previous = ToolButton("‹", "Previous page", (_, _) => _ = GoToContentPageAsync(editor, editor.Page - 1));
-        editor.Next = ToolButton("›", "Next page", (_, _) => _ = GoToContentPageAsync(editor, editor.Page + 1));
+        editor.Previous = ToolButton("‹", "Previous page", (_, _) => _ = CommitParagraphThenAsync(editor, () => _ = GoToContentPageAsync(editor, editor.Page - 1)));
+        editor.Next = ToolButton("›", "Next page", (_, _) => _ = CommitParagraphThenAsync(editor, () => _ = GoToContentPageAsync(editor, editor.Page + 1)));
         editor.Previous.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 22);
         editor.Next.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 22);
         editor.Previous.SetTextColor(AccentColor);
@@ -172,6 +192,9 @@ public partial class MainActivity
 
         editor.View = new ContentEditView(this, AccentColor, IsDark ? Color.ParseColor("#FFB74D") : Color.ParseColor("#E65100"));
         editor.View.Tapped += (box, point) => ContentTapped(editor, box, point);
+        editor.View.LongPressed += (box, point) => ContentLongPressed(editor, box, point);
+        editor.View.ViewSettled += () => _ = RenderContentDetailAsync(editor);
+        editor.View.DoneRequested += () => _ = CommitParagraphEditAsync(editor);
         editor.View.Moved += (box, dx, dy) => _ = MoveContentAsync(editor, box, dx, dy);
         editor.View.Resized += (box, to) => _ = ResizeContentAsync(editor, box, to);
         column.AddView(editor.View, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
@@ -191,21 +214,26 @@ public partial class MainActivity
         editor.PageLabel.Text = $"Page {editor.Page} of {editor.PageCount}";
         SetContentEnabled(editor.Previous, editor.Page > 1 && editor.Placing == ContentPlacing.None);
         SetContentEnabled(editor.Next, editor.Page < editor.PageCount && editor.Placing == ContentPlacing.None);
-        SetContentEnabled(editor.Undo, editor.Revisions.Count > 1);
-        SetContentEnabled(editor.Save, editor.Revisions.Count > 1);
+        SetContentEnabled(editor.Undo, editor.TextEdit is { } typing ? typing.Editor.CanUndo : editor.Revisions.Count > 1);
+        SetContentEnabled(editor.Save, editor.Revisions.Count > 1 || editor.TextEdit?.Editor.IsModified == true);
         var selected = editor.View.Current;
         editor.Hint.Text = editor.Placing switch
         {
             ContentPlacing.Text => "Tap where the new text should start.",
             ContentPlacing.Picture => "Tap where the picture should go.",
-            _ when selected?.Kind == PdfEditTarget.Text => "Paragraph selected: drag it to move it, or edit or delete it below.",
+            _ when selected?.Kind == PdfEditTarget.Text => "Paragraph selected: drag it to move it, or edit or delete it below. Tap it to edit its text.",
             _ when selected?.Kind == PdfEditTarget.Image => "Picture selected: drag it to move it, drag the round handle to resize it, or use the buttons below.",
-            _ => "Tap a paragraph to edit its text, or a picture to move, resize, turn, replace or delete it.",
+            _ => "Tap a paragraph to edit its text there, or a picture to move, resize, turn, replace or delete it. Two fingers zoom.",
         };
         int texts = editor.Items?.Texts.Count ?? 0, images = editor.Items?.Images.Count ?? 0;
         editor.View.ContentDescription = $"Page {editor.Page}: {texts} paragraphs and {images} pictures. Use the List button to choose one.";
 
         editor.Actions.RemoveAllViews();
+        if (editor.TextEdit is { } textEdit)
+        {
+            BuildFormatBar(editor, textEdit);
+            return;
+        }
         if (editor.Placing != ContentPlacing.None)
         {
             AddContentAction(editor, "Cancel", "Stop placing", () =>
@@ -219,7 +247,7 @@ public partial class MainActivity
         }
         if (selected is { Kind: PdfEditTarget.Text } text)
         {
-            AddContentAction(editor, "Edit text", "Edit the paragraph's text", () => EditContentText(editor, text));
+            AddContentAction(editor, "Edit text", "Edit the paragraph's text", () => BeginParagraphEdit(editor, text.Id, null));
             AddContentAction(editor, "Delete", "Delete the paragraph", () => _ = DeleteContentAsync(editor, text));
             AddContentAction(editor, "Done", "Deselect the paragraph", () => SelectContent(editor, null));
             return;
@@ -329,6 +357,9 @@ public partial class MainActivity
     /// <summary>Shows a page that was read: its picture and its boxes (on the page as shown).</summary>
     private void ShowContentPage(ContentEditor editor, ContentPage page, (PdfEditTarget Kind, float X, float Y)? reselect = null)
     {
+        // A paragraph edit is of the page as it was: it ends (written already, or given up with an undo or another page).
+        EndParagraphEdit(editor);
+        editor.DetailRender?.Cancel();
         editor.Items = page.Items;
         editor.Geometry = page.Geometry;
         editor.PageCount = page.PageCount;
@@ -380,6 +411,20 @@ public partial class MainActivity
     private void ContentEditClosed(ContentEditor editor)
     {
         if (!ReferenceEquals(editor, _contentEditor)) return;
+        if (editor.TextEdit is { } edit && ReferenceEquals(editor.Doc, _doc))
+        {
+            // The paragraph being edited is written first (the screen stays meanwhile); then leaving asks about the edits as usual.
+            if (!edit.Editor.IsModified) EndParagraphEdit(editor);
+            else
+            {
+                ReopenContentEditor(editor);
+                _ = CommitParagraphThenAsync(editor, () =>
+                {
+                    if (ReferenceEquals(_toolOverlay, editor.Screen)) CloseToolOverlay();
+                });
+                return;
+            }
+        }
         if (!editor.Unsaved || !ReferenceEquals(editor.Doc, _doc))
         {
             CloseContentEditorNow(editor);
@@ -409,6 +454,8 @@ public partial class MainActivity
     private void CloseContentEditorNow(ContentEditor editor)
     {
         if (!ReferenceEquals(editor, _contentEditor)) return;
+        EndParagraphEdit(editor);
+        editor.DetailRender?.Cancel();
         _contentEditor = null;
         if (ReferenceEquals(_toolOverlay, editor.Screen))
         {

@@ -259,4 +259,66 @@ public class WebTextEditTests
         // The oldest steps were dropped: the text keeps the first three edits.
         Assert.StartsWith("xxxThe", Assert.Single(await Texts(doc)), StringComparison.Ordinal);
     }
+    /// <summary>A UI thread's context that keeps what is posted until the test runs it (as a message loop would).</summary>
+    private sealed class QueuedContext : SynchronizationContext
+    {
+        private readonly List<(SendOrPostCallback Callback, object? State)> _posted = new();
+
+        public int Pending
+        {
+            get { lock (_posted) return _posted.Count; }
+        }
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (_posted) _posted.Add((d, state));
+        }
+
+        public void Run()
+        {
+            List<(SendOrPostCallback Callback, object? State)> now;
+            lock (_posted)
+            {
+                now = _posted.ToList();
+                _posted.Clear();
+            }
+            foreach (var (callback, state) in now) callback(state);
+        }
+    }
+
+    [Fact]
+    public async Task WithAUiContext_LayoutsAreMadeOnWorkers_AndAppliedOnlyThroughTheContext()
+    {
+        await using var doc = await Open(Page(below: null));
+        var page = await doc.ReadParagraphsAsync(1);
+        var ui = new QueuedContext();
+        using var edit = new ViewerTextEdit(doc, page, page.Texts.Single().Id, uiContext: ui);
+        int changes = 0;
+        edit.Changed += () => changes++;
+        await edit.WhenLaidOutAsync();
+        // Laid out, but nothing applied until the UI thread runs what was posted.
+        Assert.False(edit.Editor.HasLayout);
+        Assert.Equal(0, changes);
+        Assert.Equal(1, ui.Pending);
+        ui.Run();
+        Assert.True(edit.Editor.HasLayout, edit.Problem);
+        Assert.True(changes > 0);
+        Assert.NotNull(edit.CaretAt(edit.Editor.Text.Length));
+        Assert.Equal(edit.Caret, edit.CaretAt(edit.Editor.Caret));
+
+        // A layout of an older text is not applied over a newer one.
+        edit.Editor.MoveTo(edit.Editor.Text.Length);
+        edit.Editor.Type(" Done.");
+        await edit.WhenLaidOutAsync();
+        edit.Editor.Type("!");
+        await edit.WhenLaidOutAsync();
+        ui.Run();
+        Assert.True(edit.Editor.HasLayout);
+        Assert.EndsWith("Done.!", edit.Editor.Layout!.Text, StringComparison.Ordinal);
+
+        // The live drawing also runs on a worker.
+        var live = await edit.RenderLiveAsync(1, false);
+        Assert.NotNull(live);
+        Assert.Equal(edit.Editor.Version, live!.Value.Version);
+    }
 }

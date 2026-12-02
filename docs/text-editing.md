@@ -9,7 +9,7 @@ permalink: /text-editing/
 caret appears there. Type, select, delete, paste and format, and the paragraph re-wraps on the page
 as you type, in its own fonts.
 
-This page is the plan and its status. It is updated as each phase lands.
+This page is the plan and its status. All five phases are done: the plan is complete.
 
 ## What exists today
 
@@ -32,7 +32,8 @@ The apps:
 - **Windows:** **Edit Text & Images** (`Ctrl+E`). Double-clicking a paragraph edits it on the page
   (phase 2): a caret and a selection, the paragraph re-wrapped in its own fonts as you type, and a
   formatting bar.
-- **Android:** a dialog.
+- **Android:** Edit text and images (phase 5): a tap edits a paragraph on the page, with the system
+  keyboard, selection handles and the formatting bar.
 - **Web viewer:** Edit text in the demo (phase 4): the same editor, drawn on the page.
 
 ## What "Word-like" adds
@@ -124,7 +125,9 @@ Editing on the page instead of the dialog:
 | 2. Windows: editing on the page | Done |
 | 3. Paragraph operations | Done |
 | 4. Web viewer | Done |
-| 5. Android | Planned |
+| 5. Android | Done |
+
+The plan is complete.
 
 ### Phase 1
 
@@ -324,3 +327,62 @@ Known limits:
 - An input method's composing text is drawn at the caret, underlined, in the look typed text takes;
   it goes into the paragraph (and is laid out) when it is committed.
 - Text edit undo keeps the last 50 steps (and at most 256 MB of revisions).
+
+### Phase 5
+
+- **Shared pieces.** `TextInputBridge` (`src/PdfViewer.Editing`): a soft keyboard's calls on a
+  `ParagraphEditor` (committed and composing text, the composing region, deleting around the caret in
+  UTF-16 units or code points, setting the selection) in the offsets the keyboard sees, paragraph ends
+  as `'\n'`; a `'\n'` it sends ends the paragraph. A surrogate pair is never cut. `ParagraphEditor.ReplaceRange`
+  is the keyboard's replacement: a word being composed is one typing undo step and keeps the pending
+  format. `ViewerTextEdit` takes the UI thread's `SynchronizationContext`: then its layouts and live
+  drawings run on workers and are applied through it; `CaretAt(index)` places a selection's ends.
+- **Android** (`ContentEditView.Text.cs`, `ParagraphInputConnection.cs`, `MainActivity.EditContentText.cs`):
+  in Edit text and images a tap on a paragraph puts the caret there and shows the keyboard (a long
+  press, or a double tap while editing, selects a word). The view is the editor: `OnCreateInputConnection`
+  gives a `BaseInputConnection` over the bridge (text, multi-line, no full-screen editor, no Done key),
+  composing text is underlined, and `InputMethodManager.UpdateSelection` follows every caret move
+  (a change made another way, such as Undo or the bar, restarts the input). A hardware keyboard's keys
+  are the desktop's: arrows, `Shift` to select, `Ctrl+B`, `I`, `Z`, `Y`, `A`, `X`, `C`, `V`, the
+  alignments, `Enter` a new paragraph and `Shift+Enter` a line break, `Esc` finishes. A caret handle and
+  start and end handles follow the finger (the page as shown, zoomed and rotated, and text that runs
+  at an angle); a floating menu has Cut, Copy, Paste and Select all on the system clipboard (read only
+  when Paste is chosen; nothing is copied from a document that forbids copying). Two fingers zoom and
+  move the page, which is drawn again sharp at that zoom; editing zooms in so lines are at least 16 dp,
+  and the caret stays above the keyboard (the window resizes for it, the page keeps its size).
+- **Live result.** The characters are drawn at the layout's positions in the device's sans serif,
+  serif or monospace face; 250 ms after typing pauses the engine draws the edited area with the edit
+  made (a worker thread), shown while it is still of the edit as it is. Paragraphs and pictures the
+  edited paragraph now reaches over are outlined in red.
+- **Formatting bar** over the keyboard: Done, font (the paragraph's own or Arial, Times New Roman,
+  Courier New), size, bold, italic, colour, alignment, new paragraph below, redo, and Move… (writes the
+  edit and selects the paragraph's box to drag or delete). Each has a content description; bold and
+  italic say whether they are on.
+- **Ending.** A tap outside the paragraph (which then edits or selects what was tapped), Done, or Back
+  writes the edit as one edit of the screen, one step of its Undo; the first Back closes the keyboard.
+  While editing, Undo undoes typing. An edit that cannot be written (or a signed document's warning
+  declined) stays open as typed. Save, another page, leaving the screen and closing or replacing the
+  document write it first.
+- **TalkBack.** While editing the view is an editable text: its node has the text, the selection, and
+  the set-selection, set-text, clipboard and movement-by-character, word and line actions; text changes
+  and caret moves are sent as text events.
+
+Tests: `TextInputBridgeTests` in `tests/PdfViewer.Tests` (composing and committing, the cursor
+position rule, corrections, the selection replaced, Enter, deleting around the caret and the
+selection kept, emoji, the composing region shrinking, accents composed, the pending format, reading
+around the caret) and `WebTextEditTests` (layouts on workers applied through the UI context). The
+Maestro flow `42-edit-text` taps a paragraph, types, splits it with Enter, finishes, checks both
+paragraphs in the List and saves the copy. On an Android 9 emulator (1080 × 2160, the AOSP keyboard)
+the flow and the editing flows ran, and composing, the floating menu, Select all, bold on a selection,
+the live drawing, the first Back closing the keyboard and the second writing the edit were checked by hand.
+
+Known limits:
+
+- The characters drawn before the engine's drawing comes are in the device's faces, not the paragraph's.
+- An edit in progress is not kept if Android ends the app in the background (nor are the screen's
+  other edits; they are kept until Save).
+- The live drawing covers the edited area with white until it comes; a coloured background shows
+  again with the engine's drawing.
+- Text the keyboard sends with line ends (a multi-line paste from its clipboard) becomes paragraphs; Paste
+  from the menu keeps line breaks.
+- Handles are not dragged past the edge of the screen (the page does not scroll while one is held).

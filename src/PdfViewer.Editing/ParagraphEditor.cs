@@ -428,6 +428,37 @@ public sealed class ParagraphEditor
         Done(EditKind.Other);
     }
 
+    /// <summary>
+    /// Characters <paramref name="start"/> to <paramref name="start"/> + <paramref name="length"/>
+    /// replaced by <paramref name="text"/>, the caret after it: what an input method does (a word it
+    /// composes, a correction, a deletion around the caret). The new text takes the look of the first
+    /// character it replaces (typing's look when it replaces none), with the pending format over it.
+    /// A replacement that goes on at the caret after typing (a word being composed) is the same undo step.
+    /// </summary>
+    public void ReplaceRange(int start, int length, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        start = Math.Clamp(start, 0, _text.Length);
+        length = Math.Clamp(length, 0, _text.Length - start);
+        string clean = Clean(text);
+        if (clean.Length == 0 && length == 0) return;
+        if (length == 0 && start == SelectionStart && start == SelectionEnd)
+        {
+            Type(clean);
+            return;
+        }
+        bool goesOn = _lastEdit == EditKind.Typing && !HasSelection && Caret == _lastEditCaret && start + length == Caret;
+        if (!goesOn)
+        {
+            _undo.Add(Take());
+            if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+        }
+        _redo.Clear();
+        CharFormat? look = length > 0 ? _formats[start] with { Change = _formats[start].Change.Then(Pending).Over(_formats[start].Base) } : null;
+        Replace(start, length, clean, look);
+        Done(EditKind.Typing);
+    }
+
     /// <summary>Deletes the selection, or the character (with <paramref name="word"/>, to the word's start) before the caret.</summary>
     public void Backspace(bool word = false)
     {
@@ -629,9 +660,9 @@ public sealed class ParagraphEditor
     }
 
     /// <summary>Characters <paramref name="start"/> to <paramref name="start"/> + <paramref name="length"/> replaced by <paramref name="insert"/>, which takes the typing look there; the caret after it.</summary>
-    private void Replace(int start, int length, string insert)
+    private void Replace(int start, int length, string insert, CharFormat? look = null)
     {
-        var typed = TypingFormat(start);
+        var typed = look ?? TypingFormat(start);
         _text = string.Concat(_text.AsSpan(0, start), insert, _text.AsSpan(start + length));
         _formats.RemoveRange(start, length);
         _formats.InsertRange(start, Enumerable.Repeat(typed, insert.Length));
