@@ -62,7 +62,7 @@ public sealed partial class Viewer
     }
 
     /// <summary>Links are followed with the select tool only; the drawing tools keep their clicks.</summary>
-    private bool LinksActive => _tool == Tool.Select && _editingId == null;
+    private bool LinksActive => _tool == Tool.Select && _editingId == null && !_textMode;
 
     private static string LinkLabel(ViewerLink link) => link.Target.Kind switch
     {

@@ -96,6 +96,11 @@
                     <Icon Name="save" /><span class="label">@(Saving ? "Saving…" : "Save")</span>
                 </button>
             }
+            @if (_doc != null && !Embedded)
+            {
+                <button type="button" class="icon-button" title="@(CanEditText || _textMode ? "Edit text: double-click a paragraph to change it" : _doc.TextEditRestriction ?? "The text cannot be edited")"
+                        aria-label="Edit text" aria-pressed="@(_textMode ? "true" : "false")" disabled="@(!CanEditText && !_textMode)" @onclick="ToggleTextModeAsync"><Icon Name="edit-text" /></button>
+            }
             @if (_doc != null && _config.ShowDownload)
             {
                 <button type="button" class="icon-button" title="Download the PDF" aria-label="Download the PDF" @onclick="Download"><Icon Name="download" /></button>
@@ -139,6 +144,11 @@
                 {
                     <button type="button" role="menuitem" class="menu-item" disabled="@(Saving || !IsDirty)" @onclick="async () => { CloseMoreMenu(); await SaveFromButton(); }"><Icon Name="save" /> @(Saving ? "Saving…" : "Save")</button>
                 }
+                @if (_doc != null && !Embedded)
+                {
+                    <button type="button" role="menuitemcheckbox" class="menu-item" aria-checked="@(_textMode ? "true" : "false")" disabled="@(!CanEditText && !_textMode)"
+                            @onclick="async () => { CloseMoreMenu(); await ToggleTextModeAsync(); }"><Icon Name="edit-text" /> Edit text</button>
+                }
                 @if (_doc != null && _config.ShowDownload)
                 {
                     <button type="button" role="menuitem" class="menu-item" @onclick="async () => { CloseMoreMenu(); await Download(); }"><Icon Name="download" /> Download the PDF</button>
@@ -160,6 +170,70 @@
             </div>
         }
     </header>
+
+    @if (ShowsTextToolbar)
+    {
+        var look = CurrentTextLook;
+        bool editing = _textEdit != null;
+        <div class="annot-toolbar text-toolbar" role="toolbar" aria-label="Text formatting">
+            <div class="group" role="group" aria-label="Font">
+                <select aria-label="Font" title="Font" value="@TextFamilyValue" disabled="@(!editing)" @onchange="PickTextFamily">
+                    @if (TextFamilyValue.Length == 0)
+                    {
+                        <option value="">Font</option>
+                    }
+                    @foreach (var family in TextFamilies)
+                    {
+                        <option value="@family">@family</option>
+                    }
+                </select>
+                <select aria-label="Font size" title="Font size" value="@TextSizeValue" disabled="@(!editing)" @onchange="PickTextSize">
+                    @if (!TextSizes.Any(z => z.ToString(System.Globalization.CultureInfo.InvariantCulture) == TextSizeValue))
+                    {
+                        <option value="@TextSizeValue">@(TextSizeValue.Length > 0 ? TextSizeValue : "Size")</option>
+                    }
+                    @foreach (var size in TextSizes)
+                    {
+                        var v = size.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        <option value="@v">@v</option>
+                    }
+                </select>
+                <button type="button" class="icon-button" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="@(look.Bold == true ? "true" : look.Bold == null ? "mixed" : "false")"
+                        disabled="@(!editing)" @onmousedown:preventDefault="true" @onclick="ToggleTextBold"><Icon Name="bold" /></button>
+                <button type="button" class="icon-button" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="@(look.Italic == true ? "true" : look.Italic == null ? "mixed" : "false")"
+                        disabled="@(!editing)" @onmousedown:preventDefault="true" @onclick="ToggleTextItalic"><Icon Name="italic" /></button>
+            </div>
+            <div class="group swatches" role="group" aria-label="Text colour">
+                @foreach (var (colour, name) in ViewerToolColors.Palette)
+                {
+                    var c = colour;
+                    <button type="button" class="swatch" style="background:@c" title="@($"Text colour {name}")" aria-label="@($"Text colour {name}")" disabled="@(!editing)"
+                            @onmousedown:preventDefault="true" @onclick="() => PickTextColor(c)"></button>
+                }
+            </div>
+            <div class="group" role="group" aria-label="Alignment">
+                @foreach (var (alignment, icon, label) in new[] { (PdfEngine.Vector.Editing.PdfTextAlignment.Left, "align-left", "Align left (Ctrl+L)"), (PdfEngine.Vector.Editing.PdfTextAlignment.Center, "align-center", "Centre (Ctrl+E)"),
+                                                                 (PdfEngine.Vector.Editing.PdfTextAlignment.Right, "align-right", "Align right (Ctrl+R)"), (PdfEngine.Vector.Editing.PdfTextAlignment.Justified, "align-justify", "Justify (Ctrl+J)") })
+                {
+                    var a = alignment;
+                    <button type="button" class="icon-button" title="@label" aria-label="@label" aria-pressed="@(_textEdit?.Editor.Alignment == a ? "true" : "false")" disabled="@(!editing)"
+                            @onmousedown:preventDefault="true" @onclick="() => AlignText(a)"><Icon Name="@icon" /></button>
+                }
+                <button type="button" class="icon-button" title="New paragraph below (Enter at the end of a paragraph)" aria-label="New paragraph below" disabled="@(!editing)"
+                        @onmousedown:preventDefault="true" @onclick="NewParagraphBelow"><Icon Name="paragraph" /></button>
+            </div>
+            <div class="group" role="group" aria-label="Edit">
+                <button type="button" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled="@(!CanUndoText)" @onmousedown:preventDefault="true" @onclick="() => UndoTextAsync(redo: false)"><Icon Name="undo" /></button>
+                <button type="button" class="icon-button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled="@(!CanRedoText)" @onmousedown:preventDefault="true" @onclick="() => UndoTextAsync(redo: true)"><Icon Name="redo" /></button>
+                @if (editing)
+                {
+                    <button type="button" class="button" title="Drop the change (Esc)" @onclick="CancelTextEdit">Cancel</button>
+                    <button type="button" class="button primary" title="Keep the change (Ctrl+Enter)" @onclick="CommitTextEditAsync">Done</button>
+                }
+                <button type="button" class="button quiet" title="Stop editing text" @onclick="ToggleTextModeAsync">Close</button>
+            </div>
+        </div>
+    }
 
     @if (_doc != null && ShowsAnnotationToolbar)
     {
@@ -586,6 +660,28 @@
                                 </div>
                             </div>
                         }
+                        @if (_textMode)
+                        {
+                            @foreach (var t in OutlinedParagraphs(pv.Number))
+                            {
+                                var r = ShownBounds(pv.Number, t.Bounds);
+                                bool over = IsOverlapped(pv.Number, r);
+                                <span class="para-hit@(over ? " overlapped" : "")" data-para="@t.Id"
+                                      title="@(over ? "The edited paragraph now reaches over this paragraph: move one of them" : "Double-click to edit this paragraph")"
+                                      style="left:@Pct(r.X / pv.Width);top:@Pct(r.Y / pv.Height);width:@Pct(Math.Max(r.Width, 4) / pv.Width);height:@Pct(Math.Max(r.Height, 4) / pv.Height)"></span>
+                            }
+                            @foreach (var r in OverlappedImages(pv.Number))
+                            {
+                                <span class="para-hit overlapped image" aria-hidden="true" title="The edited paragraph now reaches over this image"
+                                      style="left:@Pct(r.X / pv.Width);top:@Pct(r.Y / pv.Height);width:@Pct(r.Width / pv.Width);height:@Pct(r.Height / pv.Height)"></span>
+                            }
+                            @if (_textEdit is { } te && te.PageNumber == pv.Number)
+                            {
+                                var er = te.EditBounds;
+                                <span class="text-edit-area" aria-hidden="true"
+                                      style="left:@Pct((er.X - 3) / pv.Width);top:@Pct((er.Y - 3) / pv.Height);width:@Pct((er.Width + 6) / pv.Width);height:@Pct((er.Height + 6) / pv.Height)"></span>
+                            }
+                        }
                         @if (_hitsByPage.TryGetValue(pv.Number, out var pageHits))
                         {
                             @foreach (var (hit, index) in pageHits)
@@ -647,6 +743,22 @@
                     <tr><td><kbd>Delete</kbd></td><td>Delete the selected annotation</td></tr>
                     <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>Save the PDF with its annotations and form data</td></tr>
                     <tr><td><kbd>Esc</kbd></td><td>Close this dialog, clear the selection or the search</td></tr>
+                </tbody>
+            </table>
+            <h2>Edit text</h2>
+            <table class="shortcuts">
+                <tbody>
+                    <tr><td>Double click, double tap</td><td>Edit a paragraph (with Edit text on)</td></tr>
+                    <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd>, <kbd>Ctrl</kbd>+arrows</td><td>Move by character or line / by word</td></tr>
+                    <tr><td><kbd>Home</kbd> <kbd>End</kbd> (<kbd>Ctrl</kbd>: of the paragraph)</td><td>Start / end of the line</td></tr>
+                    <tr><td><kbd>Shift</kbd>+a move, drag, double click</td><td>Select, a word</td></tr>
+                    <tr><td><kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd></td><td>New paragraph / line break</td></tr>
+                    <tr><td><kbd>Backspace</kbd> at the start / <kbd>Delete</kbd> at the end</td><td>Join the paragraph above / below</td></tr>
+                    <tr><td><kbd>Ctrl</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>I</kbd></td><td>Bold / italic</td></tr>
+                    <tr><td><kbd>Ctrl</kbd> <kbd>L</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>J</kbd></td><td>Align left, centre, right, justify</td></tr>
+                    <tr><td><kbd>Ctrl</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd></td><td>Cut, copy, paste</td></tr>
+                    <tr><td><kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Y</kbd></td><td>Undo / redo typing (outside a paragraph: a text edit)</td></tr>
+                    <tr><td><kbd>Ctrl</kbd> <kbd>Enter</kbd>, a click elsewhere / <kbd>Esc</kbd></td><td>Keep the change / drop it</td></tr>
                 </tbody>
             </table>
             <h2>About this demo</h2>

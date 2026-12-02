@@ -18,6 +18,8 @@
     <ProjectReference Include="..\PdfEngine.Abstractions\PdfEngine.Abstractions.csproj" />
     <ProjectReference Include="..\PdfEngine.Vector\PdfEngine.Vector.csproj" />
     <ProjectReference Include="..\PdfEngine.Vector.Skia\PdfEngine.Vector.Skia.csproj" />
+    <!-- The paragraph editing model, shared with the Windows app. -->
+    <ProjectReference Include="..\PdfViewer.Editing\PdfViewer.Editing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

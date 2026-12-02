@@ -55,6 +55,7 @@ public sealed partial class Viewer
             }
         }
         CanvasInterop.DownloadBytes(_config.DownloadWithAnnotations ? doc.Bytes : doc.OriginalBytes, DownloadName);
+        if (_config.DownloadWithAnnotations) _textDirty = false;
         _status = $"Saved {DownloadName}";
         Emit(EmbedEvents.DocumentDownload, w => w.WriteString("fileName", DownloadName));
     }

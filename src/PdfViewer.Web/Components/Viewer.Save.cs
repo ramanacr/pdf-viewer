@@ -129,6 +129,7 @@ public sealed partial class Viewer
         {
             if (call.Saved)
             {
+                _textDirty = false;
                 if (call.SavedFileName is { } name) _fileName = name;
                 _status = IsDirty ? "Saved (newer changes are not saved yet)" : "Saved";
             }
@@ -183,6 +184,7 @@ public sealed partial class Viewer
     {
         if (_doc == null) return;
         CanvasInterop.DownloadBytes(_doc.Bytes, DownloadName);
+        _textDirty = false;
         _status = $"Saved {DownloadName}";
         Emit(EmbedEvents.DocumentDownload, w => w.WriteString("fileName", DownloadName));
     }

@@ -221,6 +221,7 @@ public sealed partial class Viewer : IAsyncDisposable
             return;
         }
         FocusAfterRender();
+        RedrawTextEditIfZoomed();
         if (_observeThumbs)
         {
             _observeThumbs = false;
@@ -611,6 +612,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _visible.Clear();
         foreach (int p in visible) _visible.Add(p);
         LoadLinks(visible);
+        if (_textMode) _ = LoadParagraphsAsync();
         if (_doc != null && current != _currentPage && current >= 1 && current <= _doc.PageCount)
         {
             _currentPage = current;

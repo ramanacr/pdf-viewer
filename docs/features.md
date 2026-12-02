@@ -163,7 +163,7 @@ For the browser demo and the Android app (a preview), see their own READMEs
   `Shift+Enter` breaks the line, and `Backspace` at a paragraph's start or `Delete` at its end joins
   it to the one above or below. A paragraph that grows over the text or image below it has that one
   outlined in orange. `Ctrl+Z` undoes typing, splits and joins while you edit; the finished edit is
-  one undo step. Move,
+  one undo step. The browser demo has the same Edit Text (see its README). Move,
   resize, rotate, replace or delete images. Add new text and images. Right-to-left (Arabic, Hebrew) and Indic scripts are shaped, and vertical
   Japanese and Chinese columns are kept. Every edit can be undone, and changes are saved as an
   incremental update.

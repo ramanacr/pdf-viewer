@@ -8,6 +8,7 @@
     --muted: #5b6676;
     --border: #d5dbe3;
     --accent: #0b6e7a;
+    --warn: #b85400;
     --accent-text: #ffffff;
     --accent-soft: #d8eef0;
     --focus: #1d63d8;
@@ -33,6 +34,7 @@
         --muted: #9aa5b4;
         --border: #313b47;
         --accent: #3fb6c2;
+        --warn: #ffb74d;
         --accent-text: #061317;
         --accent-soft: #163a3f;
         --focus: #7aa7ff;
@@ -57,6 +59,7 @@
     --muted: #9aa5b4;
     --border: #313b47;
     --accent: #3fb6c2;
+    --warn: #ffb74d;
     --accent-text: #061317;
     --accent-soft: #163a3f;
     --focus: #7aa7ff;
@@ -641,3 +644,36 @@ textarea.form-field { resize: none; overflow: hidden; }
 .menu-item:focus-visible { outline-offset: -2px; }
 .menu-item[aria-checked="true"] { color: var(--accent); font-weight: 600; }
 .menu-item[aria-checked="true"]::after { content: "\2713"; margin-left: auto; }
+
+/* Edit Text (Viewer.TextEdit.cs, text-edit.js): paragraphs outlined on hover, the one being edited
+   drawn on a layer of its page, a blinking caret, and paragraphs or images it now reaches over. */
+.pages[data-text-mode="true"] .page { cursor: default; touch-action: manipulation; }
+.para-hit { position: absolute; border-radius: 2px; cursor: text; outline: 1px dashed transparent; outline-offset: 2px; }
+.para-hit:hover { outline-color: var(--accent); }
+.para-hit.overlapped { outline: 2px solid var(--warn); z-index: 3; }
+.para-hit.image { pointer-events: none; }
+.text-edit-area { position: absolute; cursor: text; z-index: 3; outline: 1px dashed var(--accent); outline-offset: 0; }
+.text-edit-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.text-caret { position: absolute; width: 2px; background: #000; pointer-events: none; z-index: 4; }
+.text-caret[hidden] { display: none; }
+.text-caret.blink { animation: text-caret-blink 1.06s steps(1) infinite; }
+@keyframes text-caret-blink { 50% { opacity: 0; } }
+/* The hidden field that takes the keyboard (16 px, so that a phone does not zoom in on it). */
+.text-sink {
+    position: absolute; left: 0; top: 0; width: 2px; height: 20px; padding: 0; border: 0; margin: 0;
+    opacity: 0; resize: none; overflow: hidden; font-size: 16px; white-space: pre; z-index: -1; pointer-events: none;
+}
+.text-toolbar select:disabled, .text-toolbar .swatch:disabled { opacity: 0.45; cursor: default; }
+/* The bundled fonts for the characters drawn while a paragraph is edited (loaded only then). */
+@font-face { font-family: "Liberation Sans"; src: url("../fonts/LiberationSans-Regular.ttf"); }
+@font-face { font-family: "Liberation Sans"; font-weight: bold; src: url("../fonts/LiberationSans-Bold.ttf"); }
+@font-face { font-family: "Liberation Sans"; font-style: italic; src: url("../fonts/LiberationSans-Italic.ttf"); }
+@font-face { font-family: "Liberation Sans"; font-weight: bold; font-style: italic; src: url("../fonts/LiberationSans-BoldItalic.ttf"); }
+@font-face { font-family: "Liberation Serif"; src: url("../fonts/LiberationSerif-Regular.ttf"); }
+@font-face { font-family: "Liberation Serif"; font-weight: bold; src: url("../fonts/LiberationSerif-Bold.ttf"); }
+@font-face { font-family: "Liberation Serif"; font-style: italic; src: url("../fonts/LiberationSerif-Italic.ttf"); }
+@font-face { font-family: "Liberation Serif"; font-weight: bold; font-style: italic; src: url("../fonts/LiberationSerif-BoldItalic.ttf"); }
+@font-face { font-family: "Liberation Mono"; src: url("../fonts/LiberationMono-Regular.ttf"); }
+@font-face { font-family: "Liberation Mono"; font-weight: bold; src: url("../fonts/LiberationMono-Bold.ttf"); }
+@font-face { font-family: "Liberation Mono"; font-style: italic; src: url("../fonts/LiberationMono-Italic.ttf"); }
+@font-face { font-family: "Liberation Mono"; font-weight: bold; font-style: italic; src: url("../fonts/LiberationMono-BoldItalic.ttf"); }

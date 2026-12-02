@@ -12,6 +12,7 @@ on:
     paths:
       - "src/PdfViewer.Android/**"
       - "src/PdfViewer.Web.Engine/**"
+      - "src/PdfViewer.Editing/**"
       - "src/PdfEngine.Vector/**"
       - "src/PdfEngine.Vector.Skia/**"
       - "src/PdfEngine.Abstractions/**"
@@ -23,6 +24,7 @@ on:
     paths:
       - "src/PdfViewer.Android/**"
       - "src/PdfViewer.Web.Engine/**"
+      - "src/PdfViewer.Editing/**"
       - "src/PdfEngine.Vector/**"
       - "src/PdfEngine.Vector.Skia/**"
       - "src/PdfEngine.Abstractions/**"
