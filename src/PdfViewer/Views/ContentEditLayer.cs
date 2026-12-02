@@ -16,9 +16,10 @@ namespace PdfViewer.Views;
 
 /// <summary>
 /// The page's paragraphs and images while text and images are edited: outlined, selectable,
-/// movable by dragging, images resizable by their corners, paragraphs editable in place (a text
-/// box over the paragraph, in its font, size and colour). Laid out in unrotated page space like
-/// every overlay; the page's rotation turns it with the page.
+/// movable by dragging, images resizable by their corners, paragraphs edited on the page itself (a
+/// <see cref="ParagraphEditorSurface"/> with its <see cref="TextFormatBar"/>). New text is typed into
+/// a text box where it starts. Laid out in unrotated page space like every overlay; the page's
+/// rotation turns it with the page.
 /// </summary>
 public sealed class ContentEditLayer : Canvas
 {
@@ -38,7 +39,9 @@ public sealed class ContentEditLayer : Canvas
     private static Brush Freeze(Brush b) { b.Freeze(); return b; }
 
     private MainViewModel? _owner;
-    private TextBox? _editor;
+    private TextBox? _editor; // new text only
+    private ParagraphEditorSurface? _surface;
+    private TextFormatBar? _bar;
     private ContentEditItem? _editing;
     private Point? _addAt;
 
@@ -82,7 +85,15 @@ public sealed class ContentEditLayer : Canvas
     {
         if (e.PropertyName is nameof(PageViewModel.UnrotatedDisplayWidth) or nameof(PageViewModel.UnrotatedDisplayHeight) or nameof(PageViewModel.DisplayScale))
         {
-            CancelEditor();
+            if (_surface != null)
+            {
+                // The paragraph's edit goes on at the new size; its live drawing is made again at it.
+                _surface.Width = W;
+                _surface.Height = H;
+                PlaceBar();
+                _surface.Session.Redraw();
+            }
+            else CancelEditor();
             Rebuild();
         }
     }
@@ -95,14 +106,20 @@ public sealed class ContentEditLayer : Canvas
             if (_owner is { IsEditingContent: false }) CancelEditor();
         }
         else if (e.PropertyName == nameof(MainViewModel.SelectedEditItem)) Rebuild();
+        else if (e.PropertyName == nameof(MainViewModel.ActiveTextEdit) && _surface != null && !ReferenceEquals(_owner?.ActiveTextEdit, _surface.Session))
+        {
+            CloseSurface(); // ended elsewhere (a new revision, the edit mode turned off)
+            Rebuild();
+        }
     }
 
     private void UpdateMode()
     {
         bool editing = _owner?.IsEditingContent == true;
         IsHitTestVisible = editing;
-        // Clicks between items fall through to the page, except when placing new text.
-        Background = editing && _owner!.IsAddingText ? Brushes.Transparent : null;
+        // Clicks between items fall through to the page, except when placing new text, or while a
+        // paragraph is edited (a click elsewhere on the page keeps the edit).
+        Background = editing && (_owner!.IsAddingText || _surface != null) ? Brushes.Transparent : null;
         Cursor = editing && _owner!.IsAddingText ? Cursors.IBeam : null;
     }
 
@@ -112,7 +129,8 @@ public sealed class ContentEditLayer : Canvas
 
     private void Rebuild()
     {
-        foreach (var child in Children.OfType<FrameworkElement>().Where(c => !ReferenceEquals(c, _editor)).ToList()) Children.Remove(child);
+        foreach (var child in Children.OfType<FrameworkElement>().Where(c => !ReferenceEquals(c, _editor) && !ReferenceEquals(c, _surface) && !ReferenceEquals(c, _bar)).ToList())
+            Children.Remove(child);
         if (Page is not { } page) return;
         foreach (var item in page.EditItems)
         {
@@ -275,81 +293,130 @@ public sealed class ContentEditLayer : Canvas
     private void OnBackgroundDown(object sender, MouseButtonEventArgs e)
     {
         if (_owner == null || !ReferenceEquals(e.OriginalSource, this)) return;
+        if (_surface != null)
+        {
+            // A click elsewhere on the page keeps the paragraph's edit.
+            e.Handled = true;
+            CommitEditor();
+            return;
+        }
         if (_owner.IsAddingText && W > 0 && H > 0)
         {
             e.Handled = true;
             CommitEditor();
             var p = e.GetPosition(this);
             _addAt = new Point(p.X / W, p.Y / H);
-            OpenEditor(null, new Rect(p.X, p.Y, Math.Max(120, W * 0.3), 0));
+            OpenEditor(new Rect(p.X, p.Y, Math.Max(120, W * 0.3), 0));
         }
     }
 
-    // ------------------------------------------------------------------ editing text in place
+    // ------------------------------------------------------------------ editing a paragraph on the page
 
+    /// <summary>Starts editing a paragraph where it is: the caret, the selection and the edited text drawn on the page.</summary>
     public void BeginEdit(ContentEditItem item)
     {
-        if (item.Kind != ContentEditKind.Text) return;
+        if (item.Kind != ContentEditKind.Text || _owner == null || Page == null) return;
         CommitEditor();
+        if (_owner.BeginTextEdit(item) is not { } session) return;
         _editing = item;
+        _surface = new ParagraphEditorSurface(session) { Width = W, Height = H };
+        _surface.CommitRequested += OnSurfaceCommit;
+        _surface.CancelRequested += OnSurfaceCancel;
+        _surface.FocusLeft += OnSurfaceFocusLeft;
+        Panel.SetZIndex(_surface, 1);
+        Children.Add(_surface);
+        _bar = new TextFormatBar(session, _surface);
+        Panel.SetZIndex(_bar, 2);
+        Children.Add(_bar);
+        PlaceBar();
+        UpdateMode();
         Rebuild();
-        OpenEditor(item, ToScreen(item.Bounds));
+        _surface.Loaded += (_, _) => _surface?.Focus();
+        _surface.Focus();
     }
 
-    private void OpenEditor(ContentEditItem? item, Rect r)
+    /// <summary>The formatting bar above the paragraph (below it when there is no room above), upright as the page is shown.</summary>
+    private void PlaceBar()
+    {
+        if (_bar == null || _editing == null || Page == null) return;
+        var r = ToScreen(_editing.Bounds);
+        _bar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double h = _bar.DesiredSize.Height;
+        double y = r.Y - h - 8 >= 0 ? r.Y - h - 8 : r.Bottom + 8;
+        SetLeft(_bar, Math.Max(0, Math.Min(r.X, W - _bar.DesiredSize.Width)));
+        SetTop(_bar, y);
+        double turn = Page.OverlayRotationAngle;
+        _bar.RenderTransform = Math.Abs(turn) > 0.5 ? new RotateTransform(-turn) : Transform.Identity;
+    }
+
+    private void OnSurfaceCommit(object? sender, EventArgs e) => CommitEditor();
+
+    private void OnSurfaceCancel(object? sender, EventArgs e) => CancelEditor();
+
+    /// <summary>The focus went elsewhere in the window: the edit is kept, unless it went to the formatting bar (or its lists).</summary>
+    private void OnSurfaceFocusLeft(object? sender, EventArgs e)
+    {
+        var surface = _surface;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        {
+            if (surface == null || !ReferenceEquals(surface, _surface) || surface.IsKeyboardFocusWithin || _bar?.IsKeyboardFocusWithin == true) return;
+            CommitEditor();
+        });
+    }
+
+    private void CloseSurface()
+    {
+        if (_surface != null)
+        {
+            _surface.CommitRequested -= OnSurfaceCommit;
+            _surface.CancelRequested -= OnSurfaceCancel;
+            _surface.FocusLeft -= OnSurfaceFocusLeft;
+            _surface.Detach();
+            Children.Remove(_surface);
+            _surface = null;
+        }
+        if (_bar != null)
+        {
+            _bar.Detach();
+            Children.Remove(_bar);
+            _bar = null;
+        }
+        _editing = null;
+        UpdateMode();
+    }
+
+    // ------------------------------------------------------------------ typing new text
+
+    /// <summary>A text box where new text starts, in the look new text takes.</summary>
+    private void OpenEditor(Rect r)
     {
         if (Page is not { } page) return;
-        double pxPerPt = page.DisplayScale;
-        double size = (item?.FontSize ?? _owner?.NewTextFormat.Size ?? 12) * pxPerPt;
-        var fmt = _owner?.NewTextFormat;
-        var family = item?.FontFamily ?? (item == null ? fmt?.FontFamily : null) ?? "Arial";
-        var color = item?.Color ?? (fmt != null ? Color.FromRgb((byte)(fmt.Red * 255), (byte)(fmt.Green * 255), (byte)(fmt.Blue * 255)) : Colors.Black);
+        var fmt = _owner?.NewTextFormat ?? new PdfEngine.Vector.Editing.PdfTextFormat("Arial", 12);
+        double size = fmt.Size * page.DisplayScale;
         _editor = new TextBox
         {
-            Text = item?.Text ?? string.Empty,
-            FontFamily = new FontFamily(family),
+            FontFamily = new FontFamily(fmt.FontFamily),
             FontSize = Math.Max(4, size),
-            FontWeight = (item?.Bold ?? fmt?.Bold ?? false) ? FontWeights.Bold : FontWeights.Normal,
-            FontStyle = (item?.Italic ?? fmt?.Italic ?? false) ? FontStyles.Italic : FontStyles.Normal,
-            Foreground = new SolidColorBrush(color),
+            FontWeight = fmt.Bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = fmt.Italic ? FontStyles.Italic : FontStyles.Normal,
+            Foreground = new SolidColorBrush(Color.FromRgb((byte)(fmt.Red * 255), (byte)(fmt.Green * 255), (byte)(fmt.Blue * 255))),
             Background = Brushes.White,
             BorderBrush = Accent,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(0),
             AcceptsReturn = true,
-            TextWrapping = item == null || item.LineCount <= 1 ? TextWrapping.NoWrap : TextWrapping.Wrap,
-            TextAlignment = (item?.Alignment ?? PdfTextAlignment.Left) switch
-            {
-                PdfTextAlignment.Center => TextAlignment.Center,
-                PdfTextAlignment.Right => TextAlignment.Right,
-                PdfTextAlignment.Justified => TextAlignment.Justify,
-                _ => TextAlignment.Left,
-            },
+            TextWrapping = TextWrapping.NoWrap,
             MinWidth = Math.Max(40, r.Width + 6),
-            Width = item == null || item.LineCount <= 1 ? double.NaN : r.Width + 6,
             MinHeight = Math.Max(size * 1.3, r.Height + 4),
         };
-        if (item is { LineSpacing: > 0 } && item.LineCount > 1)
-        {
-            _editor.SetValue(System.Windows.Documents.Block.LineHeightProperty, item.LineSpacing * pxPerPt);
-            _editor.SetValue(System.Windows.Documents.Block.LineStackingStrategyProperty, LineStackingStrategy.BlockLineHeight);
-        }
-        AutomationProperties.SetName(_editor, item == null ? "New text" : "Paragraph text");
-        // Rotated text: the editor turns with it (the layer is unrotated page space, y down).
-        if (item != null && Math.Abs(item.AngleDegrees) > 0.5)
-            _editor.RenderTransform = new RotateTransform(-item.AngleDegrees);
+        AutomationProperties.SetName(_editor, "New text");
         _editor.PreviewKeyDown += OnEditorKey;
         _editor.LostKeyboardFocus += (_, _) => CommitEditor();
         SetLeft(_editor, r.X - 3);
         SetTop(_editor, r.Y - 2);
         Children.Add(_editor);
-        _editor.Loaded += (_, _) =>
-        {
-            _editor?.Focus();
-            if (item == null) return;
-            _editor?.SelectAll();
-        };
-        if (_owner != null) _owner.StatusText = "Editing text: Ctrl+Enter or click elsewhere to keep the change, Esc to cancel.";
+        _editor.Loaded += (_, _) => _editor?.Focus();
+        if (_owner != null) _owner.StatusText = "Adding text: Ctrl+Enter or click elsewhere to keep it, Esc to cancel.";
     }
 
     private void OnEditorKey(object sender, KeyEventArgs e)
@@ -368,10 +435,17 @@ public sealed class ContentEditLayer : Canvas
 
     private void CancelEditor()
     {
+        if (_surface != null)
+        {
+            var session = _surface.Session;
+            CloseSurface();
+            if (ReferenceEquals(_owner?.ActiveTextEdit, session)) _owner!.CancelTextEdit();
+            Rebuild();
+            return;
+        }
         if (_editor == null) return;
         var editor = _editor;
         _editor = null;
-        _editing = null;
         _addAt = null;
         Children.Remove(editor);
         if (_owner != null) _owner.IsAddingText = false;
@@ -380,17 +454,22 @@ public sealed class ContentEditLayer : Canvas
 
     private void CommitEditor()
     {
+        if (_surface != null)
+        {
+            var session = _surface.Session;
+            CloseSurface();
+            if (_owner != null) _ = _owner.CommitTextEditAsync(session);
+            Rebuild();
+            return;
+        }
         if (_editor == null || _owner == null || Page == null) return;
         var editor = _editor;
-        var item = _editing;
         var at = _addAt;
         _editor = null;
-        _editing = null;
         _addAt = null;
         string text = editor.Text.Replace("\r\n", "\n");
         Children.Remove(editor);
-        if (item != null) _ = _owner.CommitTextEditAsync(item, text);
-        else if (at is { } point) _ = _owner.AddTextAtAsync(Page.PageNumber, point, text);
+        if (at is { } point) _ = _owner.AddTextAtAsync(Page.PageNumber, point, text);
         Rebuild();
     }
 }

@@ -575,12 +575,12 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Window-level keys. Handled in preview so they work wherever focus happens to be, but
-    /// skipped while a text box has focus so typing a page number or a search term is never
-    /// swallowed.
+    /// skipped while a text box or a paragraph being edited on the page has focus, so typing a
+    /// page number, a search term or the paragraph is never swallowed.
     /// </summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+        if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase or ParagraphEditorSurface) return;
 
         // In the comments panel, Tab, Enter and Delete are the panel's own (its buttons), not the selected annotation's.
         if (_shell.ActiveDocument != null && !CommentsPanel.IsKeyboardFocusWithin && TryEditSelectedAnnotationWithKeyboard(e))

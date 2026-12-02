@@ -644,6 +644,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void CloseDocument()
     {
         _renderCts?.Cancel();
+        CancelTextEdit();
         _form?.Dispose();
         _form = null;
         HasForm = false;

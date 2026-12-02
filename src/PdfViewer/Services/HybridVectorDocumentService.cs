@@ -809,6 +809,31 @@ public sealed class HybridVectorDocumentService : IPdfDocumentService
         return CreateBitmapSource(page);
     }
 
+    /// <summary>
+    /// A pixel window of a page of <paramref name="document"/> (not the open one) through the same
+    /// Direct2D path. Null without Direct2D: the caller then draws the page its own way.
+    /// </summary>
+    public async Task<BitmapSource?> RenderDocumentRegionAsync(PdfVectorDocument document, int pageNumber, int rotationAngle, double pixelsPerPoint,
+        int x, int y, int width, int height, bool nightMode, CancellationToken ct = default)
+    {
+        const int MaxSide = 8192;
+        ArgumentNullException.ThrowIfNull(document);
+        if (_d2d == null || width <= 0 || height <= 0 || width > MaxSide || height > MaxSide || pixelsPerPoint <= 0
+            || pageNumber < 1 || pageNumber > document.PageCount)
+            return null;
+        _securityPolicy.EnsureRenderDimensionsAllowed(width, height);
+        var list = await document.GetPageDisplayListAsync(pageNumber, ct).ConfigureAwait(false);
+        var request = new RenderRequest
+        {
+            PageNumber = pageNumber,
+            Dpi = pixelsPerPoint * 72.0,
+            Rotation = (PageRotation)((((rotationAngle % 360) + 360) % 360) / 90 * 90),
+        };
+        var result = await RasterizeAsync(list, request, new PixelRegion(x, y, width, height), nightMode, ct).ConfigureAwait(false);
+        using var page = result.Page;
+        return CreateBitmapSource(page);
+    }
+
     public async Task<PdfEngine.Vector.Direct2D.SharedTexture?> RenderPageRegionToGpuAsync(int pageNumber, int rotationAngle, double pixelsPerPoint,
         int x, int y, int width, int height, bool nightMode, CancellationToken ct = default)
     {

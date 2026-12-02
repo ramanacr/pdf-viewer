@@ -55,8 +55,10 @@ internal sealed class BlockLayout
     /// <summary>
     /// Lays out <paramref name="newText"/>, its <paramref name="styles"/> ranges (offsets in it) in
     /// their new looks: what to take out of the page and draw instead, and where every character goes.
+    /// An <paramref name="alignment"/> other than the paragraph's lays every line out again in it,
+    /// from the paragraph's left edge (first-line indents are not kept).
     /// </summary>
-    public LayoutResult Layout(string newText, IReadOnlyList<PdfStyledRange>? styles = null)
+    public LayoutResult Layout(string newText, IReadOnlyList<PdfStyledRange>? styles = null, PdfTextAlignment? alignment = null)
     {
         var result = new LayoutResult { Text = LayoutResult.Normalize(newText, out int[] map) };
         var gone = result.Gone;
@@ -112,6 +114,15 @@ internal sealed class BlockLayout
             }
         }
 
+        // A new alignment moves every line: none keeps its old glyphs where they were.
+        var align = alignment ?? _b.Alignment;
+        bool realigned = align != _b.Alignment;
+        if (realigned)
+        {
+            changed[0] = true;
+            changed[oldText.Length] = true;
+        }
+
         int firstChanged = Array.IndexOf(changed, true), lastChanged = Array.LastIndexOf(changed, true);
         if (firstChanged < 0)
         {
@@ -140,11 +151,11 @@ internal sealed class BlockLayout
                 }
                 if (ii >= items.Count && !(firstOfSegment && items.Count == 0)) break;
 
-                double start = _b.Alignment is PdfTextAlignment.Left or PdfTextAlignment.Justified
+                double start = (align is PdfTextAlignment.Left or PdfTextAlignment.Justified) && !(realigned && !pointText)
                     ? (li == f || (firstOfSegment && li < n) ? StartOf(Math.Min(li, n - 1)) : _b.Left)
                     : _b.Left;
                 double available = pointText ? double.PositiveInfinity
-                    : _b.Alignment is PdfTextAlignment.Left or PdfTextAlignment.Justified ? _b.Right - start : _b.Right - _b.Left;
+                    : align is PdfTextAlignment.Left or PdfTextAlignment.Justified ? _b.Right - start : _b.Right - _b.Left;
 
                 // Greedy: as many words as fit, breaking after a space or a hyphen. A word longer
                 // than the line is never cut: it overflows, as it would in a word processor.
@@ -167,7 +178,7 @@ internal sealed class BlockLayout
                 var line = items.GetRange(ii, take - ii);
                 double used = line.Sum(x => x.Width);
                 bool lastOfSegment = end >= items.Count;
-                if (_b.Alignment == PdfTextAlignment.Justified && !lastOfSegment && !pointText)
+                if (align == PdfTextAlignment.Justified && !lastOfSegment && !pointText)
                 {
                     var spaces = line.Where((x, i) => x.Space && i > 0).ToList();
                     double extra = available - used;
@@ -177,7 +188,7 @@ internal sealed class BlockLayout
                         used = available;
                     }
                 }
-                double s0 = _b.Alignment switch
+                double s0 = align switch
                 {
                     PdfTextAlignment.Center => (pointText ? (StartOf(0) + StartOf(0) + _b.Lines[0].End - _b.Lines[0].Start) / 2 : (_b.Left + _b.Right) / 2) - used / 2,
                     PdfTextAlignment.Right => (pointText ? StartOf(0) + _b.Lines[0].End - _b.Lines[0].Start : _b.Right) - used,

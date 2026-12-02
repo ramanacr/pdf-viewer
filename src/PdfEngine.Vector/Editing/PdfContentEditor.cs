@@ -74,7 +74,20 @@ public static class PdfContentEditor
     /// </remarks>
     /// <param name="textId">A paragraph's <see cref="PdfEditableText.Id"/> from <see cref="Read"/>.</param>
     /// <param name="styles">New looks for ranges of <paramref name="newText"/>, as <see cref="PdfReplaceText.Styles"/>.</param>
-    public static PdfTextPreview Preview(PdfVectorDocument document, int pageNumber, int textId, string newText, IReadOnlyList<PdfStyledRange>? styles = null, PdfContentEditOptions? options = null)
+    public static PdfTextPreview Preview(PdfVectorDocument document, int pageNumber, int textId, string newText, IReadOnlyList<PdfStyledRange>? styles = null, PdfContentEditOptions? options = null) =>
+        Preview(document, pageNumber, textId, newText, styles, null, options);
+
+    /// <summary>
+    /// Lays a <see cref="PdfReplaceText"/> out as <see cref="Apply"/> would write it (its text, styles
+    /// and alignment), without writing anything, as <see cref="Preview(PdfVectorDocument, int, int, string, IReadOnlyList{PdfStyledRange}?, PdfContentEditOptions?)"/> does.
+    /// </summary>
+    public static PdfTextPreview Preview(PdfVectorDocument document, PdfReplaceText edit, PdfContentEditOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        return Preview(document, edit.PageNumber, edit.TextId, edit.NewText, edit.Styles, edit.Alignment, options);
+    }
+
+    private static PdfTextPreview Preview(PdfVectorDocument document, int pageNumber, int textId, string newText, IReadOnlyList<PdfStyledRange>? styles, PdfTextAlignment? alignment, PdfContentEditOptions? options)
     {
         ArgumentNullException.ThrowIfNull(newText);
         var (walker, blocks) = Load(document, pageNumber);
@@ -85,7 +98,7 @@ public static class PdfContentEditor
         var session = NewSession(document, pageNumber, walker, options?.Fonts ?? SystemFontCatalog.Installed, options?.TateChuYoko ?? PdfTateChuYoko.TwoDigits,
             () => next++, new Dictionary<int, PdfObject>(), warnings);
         var block = blocks[textId];
-        return new BlockLayout(block, session).Layout(newText, styles).ToPreview(block, warnings);
+        return new BlockLayout(block, session).Layout(newText, styles, alignment).ToPreview(block, warnings);
     }
 
     // ------------------------------------------------------------------ reading
@@ -219,6 +232,7 @@ public static class PdfContentEditor
             string? newText = group.OfType<PdfReplaceText>().LastOrDefault()?.NewText;
             // Format edits of the paragraph add up: the styles of every replacement with the text written, in order.
             var styles = group.OfType<PdfReplaceText>().Where(rt => rt.NewText == newText).SelectMany(rt => rt.Styles ?? Array.Empty<PdfStyledRange>()).ToList();
+            var alignment = group.OfType<PdfReplaceText>().LastOrDefault(rt => rt.Alignment != null)?.Alignment;
             if (group.OfType<PdfDeleteContent>().Any() || (newText != null && newText.Trim().Length == 0))
             {
                 foreach (var g in all) removed.Add((g.Op, g.Index));
@@ -228,7 +242,7 @@ public static class PdfContentEditor
             var produced = new List<OutGlyph>();
             if (newText != null)
             {
-                var layout = new BlockLayout(block, session).Layout(newText, styles);
+                var layout = new BlockLayout(block, session).Layout(newText, styles, alignment);
                 gone = layout.Gone;
                 produced = layout.Output;
             }

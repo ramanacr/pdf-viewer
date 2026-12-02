@@ -29,8 +29,9 @@ The engine (`PdfEngine.Vector/Editing`) already edits by **paragraph**:
 
 The apps:
 
-- **Windows:** **Edit Text & Images** (`Ctrl+E`). Double-clicking a paragraph opens a plain text box
-  over it, and the page shows the result only after the edit is committed.
+- **Windows:** **Edit Text & Images** (`Ctrl+E`). Double-clicking a paragraph edits it on the page
+  (phase 2): a caret and a selection, the paragraph re-wrapped in its own fonts as you type, and a
+  formatting bar.
 - **Android:** a dialog.
 - **Web viewer:** no text editing.
 
@@ -120,7 +121,7 @@ Editing on the page instead of the dialog:
 | Phase | Status |
 | --- | --- |
 | 1. Engine: runs, format edits, preview | Done |
-| 2. Windows: editing on the page | Planned |
+| 2. Windows: editing on the page | Done |
 | 3. Paragraph operations | Planned |
 | 4. Web viewer | Planned |
 | 5. Android | Planned |
@@ -158,3 +159,65 @@ Known limits:
   paragraph of its own (paragraphs are grouped by size).
 - A bold or italic face is taken from the installed fonts, even when the page has that face of the
   font for other text.
+
+### Phase 2
+
+The engine, added beside the 1.0 API:
+
+- `PdfReplaceText.Alignment`: a new alignment for the paragraph. Every line is laid out again in it,
+  from the paragraph's left edge (a first-line indent is not kept).
+- `PdfContentEditor.Preview(document, PdfReplaceText, options)`: the preview of a replacement, with its
+  styles and alignment.
+
+The Windows app:
+
+- **`ParagraphEditor`** (`PdfViewer/Editing`, no WPF): the text, the look of every character (its base
+  from the paragraph's runs, and the change made while editing), the caret and the selection, the
+  pending look for the next typed text, and typing undo.
+  - Moves: by character and word, `Home` and `End` on the laid-out lines, `Up` and `Down` keeping the
+    position along the line, the text's start and end, `Shift` to extend.
+  - Edits: typing over the selection, `Backspace` and `Delete` (`Ctrl`: by word), cut, copy and paste
+    as plain text through `ITextClipboard`, a word or everything selected.
+  - Format: bold, italic, family, size and colour of the selection or the pending look, and the
+    alignment (`Ctrl+L`, `E`, `R`, `J`, as in Word). Typed text takes the look of the character before it.
+  - Clicks: the nearest caret stop on the line clicked, from the stops' baselines, so turned text
+    works too.
+  - Undo: consecutive typing (or deleting) is one step; a move, a format or a paste starts a new one.
+  - The edit: one `PdfReplaceText`, with `Styles` only for characters whose look changed. An edit
+    that formats nothing writes what a plain replacement writes.
+- **`ParagraphEditSession`** (view model): after each change it asks the engine for a preview
+  (through the revision's open document, off the UI thread, one at a time, the newest change winning).
+  It gives the caret, the selection areas, the lines and the characters normalized to the page, and
+  the look at the caret for the formatting bar. Ending it makes one revision, or none when nothing
+  changed; `Esc` drops it.
+- **Live result.** `LiveParagraphRenderer`: 150 ms after typing pauses, the edit is applied to the
+  revision's open document without recording it. The result is opened, and only the paragraph's part of
+  the page is drawn from it through the Direct2D path at the screen's scale, then the copy is closed. A
+  newer change cancels the drawing under way. Until it arrives, or without Direct2D, the characters are
+  drawn by WPF at the preview's caret stops, in each run's family, size, weight, slant and colour, over a
+  backdrop that hides the paragraph as it was.
+- **On the page.** `ParagraphEditorSurface` replaces the text box. It draws a blinking caret (the
+  system's width and blink time) and the selection, and takes keys and text input, so IME and dead keys
+  work. Mouse: click, drag, double-click for a word, triple-click for the paragraph. Clicking elsewhere
+  or `Ctrl+Enter` keeps the edit; `Esc` cancels it. Screen readers see an edit box whose value is the
+  text.
+- **`TextFormatBar`** above the paragraph: font (the installed families), size, bold, italic, colour
+  and alignment. Mixed values show blank.
+- **New text** (Add Text) is still typed into a text box.
+
+Tests: `ParagraphEditorTests` (keys and moves, `Home`, `End`, `Up` and `Down` over wrapped lines,
+selection, clicks on straight and turned lines, typing over a selection, the clipboard, formats on a
+selection and as the pending look, alignment, undo grouping, composing) and `ParagraphEditingViewerTests`
+(the session over the engine's layout, a commit that is one undo step and reads back with its runs,
+alignment, cancel and no-change make no revision, a turned paragraph). In `ContentEditingRichTests`,
+a new alignment laid out as previewed. The editor's tests and the engine's editing tests also ran on
+Linux against net10.0; the view model tests need Windows.
+
+Known limits:
+
+- Moves are logical: in right-to-left text, `Left` and `Right` go by the text's order, not visually.
+- The live drawing makes the edit on a copy of the whole file each time, so on a very large document it
+  comes later. The drawing from the layout shows meanwhile.
+- The backdrop while the live drawing is not there is white (black in night mode), not the page.
+- A one-line paragraph has no width of its own, so its alignment only decides which way it grows.
+- The formatting bar turns with a rotated page's view only about its corner.

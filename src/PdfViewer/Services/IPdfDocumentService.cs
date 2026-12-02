@@ -116,6 +116,15 @@ public interface IPdfDocumentService : IDisposable
         => Task.FromResult<BitmapSource?>(null);
 
     /// <summary>
+    /// A pixel window of a page of another document (an edit not yet made, shown while it is
+    /// typed), drawn as <see cref="RenderPageRegionAsync"/> draws the open document's pages. Null
+    /// when the service cannot render it.
+    /// </summary>
+    Task<BitmapSource?> RenderDocumentRegionAsync(PdfEngine.Vector.Document.PdfVectorDocument document, int pageNumber, int rotationAngle,
+        double pixelsPerPoint, int x, int y, int width, int height, bool nightMode, CancellationToken ct = default)
+        => Task.FromResult<BitmapSource?>(null);
+
+    /// <summary>
     /// The same region rendered into a GPU texture another device can open (no readback), for a
     /// presenter that shows it directly. Null when the page is not drawn by Direct2D or the
     /// device cannot share; the caller then uses <see cref="RenderPageRegionAsync"/>.

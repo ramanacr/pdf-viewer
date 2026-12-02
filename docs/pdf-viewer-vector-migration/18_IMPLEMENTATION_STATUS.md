@@ -298,7 +298,7 @@ Every item below has tests in `tests/PdfEngine.Vector.Tests` or `tests/PdfViewer
   - 2 files with corrupt content streams are refused;
   - the other files have no paragraph on page 1 (conformance test files, and scans whose text is an invisible OCR layer).
 - The viewer's Edit Text & Images mode (Ctrl+E):
-  - outlines paragraphs and images; double-click edits text in place, in its font, size, colour and alignment;
+  - outlines paragraphs and images; double-click edits a paragraph on the page (caret, selection, live re-wrap in its fonts, a formatting bar), see `docs/text-editing.md`;
   - drag moves, a drag on an image's corners resizes it (proportionally, unless Shift is held), and the context menu replaces or turns images;
   - Delete removes the selection, Add Text and Add Image place new content, and Ctrl+Z / Ctrl+Y undo and redo;
   - edits are in-memory revisions saved incrementally, and editing a signed document is confirmed first.

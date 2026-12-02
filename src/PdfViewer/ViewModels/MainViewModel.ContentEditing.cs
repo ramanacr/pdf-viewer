@@ -36,6 +36,13 @@ public partial class MainViewModel
     /// <summary>Where installed fonts come from (tests use a fixed folder).</summary>
     public SystemFontCatalog? EditFontCatalog { get; set; }
 
+    /// <summary>The paragraph being edited on the page, if any.</summary>
+    [ObservableProperty]
+    private ParagraphEditSession? _activeTextEdit;
+
+    /// <summary>The clipboard paragraph editing cuts, copies and pastes with (tests replace it).</summary>
+    public Editing.ITextClipboard TextClipboard { get; set; } = new Services.WpfTextClipboard();
+
     private readonly System.Threading.SemaphoreSlim _editDocLock = new(1, 1);
     private byte[]? _editDocBytes;
     private PdfVectorDocument? _editDoc;
@@ -56,7 +63,7 @@ public partial class MainViewModel
     }
 
     /// <summary>Runs <paramref name="work"/> on the current revision, opened once per revision.</summary>
-    private async Task<T> WithEditDocumentAsync<T>(Func<PdfVectorDocument, byte[], T> work)
+    internal async Task<T> WithEditDocumentAsync<T>(Func<PdfVectorDocument, byte[], T> work)
     {
         byte[] bytes = _docService.CurrentBytes ?? throw new InvalidOperationException("No document is open.");
         await _editDocLock.WaitAsync();
@@ -102,6 +109,7 @@ public partial class MainViewModel
         }
         else
         {
+            CancelTextEdit();
             IsAddingText = false;
             SelectedEditItem = null;
             foreach (var page in Pages)
@@ -165,15 +173,15 @@ public partial class MainViewModel
             foreach (var t in model.Texts)
                 page.EditItems.Add(new ContentEditItem
                 {
-                    Kind = ContentEditKind.Text, Id = t.Id, PageNumber = page.PageNumber, Bounds = Normalize(t.Bounds, crop),
-                    Text = t.Text, FontName = t.FontName, FontFamily = t.FontFamily, FontSize = t.FontSize, LineSpacing = t.LineSpacing,
+                    Kind = ContentEditKind.Text, Id = t.Id, PageNumber = page.PageNumber, Bounds = Normalize(t.Bounds, crop), CropBox = crop,
+                    Text = t.Text, Runs = t.Runs, FontName = t.FontName, FontFamily = t.FontFamily, FontSize = t.FontSize, LineSpacing = t.LineSpacing,
                     Bold = t.Bold, Italic = t.Italic, Alignment = t.Alignment, AngleDegrees = t.AngleDegrees, LineCount = t.LineBounds.Count,
                     Color = Color.FromRgb(Byte(t.Color[0]), Byte(t.Color[1]), Byte(t.Color[2])),
                 });
             foreach (var i in model.Images)
                 page.EditItems.Add(new ContentEditItem
                 {
-                    Kind = ContentEditKind.Image, Id = i.Id, PageNumber = page.PageNumber, Bounds = Normalize(i.Bounds, crop),
+                    Kind = ContentEditKind.Image, Id = i.Id, PageNumber = page.PageNumber, Bounds = Normalize(i.Bounds, crop), CropBox = crop,
                     PixelWidth = i.PixelWidth, PixelHeight = i.PixelHeight,
                 });
         }
@@ -199,6 +207,64 @@ public partial class MainViewModel
         if (item.Kind != ContentEditKind.Text || newText == item.Text) return Task.FromResult(false);
         return ApplyContentEditsAsync(new PdfContentEdit[] { new PdfReplaceText(item.PageNumber, item.Id, newText) },
             newText.Trim().Length == 0 ? "Deleted the paragraph." : "Edited the text.", newText.Trim().Length == 0 ? "Delete Paragraph" : "Edit Text");
+    }
+
+    /// <summary>
+    /// Starts editing a paragraph on the page (any paragraph being edited is dropped first: commit it
+    /// before). Null when it is not a paragraph of a shown page.
+    /// </summary>
+    public ParagraphEditSession? BeginTextEdit(ContentEditItem item)
+    {
+        if (item.Kind != ContentEditKind.Text || !IsEditingContent || item.PageNumber < 1 || item.PageNumber > Pages.Count) return null;
+        CancelTextEdit();
+        var live = new Services.LiveParagraphRenderer(ApplySpeculativelyAsync, _docService, _openPassword);
+        var session = new ParagraphEditSession(this, item, Pages[item.PageNumber - 1], TextClipboard, live);
+        ActiveTextEdit = session;
+        SelectedEditItem = item;
+        StatusText = "Editing text: Ctrl+B bold, Ctrl+I italic, Ctrl+Z undo typing. Ctrl+Enter or click elsewhere to keep the change, Esc to cancel.";
+        return session;
+    }
+
+    /// <summary>Ends a paragraph's edit and writes it: one revision (one undo step), or none when nothing changed.</summary>
+    public async Task<bool> CommitTextEditAsync(ParagraphEditSession session)
+    {
+        if (!ReferenceEquals(ActiveTextEdit, session)) return false;
+        ActiveTextEdit = null;
+        session.Dispose();
+        var editor = session.Editor;
+        if (!editor.IsModified)
+        {
+            StatusText = "Finished editing the paragraph; nothing changed.";
+            return false;
+        }
+        var edit = editor.ToEdit(session.Item.PageNumber, session.Item.Id);
+        bool deleted = edit.NewText.Trim().Length == 0;
+        return await ApplyContentEditsAsync(new PdfContentEdit[] { edit },
+            deleted ? "Deleted the paragraph." : editor.IsTextModified ? "Edited the text." : "Formatted the text.",
+            deleted ? "Delete Paragraph" : editor.IsTextModified ? "Edit Text" : "Format Text");
+    }
+
+    /// <summary>Drops the paragraph's edit: the page stays as it is.</summary>
+    public void CancelTextEdit()
+    {
+        if (ActiveTextEdit is not { } session) return;
+        ActiveTextEdit = null;
+        session.Dispose();
+        StatusText = "Cancelled the text edit.";
+    }
+
+    /// <summary>The engine's layout of a paragraph edit on the shown revision (nothing is written).</summary>
+    internal Task<PdfTextPreview> PreviewTextAsync(PdfReplaceText edit)
+    {
+        var fonts = EditFontCatalog ?? SystemFontCatalog.Installed;
+        return WithEditDocumentAsync((doc, _) => PdfContentEditor.Preview(doc, edit, new PdfContentEditOptions { Fonts = fonts }));
+    }
+
+    /// <summary>The shown revision with an edit made, for drawing it while it is typed: no revision is recorded.</summary>
+    private Task<byte[]> ApplySpeculativelyAsync(PdfReplaceText edit)
+    {
+        var fonts = EditFontCatalog ?? SystemFontCatalog.Installed;
+        return WithEditDocumentAsync((doc, bytes) => PdfContentEditor.Apply(doc, bytes, new PdfContentEdit[] { edit }, new PdfContentEditOptions { Fonts = fonts }).Bytes);
     }
 
     /// <summary>Moves a paragraph or image by a distance normalized to the unrotated page.</summary>
@@ -382,6 +448,7 @@ public partial class MainViewModel
         await _docService.ReloadFromBytesAsync(bytes);
         await LoadFormAsync();
         var changed = pages ?? Enumerable.Range(1, Pages.Count).ToList();
+        CancelTextEdit(); // its paragraph's id belongs to the old revision
         SelectedEditItem = null;
         var reread = new List<PageViewModel>();
         foreach (int number in changed.Where(n => n >= 1 && n <= Pages.Count))

@@ -155,8 +155,12 @@ For the browser demo and the Android app (a preview), see their own READMEs
 ## Editing and page organisation
 
 - **Edit text and images** (`Ctrl+E`). Edit page text in place, in its own font, size, colour and
-  alignment, with paragraphs reflowed. Move, resize, rotate, replace or delete images. Add new
-  text and images. Right-to-left (Arabic, Hebrew) and Indic scripts are shaped, and vertical
+  alignment, with paragraphs reflowed. Double-click a paragraph and type on the page: the caret and
+  the selection are drawn on it, and the paragraph re-wraps in its own fonts as you type. Select with
+  the mouse or `Shift`, and cut, copy and paste plain text. The formatting bar sets the font, size,
+  bold, italic and colour of the selection (or of the text you type next) and the paragraph's
+  alignment. `Ctrl+Z` undoes typing while you edit; the finished edit is one undo step. Move,
+  resize, rotate, replace or delete images. Add new text and images. Right-to-left (Arabic, Hebrew) and Indic scripts are shaped, and vertical
   Japanese and Chinese columns are kept. Every edit can be undone, and changes are saved as an
   incremental update.
 - **Organize Pages** (*File → Organize Pages*): reorder, rotate, duplicate or leave out pages, and
@@ -380,5 +384,15 @@ encryption and the engine status.
 | Arrow keys | Annotation selected | Nudge it 1 pt (`Shift`: 10 pt) |
 | `Delete` | Annotation selected | Delete it |
 | `Esc` | Annotation selected | Let go of it (while dragging: put it back) |
+| Double-click | Editing text and images | Edit the paragraph on the page |
+| Arrow keys / `Ctrl`+arrows | Editing a paragraph | Move by character or line / by word |
+| `Home` / `End` (`Ctrl`: of the paragraph) | Editing a paragraph | Start / end of the line |
+| `Shift` + a move, drag, double-click, triple-click, `Ctrl+A` | Editing a paragraph | Select / a word / the paragraph / all |
+| `Ctrl+Backspace` / `Ctrl+Delete` | Editing a paragraph | Delete to the start of the word / the next word |
+| `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Editing a paragraph | Cut / copy / paste plain text |
+| `Ctrl+B` / `Ctrl+I` | Editing a paragraph | Bold / italic (the selection, or the text typed next) |
+| `Ctrl+L` / `Ctrl+E` / `Ctrl+R` / `Ctrl+J` | Editing a paragraph | Align left / centre / right / justify |
+| `Ctrl+Z` / `Ctrl+Y` | Editing a paragraph | Undo / redo typing |
+| `Ctrl+Enter` or click elsewhere / `Esc` | Editing a paragraph | Keep the edit / cancel it |
 | `Shift` (held) | Dragging a handle | Keep the proportions / snap a turn to 15° / place a point without snapping |
 | `Alt+F4` | Always | Exit |

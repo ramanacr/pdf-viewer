@@ -291,4 +291,39 @@ public class ContentEditingRichTests
         Assert.False(preview.Overflows);
         Assert.Empty(preview.Warnings);
     }
+
+    [Theory]
+    [InlineData(PdfTextAlignment.Center)]
+    [InlineData(PdfTextAlignment.Right)]
+    public async Task ANewAlignment_LaysEveryLineOutInIt_AsPreviewed(PdfTextAlignment alignment)
+    {
+        byte[] pdf = Page(Paragraph);
+        var before = await Body(pdf);
+        Assert.Equal(PdfTextAlignment.Left, before.Alignment);
+        var edit = new PdfReplaceText(1, before.Id, before.Text) { Alignment = alignment };
+
+        PdfTextPreview preview;
+        using (var doc = await PdfVectorDocument.OpenAsync(pdf)) preview = PdfContentEditor.Preview(doc, edit, Options);
+        // The widest line spans the paragraph; the others sit at its centre or its right edge.
+        double left = preview.Lines.Min(l => l.BaselineStart.X), right = preview.Lines.Max(l => l.BaselineEnd.X);
+        Assert.Equal(40, left, 1);
+        foreach (var line in preview.Lines)
+        {
+            if (alignment == PdfTextAlignment.Center) Assert.Equal((left + right) / 2, (line.BaselineStart.X + line.BaselineEnd.X) / 2, 1);
+            else Assert.Equal(right, line.BaselineEnd.X, 1);
+        }
+        Assert.True(preview.Lines[2].BaselineStart.X > 45, "the shortest line moved");
+
+        // The same text with no alignment given is laid out as it is.
+        using (var doc = await PdfVectorDocument.OpenAsync(pdf))
+            Assert.All(PdfContentEditor.Preview(doc, edit with { Alignment = null }, Options).Lines, l => Assert.Equal(40, l.BaselineStart.X, 2));
+
+        var result = await Edit(pdf, edit);
+        var after = await Body(result.Bytes);
+        Assert.Equal(before.Text, after.Text);
+        Assert.Equal(alignment, after.Alignment);
+        Assert.Equal(preview.Lines.Count, after.LineBounds.Count);
+        var again = await Preview(result.Bytes, after.Id, after.Text);
+        foreach (var (a, b) in preview.Lines.Zip(again.Lines)) Assert.Equal(a.BaselineStart.X, b.BaselineStart.X, 1);
+    }
 }

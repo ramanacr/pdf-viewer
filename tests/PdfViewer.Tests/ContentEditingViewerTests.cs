@@ -159,7 +159,7 @@ public class ContentEditingViewerTests : IDisposable
     }
 
     [Fact]
-    public async Task TheEditLayer_OutlinesItems_ShowsHandles_AndEditsInPlace()
+    public async Task TheEditLayer_OutlinesItems_ShowsHandles_AndEditsOnThePage()
     {
         using var vm = await Open(Document());
         var page = vm.Pages[0];
@@ -184,10 +184,16 @@ public class ContentEditingViewerTests : IDisposable
                 Assert.Equal(2 + 4, shapes.Count); // two outlines, four corner handles on the selected image
                 Assert.Equal(4, shapes.Count(r => System.Windows.Automation.AutomationProperties.GetName(r) == "Resize handle"));
 
+                // A paragraph is edited on the page: an editing surface over it, and the formatting bar.
                 layer.BeginEdit(text);
-                var editor = Assert.Single(layer.Children.OfType<System.Windows.Controls.TextBox>());
-                Assert.Equal(text.Text, editor.Text);
-                Assert.Equal(14 * page.DisplayScale, editor.FontSize, 3);
+                var surface = Assert.Single(layer.Children.OfType<PdfViewer.Views.ParagraphEditorSurface>());
+                Assert.Single(layer.Children.OfType<PdfViewer.Views.TextFormatBar>());
+                Assert.Equal("Paragraph text", System.Windows.Automation.AutomationProperties.GetName(surface));
+                Assert.Same(vm.ActiveTextEdit, surface.Session);
+                Assert.Equal(text.Text, surface.Session.Editor.Text);
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(surface);
+                var value = (System.Windows.Automation.Provider.IValueProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Value);
+                Assert.Equal(text.Text, value.Value);
 
                 if (Environment.GetEnvironmentVariable("VIEWER_SNAPSHOT_DIR") is { Length: > 0 } dir)
                 {
@@ -203,6 +209,8 @@ public class ContentEditingViewerTests : IDisposable
                     rtb.Render(grid);
                     Save(new PngBitmapEncoder(), rtb, Path.Combine(dir, "content-edit-layer.png"));
                 }
+                vm.CancelTextEdit();
+                Assert.Empty(layer.Children.OfType<PdfViewer.Views.ParagraphEditorSurface>());
             }
             catch (Exception ex) { error = ex; }
         });
