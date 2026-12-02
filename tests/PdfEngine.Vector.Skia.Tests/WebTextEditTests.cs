@@ -169,6 +169,26 @@ public class WebTextEditTests
     }
 
     [Fact]
+    public async Task ALayoutThatGrowsTheEditedArea_IsReported_SoTheLiveDrawingIsMadeAgain()
+    {
+        // The viewer draws the area again on every Changed: the area a layout brings must come with one,
+        // or a drawing made before that layout (the area one line short) would stay.
+        await using var doc = await Open(Page(below: null));
+        var edit = await Begin(doc, "The");
+        var start = edit.EditBounds;
+        var reported = new List<ViewerRect>();
+        edit.Changed += () => reported.Add(edit.EditBounds);
+        edit.Editor.HandleKey(EditorKey.End, EditorModifiers.Control);
+        edit.Editor.Type(" The hall will seat four hundred people, open in the autumn of next year, and be let for concerts, lectures and meetings.");
+        await edit.WhenLaidOutAsync();
+        Assert.True(edit.EditBounds.Height > start.Height + 5);
+        Assert.Equal(edit.EditBounds, reported[^1]);
+        var live = await edit.RenderLiveAsync(2, false);
+        var area = live!.Value.Area;
+        Assert.True(area.Y <= edit.EditBounds.Y && area.Y + area.Height >= edit.EditBounds.Y + edit.EditBounds.Height);
+    }
+
+    [Fact]
     public async Task SplitsAndJoins_AreOneEdit_AndAGrowingParagraphReportsTheOneBelow()
     {
         await using var doc = await Open(Page(below: 28));
