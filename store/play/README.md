@@ -15,7 +15,7 @@ This folder holds the Play Console settings that are not in that layout. How to 
 | App icon, 512 × 512 PNG | `images/icon.png` | made from `assets/app_icon.png` (rendered from `assets/app_icon.svg`, original project art) by `scripts/android_store_images.ps1` |
 | Feature graphic, 1024 × 500 PNG, 24-bit RGB (no alpha) | `images/featureGraphic.png` | `scripts/android_feature_graphic.py` (the icon, the name, two lines and the first phone screenshot) |
 | Phone screenshots (2 to 8) | `images/phoneScreenshots/01…08.png`, 1080 × 2160, 24-bit RGB | Android 9 emulator, lossless PNG, taken by `src/PdfViewer.Android/e2e/store/shots.sh` |
-| Release notes, 0.1 (500) | `changelogs/1.txt` (versionCode 1) | |
+| Release notes (500 each) | `changelogs/<versionCode>.txt`: 1 for 0.1 … 5 for 0.5 (on-page text editing) | |
 
 The screenshots are taken by `src/PdfViewer.Android/e2e/store/shots.sh`, one Maestro flow per
 screenshot (reading, the Tools sheet, comments, form filling, organize pages, read mode, search,
