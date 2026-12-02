@@ -644,6 +644,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void CloseDocument()
     {
         _renderCts?.Cancel();
+        CancelTextEdit();
         _form?.Dispose();
         _form = null;
         HasForm = false;
@@ -1966,6 +1967,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSave))]
     public async Task SaveAsync()
     {
+        await CommitActiveTextEditAsync();
         if (!CanSave()) return;
 
         string originalPath = Metadata!.FilePath;
@@ -2134,7 +2136,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    public bool CanSave() => IsDocumentLoaded && HasUnsavedChanges && Metadata != null
+    /// <summary>Unsaved changes, or a paragraph edit not yet written (closing asks about either).</summary>
+    public bool HasUnsavedWork => HasUnsavedChanges || ActiveTextEdit is { Editor.IsModified: true };
+
+    public bool CanSave() => IsDocumentLoaded && (HasUnsavedChanges || ActiveTextEdit != null) && Metadata != null
                              && !string.IsNullOrEmpty(Metadata.FilePath)
                              // A certificate-encrypted original is never overwritten by its decrypted copy.
                              && !_docService.IsDecryptedCopy
@@ -2221,6 +2226,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     public async Task<bool> ConfirmDiscardChangesAsync()
     {
+        // A paragraph being edited is written first, so the prompt below covers it as any other change.
+        await CommitActiveTextEditAsync();
+        if (ActiveTextEdit is { Editor.IsModified: true } && Metadata != null)
+        {
+            // Its write was declined or failed: keep it unless the user discards it.
+            if (ConfirmSaveBeforeClosingFunc == null) return true;
+            if (ConfirmSaveBeforeClosingFunc(Metadata.FileName) != false) return false;
+            CancelTextEdit();
+            return true;
+        }
         if (!HasUnsavedChanges || Metadata == null) return true;
 
         // No prompt wired means there is nobody to ask, which is not the same as being told
@@ -2242,6 +2257,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task SaveAnnotatedAsAsync()
     {
+        await CommitActiveTextEditAsync();
         if (!Permit(DocumentPermissions.CanAnnotate || DocumentPermissions.CanModify, "saving changes")) return;
         if (_docService.IsDecryptedCopy &&
             !Confirm("This document is encrypted for specific recipients. The copy you are about to save will NOT be encrypted, " +

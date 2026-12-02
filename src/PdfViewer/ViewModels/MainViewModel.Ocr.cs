@@ -74,6 +74,7 @@ public partial class MainViewModel
         int wordCount = 0;
         try
         {
+            await CommitActiveTextEditAsync(); // a paragraph being edited is part of the revision
             byte[] bytes = _docService.CurrentBytes!;
             // The vector engine draws the pages the recognizer reads (the in-memory revision).
             using (var pdoc = await PdfVectorDocument.OpenAsync(bytes, _docService.CurrentFilePath, password: _openPassword, cancellationToken: ct))

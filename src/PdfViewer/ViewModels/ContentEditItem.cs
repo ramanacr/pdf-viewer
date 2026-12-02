@@ -1,6 +1,9 @@
+using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PdfEngine.Geometry;
 using PdfEngine.Vector.Editing;
 
 namespace PdfViewer.ViewModels;
@@ -16,6 +19,8 @@ public sealed partial class ContentEditItem : ObservableObject
     public required int PageNumber { get; init; }
     /// <summary>Normalized to the unrotated page, top-left origin (like every page overlay).</summary>
     public required Rect Bounds { get; init; }
+    /// <summary>The page's crop box (user space), which <see cref="Bounds"/> is normalized to.</summary>
+    public PdfRect CropBox { get; init; }
 
     // ---- paragraphs
     public string Text { get; init; } = string.Empty;
@@ -32,6 +37,8 @@ public sealed partial class ContentEditItem : ObservableObject
     /// <summary>Baseline direction in user space (counter-clockwise from +x); the layer turns the editor by its opposite.</summary>
     public double AngleDegrees { get; init; }
     public int LineCount { get; init; } = 1;
+    /// <summary>The paragraph's text as runs of one look each (offsets in <see cref="Text"/>).</summary>
+    public IReadOnlyList<PdfTextRun> Runs { get; init; } = Array.Empty<PdfTextRun>();
 
     // ---- images
     public int PixelWidth { get; init; }

@@ -256,7 +256,7 @@ public partial class ShellViewModel : ObservableObject, IDisposable
     {
         foreach (var document in Documents.ToList())
         {
-            if (document.HasUnsavedChanges)
+            if (document.HasUnsavedWork)
             {
                 ActiveDocument = document;   // show what is being asked about
                 if (!await document.ConfirmDiscardChangesAsync()) return false;

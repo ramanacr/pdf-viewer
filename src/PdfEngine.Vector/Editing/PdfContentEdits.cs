@@ -73,6 +73,13 @@ public sealed record PdfReplaceText(int PageNumber, int TextId, string NewText) 
     /// characters take the style given over the look they would have had. Null: none.
     /// </summary>
     public IReadOnlyList<PdfStyledRange>? Styles { get; init; }
+
+    /// <summary>
+    /// A new alignment for the paragraph: every line is laid out again in it, within the paragraph's
+    /// width (from its left edge: a first-line indent is not kept). A one-line paragraph has no width
+    /// of its own, so its alignment only decides which way it grows. Null: the paragraph's own.
+    /// </summary>
+    public PdfTextAlignment? Alignment { get; init; }
 }
 
 /// <summary>
@@ -129,7 +136,7 @@ public enum PdfTateChuYoko
 
 /// <summary>
 /// An edited paragraph laid out as <see cref="PdfContentEditor.Apply"/> would write it
-/// (<see cref="PdfContentEditor.Preview"/>): its lines and a caret stop for every position in its text,
+/// (<see cref="PdfContentEditor.Preview(PdfEngine.Vector.Document.PdfVectorDocument, PdfReplaceText, PdfContentEditOptions?)"/>): its lines and a caret stop for every position in its text,
 /// so an editor can draw the caret and the selection on the page and hit-test clicks. All points are in
 /// default user space. "Along" a line is the direction of writing (down a column in vertical text) and
 /// "up" is across it: the ascent side of the baseline (a column's right side, from its centre line).
