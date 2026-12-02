@@ -22,6 +22,9 @@ internal static partial class TextEditInterop
     [JSImport("setTextSelection", ModuleName)]
     public static partial void SetTextSelection(string text);
 
+    [JSImport("blurTextSink", ModuleName)]
+    public static partial void BlurTextSink();
+
     [JSImport("focusTextSink", ModuleName)]
     public static partial void FocusTextSink();
 

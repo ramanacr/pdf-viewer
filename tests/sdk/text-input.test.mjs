@@ -59,6 +59,12 @@ test('a mobile keyboard\'s deletes and breaks come as input types', () => {
     assert.equal(inputKey('insertCompositionText'), null);
 });
 
+test('while an input method composes, its deletes and breaks are its own', () => {
+    for (const type of ['deleteContentBackward', 'deleteContentForward', 'deleteWordBackward', 'insertParagraph', 'insertLineBreak'])
+        assert.equal(inputKey(type, true), null, type);
+    assert.equal(inputKey('deleteContentBackward', false), 'Backspace');
+});
+
 test('typed text keeps its characters, its line breaks as \\n', () => {
     assert.equal(typedText('Café'), 'Café');
     assert.equal(typedText('a\r\nb\rc'), 'a\nb\nc');

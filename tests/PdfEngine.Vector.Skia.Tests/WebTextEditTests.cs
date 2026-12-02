@@ -222,4 +222,41 @@ public class WebTextEditTests
         Assert.Single(await Annotations(doc));
         Assert.StartsWith("The", Assert.Single(await Texts(doc)), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task TheParagraphAtAPoint_IsFoundAgainAfterAWrite()
+    {
+        await using var doc = await Open(Page(below: 28));
+        var page = await doc.ReadParagraphsAsync(1);
+        var geometry = doc.Geometry[0];
+        // "Work starts…" at user y 264: 136 pt from the top as shown.
+        Assert.StartsWith("Work", ViewerTextEdit.ParagraphAt(page, geometry, 60, 400 - 266)!.Text, StringComparison.Ordinal);
+        Assert.StartsWith("The", ViewerTextEdit.ParagraphAt(page, geometry, 60, 400 - 318)!.Text, StringComparison.Ordinal);
+        Assert.Null(ViewerTextEdit.ParagraphAt(page, geometry, 380, 380));
+
+        // Paragraph A written; B, clicked before, is found by where it is in the new revision.
+        var edit = await Begin(doc, "The");
+        edit.Editor.Type("So: ");
+        Assert.True((await edit.CommitAsync())!.Value.Written);
+        var again = ViewerTextEdit.ParagraphAt(await doc.ReadParagraphsAsync(1), geometry, 60, 400 - 266);
+        Assert.Equal("Work starts next spring.", again!.Text);
+    }
+
+    [Fact]
+    public async Task TheUndoHistory_KeepsTheLastSteps()
+    {
+        await using var doc = await Open(Page(below: null));
+        for (int i = 0; i < ViewerDocument.MaxTextUndoSteps + 3; i++)
+        {
+            var edit = await Begin(doc, i == 0 ? "The" : "x");
+            edit.Editor.MoveTo(0);
+            edit.Editor.Type("x");
+            Assert.True((await edit.CommitAsync())!.Value.Written);
+        }
+        int undone = 0;
+        while (await doc.UndoTextEditAsync()) undone++;
+        Assert.Equal(ViewerDocument.MaxTextUndoSteps, undone);
+        // The oldest steps were dropped: the text keeps the first three edits.
+        Assert.StartsWith("xxxThe", Assert.Single(await Texts(doc)), StringComparison.Ordinal);
+    }
 }

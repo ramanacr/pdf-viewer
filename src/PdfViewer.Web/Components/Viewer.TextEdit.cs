@@ -40,8 +40,10 @@ public sealed partial class Viewer
     private ViewerTextEdit? _textEdit;
     private CancellationTokenSource? _liveCts;
     private bool _textCommitting, _textBeginning;
-    // Pages whose paragraphs are being read (one read per page at a time).
-    private readonly HashSet<int> _paragraphsReading = new();
+    // Reads of a page's paragraphs in flight (one per page, awaited by whoever needs the page).
+    private readonly Dictionary<int, Task> _paragraphReads = new();
+    // A double-click or double tap waiting for the write in flight (or the start before it): its page and point (fractions).
+    private (int Page, double X, double Y)? _pendingBegin;
     // After a write: the paragraphs and images (as shown) the written paragraph reaches over, outlined until the next edit.
     private (int Page, IReadOnlyList<ViewerRect> Rects) _overlapNotes = (0, []);
     // Text edits made since the file was opened or last saved (the annotation session does not know them).
@@ -87,7 +89,7 @@ public sealed partial class Viewer
     private async Task EnsureTextModuleAsync()
     {
         if (_textModule != null) return;
-        _textModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/text-edit.js?v=1");
+        _textModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/text-edit.js?v=2");
         await _textModule.InvokeVoidAsync("initTextEdit", _self, "pages");
     }
 
@@ -122,33 +124,48 @@ public sealed partial class Viewer
     private async Task LoadParagraphsAsync()
     {
         if (!_textMode || _doc is not { } doc) return;
+        foreach (int page in _visible.Append(_currentPage).Distinct().Where(p => p >= 1 && p <= doc.PageCount).ToList())
+        {
+            await EnsureParagraphsAsync(doc, page);
+            if (_doc != doc || !_textMode) return;
+        }
+    }
+
+    /// <summary>A page's paragraphs in the current text revision: read now, or the read in flight awaited.</summary>
+    private Task EnsureParagraphsAsync(ViewerDocument doc, int page)
+    {
         if (_paragraphsRevision != doc.TextRevision)
         {
             _paragraphs.Clear();
+            _paragraphReads.Clear();
             _paragraphsRevision = doc.TextRevision;
         }
-        foreach (int page in _visible.Append(_currentPage).Distinct().Where(p => p >= 1 && p <= doc.PageCount).ToList())
+        if (_paragraphs.ContainsKey(page)) return Task.CompletedTask;
+        if (_paragraphReads.TryGetValue(page, out var reading)) return reading;
+        var read = ReadParagraphsAsync(doc, page, doc.TextRevision);
+        _paragraphReads[page] = read;
+        return read;
+    }
+
+    private async Task ReadParagraphsAsync(ViewerDocument doc, int page, int revision)
+    {
+        try
         {
-            if (_paragraphs.ContainsKey(page) || !_paragraphsReading.Add(page)) continue;
-            int revision = doc.TextRevision;
-            try
-            {
-                var read = await doc.ReadParagraphsAsync(page);
-                if (_doc != doc || doc.TextRevision != revision || !_textMode) return;
-                _paragraphs[page] = read;
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or IOException or PdfEngine.Exceptions.PdfException)
-            {
-                // Type names only, never document content.
-                _status = $"Page {page}'s text cannot be edited ({ex.GetType().Name}).";
-                _paragraphs[page] = new PdfEditablePage(page, [], []);
-            }
-            finally
-            {
-                _paragraphsReading.Remove(page);
-            }
-            StateHasChanged();
+            var read = await doc.ReadParagraphsAsync(page);
+            if (_doc != doc || doc.TextRevision != revision || _paragraphsRevision != revision) return;
+            _paragraphs[page] = read;
         }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or IOException or PdfEngine.Exceptions.PdfException)
+        {
+            // Type names only, never document content.
+            _status = $"Page {page}'s text cannot be edited ({ex.GetType().Name}).";
+            if (_paragraphsRevision == revision) _paragraphs[page] = new PdfEditablePage(page, [], []);
+        }
+        finally
+        {
+            if (_paragraphsRevision == revision) _paragraphReads.Remove(page);
+        }
+        StateHasChanged();
     }
 
     /// <summary>The document changed or closed: Edit Text ends with nothing written.</summary>
@@ -160,7 +177,9 @@ public sealed partial class Viewer
         _textMode = false;
         _textDirty = false;
         _paragraphs.Clear();
+        _paragraphReads.Clear();
         _paragraphsRevision = -1;
+        _pendingBegin = null;
         _overlapNotes = (0, []);
         _editFonts = null;
         if (_textModule != null && OperatingSystem.IsBrowser()) TextEditInterop.SetTextMode(false);
@@ -177,6 +196,25 @@ public sealed partial class Viewer
             ? read.Texts.Where(t => _textEdit is not { } e || e.PageNumber != page || !e.Covered.Contains(t.Id))
             : [];
 
+    /// <summary>Ends Edit Text for good (the viewer goes away): its script lets go of the page, and nothing is drawn or written.</summary>
+    private async Task DisposeTextEditAsync()
+    {
+        _liveCts?.Cancel();
+        _textEdit?.Dispose();
+        _textEdit = null;
+        _textMode = false;
+        if (_textModule is not { } module) return;
+        _textModule = null;
+        try
+        {
+            await module.InvokeVoidAsync("disposeTextEdit");
+            await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
     /// <summary>The paragraph's or image's box is reached over by the paragraph being edited.</summary>
     private bool IsOverlapped(int page, ViewerRect r)
     {
@@ -189,56 +227,66 @@ public sealed partial class Viewer
 
     // ---------------------------------------------------------------- starting, pointer and keys (text-edit.js)
 
+    /// <summary>
+    /// A double-click or double tap on a paragraph (at x, y, fractions of the page): its edit starts,
+    /// after the one in progress is written. A start that comes while a write or another start is
+    /// under way waits for it; the paragraph is then found by the point, in the revision written.
+    /// </summary>
     [JSInvokable]
-    public async Task OnTextBegin(int page, int id, double x, double y)
+    public Task OnTextBegin(int page, int id, double x, double y)
     {
-        if (!_textMode || _doc is not { } doc) return;
-        if (_textEdit is { } current && current.PageNumber == page && current.Covered.Contains(id))
-        {
-            OnTextPointer("down", page, x, y, 1, false);
-            return;
-        }
-        // The paragraph as the outline clicked showed it (an outline of an older revision is gone: nothing to edit).
-        var before = _paragraphs.TryGetValue(page, out var read) ? read.Texts.FirstOrDefault(t => t.Id == id) : null;
-        if (before == null || _textBeginning) return;
+        if (!_textMode || _doc == null) return Task.CompletedTask;
+        _pendingBegin = (page, x, y);
+        return _textBeginning || _textCommitting ? Task.CompletedTask : RunPendingBeginsAsync();
+    }
+
+    private async Task RunPendingBeginsAsync()
+    {
+        if (_textBeginning) return;
         _textBeginning = true;
         try
         {
-            await BeginTextEditAsync(doc, page, before, x, y);
+            while (_pendingBegin is var (page, x, y) && _doc is { } doc && _textMode)
+            {
+                _pendingBegin = null;
+                await BeginTextEditAsync(doc, page, x, y);
+            }
         }
         finally
         {
             _textBeginning = false;
+            _pendingBegin = null;
         }
     }
 
-    private async Task BeginTextEditAsync(ViewerDocument doc, int page, PdfEditableText before, double x, double y)
+    private async Task BeginTextEditAsync(ViewerDocument doc, int page, double x, double y)
     {
+        var shown = doc.Pages[page - 1];
+        double sx = x * shown.Width, sy = y * shown.Height;
+        if (_textEdit is { } current && current.PageNumber == page && Contains(current.EditBounds, sx, sy))
+        {
+            OnTextPointer("down", page, x, y, 1, false);
+            return;
+        }
         if (!await CommitTextEditAsync()) return;
         if (_doc != doc || !_textMode) return;
-        // After a write the ids are those of the new revision: the paragraph is found again by where it was.
-        await LoadParagraphsAsync();
-        if (!_paragraphs.TryGetValue(page, out var read)) return;
-        var paragraph = read.Texts.FirstOrDefault(t => t.Id == before.Id && t.Text == before.Text)
-                        ?? read.Texts.Where(t => Overlaps(t.Bounds, before.Bounds)).OrderBy(t => Distance(t.Bounds, before.Bounds)).FirstOrDefault();
-        if (paragraph == null) return;
+        // After a write the ids are those of the new revision: the paragraph is found by the point.
+        await EnsureParagraphsAsync(doc, page);
+        if (_doc != doc || !_textMode || !_paragraphs.TryGetValue(page, out var read)) return;
+        if (ViewerTextEdit.ParagraphAt(read, doc.Geometry[page - 1], sx, sy) is not { } paragraph) return;
         _overlapNotes = (0, []);
         var edit = new ViewerTextEdit(doc, read, paragraph.Id);
         edit.Changed += () => OnTextEditChanged(edit);
         _textEdit = edit;
         _status = "Editing text: Enter for a new paragraph, Shift+Enter for a line break. Ctrl+Enter or a click elsewhere keeps the change, Esc drops it.";
+        if (OperatingSystem.IsBrowser()) TextEditInterop.FocusTextSink();
         await edit.WhenLaidOutAsync();
         if (_textEdit != edit) return;
-        var shown = doc.Pages[page - 1];
-        edit.Editor.MoveTo(edit.HitTest(x * shown.Width, y * shown.Height));
+        edit.Editor.MoveTo(edit.HitTest(sx, sy));
         StateHasChanged();
     }
 
-    private static bool Overlaps(PdfEngine.Geometry.PdfRect a, PdfEngine.Geometry.PdfRect b) =>
-        Math.Min(a.X + a.Width, b.X + b.Width) > Math.Max(a.X, b.X) && Math.Min(a.Y + a.Height, b.Y + b.Height) > Math.Max(a.Y, b.Y);
-
-    private static double Distance(PdfEngine.Geometry.PdfRect a, PdfEngine.Geometry.PdfRect b) =>
-        Math.Abs(a.X - b.X) + Math.Abs(a.Y + a.Height - b.Y - b.Height);
+    private static bool Contains(ViewerRect r, double x, double y) => x >= r.X && x <= r.X + r.Width && y >= r.Y && y <= r.Y + r.Height;
 
     private int _dragAnchor;
 
@@ -269,7 +317,8 @@ public sealed partial class Viewer
     [JSInvokable]
     public async Task OnTextCommand(string command)
     {
-        if (_textEdit is not { } edit) return;
+        // While the edit is written, nothing more goes into it (it is not lost: it would not be written).
+        if (_textEdit is not { } edit || _textCommitting) return;
         switch (command)
         {
             case "commit": await CommitTextEditAsync(); break;
@@ -281,16 +330,22 @@ public sealed partial class Viewer
     [JSInvokable]
     public void OnTextKey(string key, bool shift, bool ctrl)
     {
-        if (_textEdit is not { } edit || !Enum.TryParse<EditorKey>(key, out var editorKey)) return;
+        if (_textEdit is not { } edit || _textCommitting || !Enum.TryParse<EditorKey>(key, out var editorKey)) return;
         var modifiers = (shift ? EditorModifiers.Shift : EditorModifiers.None) | (ctrl ? EditorModifiers.Control : EditorModifiers.None);
         edit.Editor.HandleKey(editorKey, modifiers);
     }
 
     [JSInvokable]
-    public void OnTextInput(string text) => _textEdit?.Editor.Type(text);
+    public void OnTextInput(string text)
+    {
+        if (!_textCommitting) _textEdit?.Editor.Type(text);
+    }
 
     [JSInvokable]
-    public void OnTextPaste(string text) => _textEdit?.Editor.Insert(text);
+    public void OnTextPaste(string text)
+    {
+        if (!_textCommitting) _textEdit?.Editor.Insert(text);
+    }
 
     // ---------------------------------------------------------------- drawing
 
@@ -331,6 +386,17 @@ public sealed partial class Viewer
             w.WriteNumber("version", edit.Editor.Version);
             w.WriteBoolean("modified", edit.Editor.IsModified);
             w.WriteBoolean("night", _night);
+            // The look typed text takes (an input method's composition is drawn in it).
+            var typing = edit.Editor.CurrentLook();
+            var p = edit.Paragraph;
+            var colour = typing.Color ?? TextRgb.From(p.Color);
+            w.WriteStartArray("typing");
+            w.WriteNumberValue(typing.Size ?? p.FontSize);
+            w.WriteStringValue(CssFamily(typing.FontFamily ?? p.FontFamily ?? p.FontName));
+            w.WriteBooleanValue(typing.Bold ?? p.Bold);
+            w.WriteBooleanValue(typing.Italic ?? p.Italic);
+            w.WriteStartArray(); w.WriteNumberValue(colour.R); w.WriteNumberValue(colour.G); w.WriteNumberValue(colour.B); w.WriteEndArray();
+            w.WriteEndArray();
             if (edit.Caret is { } c) { w.WriteStartArray("caret"); w.WriteNumberValue(c.X1); w.WriteNumberValue(c.Y1); w.WriteNumberValue(c.X2); w.WriteNumberValue(c.Y2); w.WriteEndArray(); }
             w.WriteStartArray("selection");
             foreach (var q in edit.Selection) { w.WriteStartArray(); foreach (var v in q) w.WriteNumberValue(v); w.WriteEndArray(); }
@@ -406,6 +472,8 @@ public sealed partial class Viewer
         if (_textCommitting) return false;
         _textCommitting = true;
         _liveCts?.Cancel();
+        _status = "Writing the text edit…";
+        StateHasChanged();
         try
         {
             var result = await edit.CommitAsync();
@@ -438,6 +506,8 @@ public sealed partial class Viewer
         {
             _textCommitting = false;
             StateHasChanged();
+            // A double-click that came while it was written: its edit starts now.
+            if (_pendingBegin != null && !_textBeginning) _ = RunPendingBeginsAsync();
         }
     }
 
@@ -454,7 +524,12 @@ public sealed partial class Viewer
         _liveCts?.Cancel();
         _textEdit?.Dispose();
         _textEdit = null;
-        if (OperatingSystem.IsBrowser() && _textModule != null) TextEditInterop.SetTextEdit(null);
+        if (OperatingSystem.IsBrowser() && _textModule != null)
+        {
+            TextEditInterop.SetTextEdit(null);
+            // The field keeps the focus for a paragraph double-clicked while this one was written.
+            if (_pendingBegin == null) TextEditInterop.BlurTextSink();
+        }
     }
 
     /// <summary>The document's text changed (an edit, undo or redo): the pages are drawn again from it and its paragraphs read again.</summary>

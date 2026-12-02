@@ -78,7 +78,9 @@ jobs:
         node --check publish/web/wwwroot/pdfviewer-engine.mjs
         node --check docs/sdk/examples/large-pdf.js
         node --check eng/webdemo/serve.mjs
-        node --check publish/web/wwwroot/js/text-edit.js
+        # ES modules in .js files: checked as modules on any Node version.
+        node --input-type=module --check < publish/web/wwwroot/js/text-edit.js
+        node --input-type=module --check < publish/web/wwwroot/js/text-input.js
         node --test tests/sdk/embed-range.test.mjs tests/sdk/embed-fonts.test.mjs tests/sdk/font-base.test.mjs tests/sdk/pointer-gesture.test.mjs tests/sdk/text-input.test.mjs tests/sdk/engine.test.mjs
 
     # Noto fonts for the scripts that the committed Liberation fonts lack (Arabic, Hebrew, Indic,

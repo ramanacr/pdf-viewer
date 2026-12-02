@@ -38,9 +38,12 @@ export function keyAction(e) {
 /**
  * The editor key an input event stands for when it removes or breaks text (a mobile keyboard's
  * Backspace often has no key code): 'Backspace', 'Delete', 'CtrlBackspace', 'CtrlDelete' or 'Enter',
- * or null for an insertion (whose text comes from the field) or anything else.
+ * or null for an insertion (whose text comes from the field), anything else, or any input while an
+ * input method composes (composing).
  */
-export function inputKey(inputType) {
+export function inputKey(inputType, composing = false) {
+    // An input method's deletes and breaks while it composes edit its composition, not the paragraph.
+    if (composing) return null;
     switch (inputType) {
         case 'deleteContentBackward': return 'Backspace';
         case 'deleteContentForward': return 'Delete';

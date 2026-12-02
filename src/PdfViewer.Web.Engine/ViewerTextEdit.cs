@@ -93,6 +93,33 @@ public sealed class ViewerTextEdit : IDisposable
         return Editor.HitTest(new PdfPoint(ux, uy));
     }
 
+    /// <summary>
+    /// The paragraph of <paramref name="page"/> at a point of the page as shown (a double-click), or the
+    /// nearest within <paramref name="slack"/> points of it; null when none is there. A viewer finds the
+    /// paragraph clicked this way again after a write changed the ids.
+    /// </summary>
+    public static PdfEditableText? ParagraphAt(PdfEditablePage page, ViewerPageGeometry geometry, double x, double y, double slack = 4)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        PdfEditableText? best = null;
+        double bestDistance = slack;
+        foreach (var text in page.Texts)
+        {
+            var b = text.Bounds;
+            var r = geometry.ToShown(ViewerBox.Normalized(b.X, b.Y, b.X + b.Width, b.Y + b.Height));
+            double dx = Math.Max(0, Math.Max(r.X - x, x - (r.X + r.Width))), dy = Math.Max(0, Math.Max(r.Y - y, y - (r.Y + r.Height)));
+            double distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance <= bestDistance && (best == null || distance < bestDistance || r.Width * r.Height < Area(best)))
+            {
+                best = text;
+                bestDistance = distance;
+            }
+        }
+        return best;
+
+        double Area(PdfEditableText t) => t.Bounds.Width * t.Bounds.Height;
+    }
+
     /// <summary>The paragraph above or below one of the page that can be joined, as the editor asks.</summary>
     private ParagraphSource? FindParagraph(int id, bool below)
     {

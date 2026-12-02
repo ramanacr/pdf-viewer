@@ -20,8 +20,15 @@ public sealed partial class ViewerDocument
 {
     // The file with the reader's text edits (null: none), and the bases before (undo) and after (redo) them.
     private (PdfVectorDocument Document, byte[] Bytes)? _textBase;
-    private readonly Stack<byte[]?> _textUndo = new();
-    private readonly Stack<byte[]?> _textRedo = new();
+    // Each step keeps a whole file, so the history is bounded: the oldest steps go first.
+    private readonly List<byte[]?> _textUndo = new();
+    private readonly List<byte[]?> _textRedo = new();
+
+    /// <summary>Most text edits that can be undone (or redone).</summary>
+    public const int MaxTextUndoSteps = 50;
+
+    /// <summary>Most bytes the undo (and the redo) history of text edits keeps; older steps are dropped.</summary>
+    public const long MaxTextUndoBytes = 256L * 1024 * 1024;
     // The annotations and form values written last, written again over a new text base.
     private (IReadOnlyList<Annotations.ViewerAnnotation> FromFile, IReadOnlyList<Annotations.ViewerAnnotation> Annotations,
         IReadOnlyList<(string Name, IReadOnlyList<string> Values)> Values)? _lastEdits;
@@ -120,9 +127,11 @@ public sealed partial class ViewerDocument
             var result = PdfContentEditor.Apply(baseDoc, baseBytes, [edit], EditOptions);
             if (ReferenceEquals(result.Bytes, baseBytes)) return new ViewerTextEditResult(false, result.Warnings);
             var doc = await OpenRevisionAsync(result.Bytes, cancellationToken).ConfigureAwait(false);
-            _textUndo.Push(_textBase?.Bytes);
-            _textRedo.Clear();
+            var previous = _textBase?.Bytes;
+            // The history changes only once the new revision is made (UseTextBaseAsync rolls back when it fails).
             await UseTextBaseAsync(doc, result.Bytes, cancellationToken).ConfigureAwait(false);
+            Push(_textUndo, previous);
+            _textRedo.Clear();
             return new ViewerTextEditResult(true, result.Warnings);
         }
         finally
@@ -137,18 +146,19 @@ public sealed partial class ViewerDocument
     /// <summary>Makes the text edit taken back again. False when there is none.</summary>
     public Task<bool> RedoTextEditAsync(CancellationToken cancellationToken = default) => StepTextEditAsync(_textRedo, _textUndo, cancellationToken);
 
-    private async Task<bool> StepTextEditAsync(Stack<byte[]?> from, Stack<byte[]?> to, CancellationToken cancellationToken)
+    private async Task<bool> StepTextEditAsync(List<byte[]?> from, List<byte[]?> to, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (from.Count == 0) return false;
-            var bytes = from.Peek();
+            var bytes = from[^1];
             var doc = bytes == null ? null : await OpenRevisionAsync(bytes, cancellationToken).ConfigureAwait(false);
-            from.Pop();
-            to.Push(_textBase?.Bytes);
+            var current = _textBase?.Bytes;
             await UseTextBaseAsync(doc, bytes, cancellationToken).ConfigureAwait(false);
+            from.RemoveAt(from.Count - 1);
+            Push(to, current);
             return true;
         }
         finally
@@ -157,24 +167,51 @@ public sealed partial class ViewerDocument
         }
     }
 
-    /// <summary>A new text base (null: none, the file as opened), and the current revision made again over it. Called holding the gate.</summary>
+    /// <summary>A step onto a history, the oldest steps dropped past its bounds (a null step, the file as opened, costs nothing).</summary>
+    private static void Push(List<byte[]?> history, byte[]? bytes)
+    {
+        history.Add(bytes);
+        while (history.Count > MaxTextUndoSteps || (history.Count > 1 && history.Sum(b => (long)(b?.Length ?? 0)) > MaxTextUndoBytes))
+            history.RemoveAt(0);
+    }
+
+    /// <summary>
+    /// A new text base (null: none, the file as opened), and the current revision made again over it.
+    /// All or nothing: when the revision cannot be made, the base, the revision and the document stay
+    /// as they were (and <paramref name="doc"/> is closed). Called holding the gate.
+    /// </summary>
     private async Task UseTextBaseAsync(PdfVectorDocument? doc, byte[]? bytes, CancellationToken cancellationToken)
     {
-        var old = _textBase?.Document;
+        var oldBase = _textBase;
+        var old = oldBase?.Document;
         var before = _document;
         _textBase = doc == null ? null : (doc, bytes!);
+        try
+        {
+            if (_lastEdits is { } edits)
+            {
+                await ComposeAsync(edits.FromFile, edits.Annotations, edits.Values, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var (baseDoc, baseBytes) = await EditBaseAsync(cancellationToken).ConfigureAwait(false);
+                _document = baseDoc;
+                _bytes = baseBytes;
+                Retire(before);
+            }
+        }
+        catch
+        {
+            // ComposeAsync changes the document only at its end: it is as it was.
+            _textBase = oldBase;
+            if (doc != null && !ReferenceEquals(doc, _document))
+            {
+                PdfTextExtractor.Invalidate(doc);
+                doc.Dispose();
+            }
+            throw;
+        }
         TextRevision++;
-        if (_lastEdits is { } edits)
-        {
-            await ComposeAsync(edits.FromFile, edits.Annotations, edits.Values, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            var (baseDoc, baseBytes) = await EditBaseAsync(cancellationToken).ConfigureAwait(false);
-            _document = baseDoc;
-            _bytes = baseBytes;
-            Retire(before);
-        }
         // The old base was the current revision too when there were no annotations: closed with it then.
         if (!ReferenceEquals(old, before)) Retire(old);
     }

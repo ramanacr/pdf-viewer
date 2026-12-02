@@ -8,7 +8,7 @@
 // paste events carry the clipboard (no permission prompt). Nothing is sent over the network, and no
 // document text is logged.
 
-import { clickCount, fractionOf, inputKey, isDoubleTap, keyAction, typedText } from './text-input.js?v=1';
+import { clickCount, fractionOf, inputKey, isDoubleTap, keyAction, typedText } from './text-input.js?v=2';
 
 let app = null;            // DotNetObjectReference of the viewer component
 let scroller = null;       // the element that scrolls the pages
@@ -25,11 +25,43 @@ let selectedText = '';     // what a copy or a cut puts on the clipboard
 let composing = false;
 const fontsAsked = new Set();   // canvas fonts asked to load once (a face that fails is not asked again)
 
+/** A call into the viewer that never leaves a rejected promise behind (the viewer may be gone). */
+function call(method, ...args) {
+    app?.invokeMethodAsync(method, ...args).catch(() => {});
+}
+
+let observer = null;       // the ResizeObserver that draws the layer again when the pages resize
+
+const sinkListeners = {
+    keydown: e => onKeyDown(e),
+    beforeinput: e => onBeforeInput(e),
+    input: () => onInput(),
+    compositionstart: () => { composing = true; },
+    compositionupdate: () => draw(),
+    compositionend: e => {
+        composing = false;
+        const text = typedText(sink.value || e.data);
+        sink.value = '';
+        if (text) call('OnTextInput', text);
+        else draw();
+    },
+    copy: e => onClipboard(e, false),
+    cut: e => onClipboard(e, true),
+    paste: e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const text = e.clipboardData?.getData('text/plain');
+        if (text) call('OnTextPaste', typedText(text));
+    },
+};
+const pageListeners = { pointerdown: e => onPointerDown(e), pointermove: e => onPointerMove(e), pointerup: e => onPointerUp(e), pointercancel: e => onPointerUp(e) };
+
 /** Starts the script: the hidden field and the pointer handlers of the pages (taken only while Edit Text is on). */
 export function initTextEdit(dotnet, scrollerId) {
+    disposeTextEdit();   // a viewer mounted again: its new pages element
     app = dotnet;
     scroller = document.getElementById(scrollerId);
-    if (!scroller || sink) return;
+    if (!scroller) return;
     sink = document.createElement('textarea');
     sink.className = 'text-sink';
     sink.setAttribute('aria-label', 'Paragraph text');
@@ -39,29 +71,26 @@ export function initTextEdit(dotnet, scrollerId) {
     sink.setAttribute('rows', '1');
     sink.tabIndex = -1;
     document.body.appendChild(sink);
-    sink.addEventListener('keydown', onKeyDown);
-    sink.addEventListener('beforeinput', onBeforeInput);
-    sink.addEventListener('input', onInput);
-    sink.addEventListener('compositionstart', () => { composing = true; });
-    sink.addEventListener('compositionend', e => {
-        composing = false;
-        const text = typedText(sink.value || e.data);
-        sink.value = '';
-        if (text) app.invokeMethodAsync('OnTextInput', text);
-    });
-    sink.addEventListener('copy', e => onClipboard(e, false));
-    sink.addEventListener('cut', e => onClipboard(e, true));
-    sink.addEventListener('paste', e => {
-        e.preventDefault();
-        e.stopPropagation();
-        const text = e.clipboardData?.getData('text/plain');
-        if (text) app.invokeMethodAsync('OnTextPaste', typedText(text));
-    });
-    scroller.addEventListener('pointerdown', onPointerDown, true);
-    scroller.addEventListener('pointermove', onPointerMove, true);
-    scroller.addEventListener('pointerup', onPointerUp, true);
-    scroller.addEventListener('pointercancel', onPointerUp, true);
-    new ResizeObserver(() => draw()).observe(scroller);
+    for (const [type, listener] of Object.entries(sinkListeners)) sink.addEventListener(type, listener);
+    for (const [type, listener] of Object.entries(pageListeners)) scroller.addEventListener(type, listener, true);
+    observer = new ResizeObserver(() => draw());
+    observer.observe(scroller);
+}
+
+/** Ends the script: its listeners, the observer, the hidden field and the layers go, and nothing is kept. */
+export function disposeTextEdit() {
+    if (scroller) for (const [type, listener] of Object.entries(pageListeners)) scroller.removeEventListener(type, listener, true);
+    observer?.disconnect();
+    observer = null;
+    if (sink) {
+        for (const [type, listener] of Object.entries(sinkListeners)) sink.removeEventListener(type, listener);
+        sink.remove();
+    }
+    removeLayers();
+    if (scroller) delete scroller.dataset.textMode;
+    app = scroller = sink = state = live = pointer = moveQueued = fingerDown = lastTap = lastClick = null;
+    on = composing = false;
+    selectedText = '';
 }
 
 /** Edit Text is on or off: the pages take a double-click or double tap on a paragraph to edit it. */
@@ -83,7 +112,6 @@ export function setTextEdit(json) {
     if (!state) {
         live = null;
         removeLayers();
-        if (previous && document.activeElement === sink) sink.blur();
         return;
     }
     if (previous && previous.page !== state.page) removeLayers();
@@ -93,6 +121,11 @@ export function setTextEdit(json) {
 /** The text a copy or a cut of the editor puts on the clipboard (the selection). */
 export function setTextSelection(text) {
     selectedText = text || '';
+}
+
+/** Takes the focus from the hidden field (an edit ended, and no other is starting). */
+export function blurTextSink() {
+    if (sink && document.activeElement === sink) sink.blur();
 }
 
 /** Gives the hidden field the focus (after the formatting bar took it). */
@@ -212,9 +245,36 @@ function draw() {
         const r = el.getBoundingClientRect();
         sink.style.left = `${r.left + window.scrollX + x1 * css}px`;
         sink.style.top = `${r.top + window.scrollY + y1 * css}px`;
+        drawComposition(ctx, s, state.caret);
     } else {
         caret.hidden = true;
     }
+}
+
+/**
+ * The text an input method is composing (not in the paragraph yet), at the caret along its line,
+ * underlined over a backdrop, in the look typed text takes (state.typing).
+ */
+function drawComposition(ctx, s, [x1, y1, x2, y2]) {
+    const text = composing && sink ? sink.value : '';
+    if (!text) return;
+    const [size, family, bold, italic, rgb] = state.typing ?? [12, 'Liberation Sans', false, false, [0, 0, 0]];
+    // The caret runs from the line's bottom to its top: the baseline is about a fifth of the way up.
+    const up = Math.atan2(y2 - y1, x2 - x1);
+    const along = up + Math.PI / 2;
+    const bx = x1 + (x2 - x1) * 0.2, by = y1 + (y2 - y1) * 0.2;
+    ctx.save();
+    ctx.translate(bx * s, by * s);
+    ctx.rotate(along);
+    ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size * s}px "${family}", "Liberation Sans", sans-serif`;
+    const width = ctx.measureText(text).width;
+    const height = Math.hypot(x2 - x1, y2 - y1) * s;
+    ctx.fillStyle = state.night ? '#000' : '#fff';
+    ctx.fillRect(0, -height * 0.8, width, height);
+    ctx.fillStyle = `rgb(${colour(rgb[0], state.night)},${colour(rgb[1], state.night)},${colour(rgb[2], state.night)})`;
+    ctx.fillText(text, 0, 0);
+    ctx.fillRect(0, Math.max(1, size * s * 0.08), width, Math.max(1, s * 0.6));
+    ctx.restore();
 }
 
 // ------------------------------------------------------------------ keyboard and clipboard
@@ -225,23 +285,27 @@ function onKeyDown(e) {
     e.stopPropagation();                     // not the page's shortcuts
     if (action.clipboard) return;            // the copy, cut and paste events follow
     e.preventDefault();
-    if (action.command) app.invokeMethodAsync('OnTextCommand', action.command);
-    else app.invokeMethodAsync('OnTextKey', action.key, action.shift, action.ctrl);
+    if (action.command) call('OnTextCommand', action.command);
+    else call('OnTextKey', action.key, action.shift, action.ctrl);
 }
 
 function onBeforeInput(e) {
-    const key = inputKey(e.inputType);
+    // While an input method composes, its deletes and breaks are its own (they edit the composition).
+    const key = inputKey(e.inputType, composing || e.isComposing);
     if (!key) return;
     e.preventDefault();
-    if (key.startsWith('Ctrl')) app.invokeMethodAsync('OnTextKey', key.slice(4), false, true);
-    else app.invokeMethodAsync('OnTextKey', key, false, false);
+    if (key.startsWith('Ctrl')) call('OnTextKey', key.slice(4), false, true);
+    else call('OnTextKey', key, false, false);
 }
 
 function onInput() {
-    if (composing) return;                   // the composed text comes at compositionend
+    if (composing) {                         // the composed text comes at compositionend; meanwhile it is shown
+        draw();
+        return;
+    }
     const text = typedText(sink.value);
     sink.value = '';
-    if (text) app.invokeMethodAsync('OnTextInput', text);
+    if (text) call('OnTextInput', text);
 }
 
 function onClipboard(e, cut) {
@@ -249,7 +313,7 @@ function onClipboard(e, cut) {
     e.stopPropagation();
     if (!selectedText || !e.clipboardData) return;
     e.clipboardData.setData('text/plain', selectedText);
-    if (cut) app.invokeMethodAsync('OnTextCommand', 'cut');
+    if (cut) call('OnTextCommand', 'cut');
 }
 
 // ------------------------------------------------------------------ pointer
@@ -277,16 +341,16 @@ function onPointerDown(e) {
         sink.focus({ preventScroll: true });
         pointer = { id: e.pointerId, el, page };
         scroller.setPointerCapture(e.pointerId);
-        app.invokeMethodAsync('OnTextPointer', 'down', page, x, y, clicks, e.shiftKey);
+        call('OnTextPointer', 'down', page, x, y, clicks, e.shiftKey);
         return;
     }
     const para = e.target.closest('.para-hit[data-para]');
     e.preventDefault();
     if (para && clicks >= 2) {
         sink.focus({ preventScroll: true });
-        app.invokeMethodAsync('OnTextBegin', page, Number(para.dataset.para), x, y);
+        call('OnTextBegin', page, Number(para.dataset.para), x, y);
     } else if (state) {
-        app.invokeMethodAsync('OnTextOutside');   // a click elsewhere on the pages keeps the edit
+        call('OnTextOutside');   // a click elsewhere on the pages keeps the edit
     }
 }
 
@@ -300,7 +364,7 @@ function onPointerMove(e) {
         if (!pointer || moveQueued === null) { moveQueued = null; return; }
         const [x, y] = moveQueued;
         moveQueued = null;
-        app.invokeMethodAsync('OnTextPointer', 'move', pointer.page, x, y, 1, true);
+        call('OnTextPointer', 'move', pointer.page, x, y, 1, true);
     });
 }
 
@@ -323,11 +387,11 @@ function onPointerUp(e) {
     // Focused in the tap itself, so that a phone shows its keyboard.
     if (f.inEdit) {
         sink.focus({ preventScroll: true });
-        app.invokeMethodAsync('OnTextPointer', 'down', f.page, x, y, double ? 2 : 1, false);
+        call('OnTextPointer', 'down', f.page, x, y, double ? 2 : 1, false);
     } else if (f.para && double) {
         sink.focus({ preventScroll: true });
-        app.invokeMethodAsync('OnTextBegin', f.page, Number(f.para.dataset.para), x, y);
+        call('OnTextBegin', f.page, Number(f.para.dataset.para), x, y);
     } else if (state && !double) {
-        app.invokeMethodAsync('OnTextOutside');
+        call('OnTextOutside');
     }
 }

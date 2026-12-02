@@ -1192,6 +1192,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _searchCts?.Cancel();
         try { StopRenderWorker(); }
         catch (System.Runtime.InteropServices.JavaScript.JSException) { }
+        await DisposeTextEditAsync();
         if (_doc != null) await _doc.DisposeAsync();
         if (_module != null)
         {

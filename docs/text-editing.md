@@ -281,7 +281,8 @@ Known limits:
 - **Engine layer** (`PdfViewer.Web.Engine`, UI-free):
   - `ViewerDocument` text edits: `ReadParagraphsAsync`, `PreviewTextAsync`, `ApplyTextEditAsync`,
     `UndoTextEditAsync` and `RedoTextEditAsync`, `RenderTextEditAsync`, `CanEditText`, `TextRevision`,
-    `EditFonts`. Text edits have a base of their own (each an incremental update with an undo step);
+    `EditFonts`. Text edits have a base of their own (each an incremental update with an undo step;
+    the history keeps the last 50 steps and at most 256 MB, dropping the oldest);
     the reader's annotations and form values are written over it again, so the current revision
     always has both. A region render fetches the faces it needs, as a page render does.
   - `ViewerTextEdit`: the paragraph session of the desktop app for a viewer: the editor, the engine's
@@ -320,4 +321,6 @@ Known limits:
   CJK) typed into a paragraph whose font lacks them are written without a glyph (the engine warns).
 - The live drawing does not show the reader's annotations over the edited area.
 - Text undo and annotation undo are separate: in Edit text, `Ctrl+Z` is the text edits'.
-- A mobile keyboard's composing text shows when it is committed, not while it is composed.
+- An input method's composing text is drawn at the caret, underlined, in the look typed text takes;
+  it goes into the paragraph (and is laid out) when it is committed.
+- Text edit undo keeps the last 50 steps (and at most 256 MB of revisions).
