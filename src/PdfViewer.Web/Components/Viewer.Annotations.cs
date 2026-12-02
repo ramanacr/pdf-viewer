@@ -53,15 +53,15 @@ public sealed partial class Viewer
     /// <summary>The reader or the host page may change annotations.</summary>
     private bool CanEditAnnotations => _session?.CanAnnotate == true;
 
-    private bool ShowsAnnotationToolbar => CanEditAnnotations && _config.HasAnnotationTools && _showAnnotationToolbar;
+    private bool ShowsAnnotationToolbar => CanEditAnnotations && _config.HasAnnotationTools && _showAnnotationToolbar && !_textMode;
 
     private bool ShowsCommentsPanel => _session != null && _showCommentsPanel && _config.HasSidePanel
                                        && (_config.HasAnnotationTools || _config.IncludePdfAnnotations);
 
     /// <summary>Annotations can be clicked (selected) on the pages.</summary>
-    private bool AnnotationsClickable => _session != null && _tool == Tool.Select && (_config.HasAnnotationTools || _config.EnableAnnotationApis);
+    private bool AnnotationsClickable => _session != null && _tool == Tool.Select && !_textMode && (_config.HasAnnotationTools || _config.EnableAnnotationApis);
 
-    private bool IsDirty => _session?.IsDirty == true;
+    private bool IsDirty => _session?.IsDirty == true || _textDirty;
 
     /// <summary>The comments panel's count: the annotations and replies (a review status is not a comment of its own).</summary>
     private int CommentCount => _session?.Store.Current.Count(a => !a.IsStatus) ?? 0;
@@ -153,6 +153,7 @@ public sealed partial class Viewer
 
     private void StopEdits()
     {
+        ResetTextEdit();
         _session = null;
         _selectedId = _editingId = null;
         _formWidgets = [];
@@ -228,6 +229,8 @@ public sealed partial class Viewer
     /// </summary>
     private async Task<bool> WaitForEditsAsync()
     {
+        // A paragraph being edited is written first, so a save or download has what is on the screen.
+        if (!await CommitTextEditAsync()) return false;
         if (_session is not { } session) return true;
         await PrepareFontsAsync(session);
         return await session.WriteAllAsync();
@@ -455,6 +458,11 @@ public sealed partial class Viewer
 
     private void Undo()
     {
+        if (_textMode)
+        {
+            _ = UndoTextAsync(redo: false);
+            return;
+        }
         if (!CanEditAnnotations) return;
         _editingId = null;
         Change(s => s.Undo());
@@ -462,6 +470,11 @@ public sealed partial class Viewer
 
     private void Redo()
     {
+        if (_textMode)
+        {
+            _ = UndoTextAsync(redo: true);
+            return;
+        }
         if (!CanEditAnnotations) return;
         _editingId = null;
         Change(s => s.Redo());

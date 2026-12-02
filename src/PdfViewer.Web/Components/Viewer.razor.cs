@@ -221,6 +221,7 @@ public sealed partial class Viewer : IAsyncDisposable
             return;
         }
         FocusAfterRender();
+        RedrawTextEditIfZoomed();
         if (_observeThumbs)
         {
             _observeThumbs = false;
@@ -611,6 +612,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _visible.Clear();
         foreach (int p in visible) _visible.Add(p);
         LoadLinks(visible);
+        if (_textMode) _ = LoadParagraphsAsync();
         if (_doc != null && current != _currentPage && current >= 1 && current <= _doc.PageCount)
         {
             _currentPage = current;
@@ -1190,6 +1192,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _searchCts?.Cancel();
         try { StopRenderWorker(); }
         catch (System.Runtime.InteropServices.JavaScript.JSException) { }
+        await DisposeTextEditAsync();
         if (_doc != null) await _doc.DisposeAsync();
         if (_module != null)
         {

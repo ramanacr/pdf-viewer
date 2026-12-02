@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      Word-like editing of a PDF paragraph without any user interface: the editor model (text, looks,
+      caret, selection, undo, splits and joins) shared by the Windows app and the browser viewer.
+      Portable net9.0, so it runs in WebAssembly too.
+    -->
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>PdfViewer.Editing</RootNamespace>
+    <AssemblyName>PdfViewer.Editing</AssemblyName>
+    <Description>The paragraph editing model shared by the Windows app and the browser viewer, over PdfEngine.Vector's content editor.</Description>
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PdfEngine.Abstractions\PdfEngine.Abstractions.csproj" />
+    <ProjectReference Include="..\PdfEngine.Vector\PdfEngine.Vector.csproj" />
+  </ItemGroup>
+
+</Project>

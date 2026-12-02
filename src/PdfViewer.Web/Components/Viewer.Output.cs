@@ -55,6 +55,7 @@ public sealed partial class Viewer
             }
         }
         CanvasInterop.DownloadBytes(_config.DownloadWithAnnotations ? doc.Bytes : doc.OriginalBytes, DownloadName);
+        if (_config.DownloadWithAnnotations) _textDirty = false;
         _status = $"Saved {DownloadName}";
         Emit(EmbedEvents.DocumentDownload, w => w.WriteString("fileName", DownloadName));
     }
@@ -76,7 +77,13 @@ public sealed partial class Viewer
         _printing = true;
         try
         {
-            await WaitForEditsAsync();
+            // The pages printed are the document with every edit, a paragraph being edited included.
+            if (!await WaitForEditsAsync())
+            {
+                _status = "Not printed";
+                _error ??= "The document was not printed: the latest changes could not be written into it.";
+                return;
+            }
             CanvasInterop.PrintBegin();
             foreach (var page in doc.Pages)
             {

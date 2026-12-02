@@ -33,7 +33,7 @@ The apps:
   (phase 2): a caret and a selection, the paragraph re-wrapped in its own fonts as you type, and a
   formatting bar.
 - **Android:** a dialog.
-- **Web viewer:** no text editing.
+- **Web viewer:** Edit text in the demo (phase 4): the same editor, drawn on the page.
 
 ## What "Word-like" adds
 
@@ -123,7 +123,7 @@ Editing on the page instead of the dialog:
 | 1. Engine: runs, format edits, preview | Done |
 | 2. Windows: editing on the page | Done |
 | 3. Paragraph operations | Done |
-| 4. Web viewer | Planned |
+| 4. Web viewer | Done |
 | 5. Android | Planned |
 
 ### Phase 1
@@ -272,3 +272,55 @@ Known limits:
 - A one-line paragraph has no width of its own: text joined onto it stays on one line.
 - A paragraph's shadow (a twin drawn a hair off) joins only where the joined paragraph has a twin too.
 - Paragraphs below are not moved down by a split; they are outlined when overlapped.
+
+### Phase 4
+
+- **Shared model.** `src/PdfViewer.Editing` (net9.0, trimmable): `ParagraphEditor`, `TextLook`,
+  `ParagraphNeighbours`, `ITextClipboard`, moved from the Windows app, which references it, as does
+  the web engine layer (and so the Android app). Namespaces did not change.
+- **Engine layer** (`PdfViewer.Web.Engine`, UI-free):
+  - `ViewerDocument` text edits: `ReadParagraphsAsync`, `PreviewTextAsync`, `ApplyTextEditAsync`,
+    `UndoTextEditAsync` and `RedoTextEditAsync`, `RenderTextEditAsync`, `CanEditText`, `TextRevision`,
+    `EditFonts`. Text edits have a base of their own (each an incremental update with an undo step;
+    the history keeps the last 50 steps and at most 256 MB, dropping the oldest);
+    the reader's annotations and form values are written over it again, so the current revision
+    always has both. A region render fetches the faces it needs, as a page render does.
+  - `ViewerTextEdit`: the paragraph session of the desktop app for a viewer: the editor, the engine's
+    layout (one at a time, the newest change winning), and the caret, selection, characters, edit area
+    and overlapped paragraphs and images in points of the page as shown (rotated pages too); the live
+    drawing of the edited area; the edit written, refused when the document's text changed since its
+    paragraphs were read.
+- **Web viewer** (`Viewer.TextEdit.cs`, `wwwroot/js/text-edit.js`, `text-input.js`): Edit text in the
+  toolbar (and the More menu). Paragraphs are outlined on hover; a double-click or a double tap edits
+  one. A hidden text field has the focus, so input methods, dead keys and phone keyboards type into
+  it; the clipboard goes through the browser's copy, cut and paste events (no permission prompt).
+  The keys and the formatting bar are those of the desktop app. The caret, the selection and the
+  characters (canvas `fillText` at the layout's positions, in the bundled Liberation faces) are
+  drawn on a layer of the page; 250 ms after typing pauses the engine draws the edited area from a
+  speculative edit (dropped after), which then shows instead, unless a newer change came. A click
+  elsewhere, Done or `Ctrl+Enter` writes the edit; `Esc` drops it. In Edit text, undo and redo are
+  the text edits'. Save and download write the current revision (an edit in progress first); the
+  render worker reopens the new bytes.
+- **Fonts.** A browser has none installed: the 12 Liberation files are written to the runtime's
+  in-memory file system when Edit text starts, and given to the engine as its catalog.
+
+Tests: `WebTextEditTests` in `PdfEngine.Vector.Skia.Tests` (an edit written as one text edit with undo
+and redo, an edit of an older revision refused, an empty new paragraph writes nothing, a rotated page,
+the live drawing, a join and a split, the overlapped paragraph, the reader's annotations kept over
+text edits and their undo), and `tests/sdk/text-input.test.mjs` (keys, commands, mobile input types,
+click counts, double taps). The model tests stay in `tests/PdfViewer.Tests`. The engine-layer tests
+also ran on Linux (Skia's Linux native library), and the published app was driven in Chromium with
+Playwright: edit mode, a double-click, typing, bold, Enter for a new paragraph, commit, download
+(read back: the new text, the bold run, the new paragraph, an incremental update); and on an emulated
+phone, a double tap, typed text and an input method's composition.
+
+Known limits:
+
+- Only the demo has Edit text; the embed SDK does not offer it.
+- New characters come from the Liberation fonts: Latin, Greek and Cyrillic. Other scripts (Arabic,
+  CJK) typed into a paragraph whose font lacks them are written without a glyph (the engine warns).
+- The live drawing does not show the reader's annotations over the edited area.
+- Text undo and annotation undo are separate: in Edit text, `Ctrl+Z` is the text edits'.
+- An input method's composing text is drawn at the caret, underlined, in the look typed text takes;
+  it goes into the paragraph (and is laid out) when it is committed.
+- Text edit undo keeps the last 50 steps (and at most 256 MB of revisions).

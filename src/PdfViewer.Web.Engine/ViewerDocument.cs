@@ -108,7 +108,7 @@ public sealed class ViewerBitmap
 /// and reads the outline. Calls are serialized, one engine operation at a time, which is what
 /// single-threaded WebAssembly needs (a blocking wait there throws) and costs nothing elsewhere.
 /// </summary>
-public sealed class ViewerDocument : IAsyncDisposable
+public sealed partial class ViewerDocument : IAsyncDisposable
 {
     // The parse of the bytes as opened, and of the current revision (the same until the first edit).
     private PdfVectorDocument _original;
@@ -666,8 +666,8 @@ public sealed class ViewerDocument : IAsyncDisposable
         RenderPageAsync(page, scale, night, asOpened: false, cancellationToken);
 
     /// <summary>
-    /// The same; with <paramref name="asOpened"/>, the page as the file was opened, without the
-    /// reader's annotations and form data (to print without them).
+    /// The same; with <paramref name="asOpened"/>, the page as the file was opened (with the reader's
+    /// text edits), without the reader's annotations and form data (to print without them).
     /// </summary>
     public async Task<ViewerBitmap> RenderPageAsync(int page, double scale, bool night, bool asOpened, CancellationToken cancellationToken = default)
     {
@@ -683,7 +683,8 @@ public sealed class ViewerDocument : IAsyncDisposable
                 var bitmap = await ranged.RunAsync(page, (d, ct) => new ValueTask<ViewerBitmap>(RenderCoreAsync(d, page, scale, night, ct)), cancellationToken).ConfigureAwait(false);
                 return bitmap;
             }
-            return await RenderCoreAsync(asOpened ? _original : _document, page, scale, night, cancellationToken).ConfigureAwait(false);
+            // As opened: without the reader's annotations and form data, with the text edits (they are the document's content).
+            return await RenderCoreAsync(asOpened ? _textBase?.Document ?? _original : _document, page, scale, night, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -772,6 +773,15 @@ public sealed class ViewerDocument : IAsyncDisposable
             var request = new RenderRequest { PageNumber = page, Dpi = scale * 72 };
             var pixelRegion = new SkiaPixelRegion(region.X, region.Y, region.Width, region.Height);
             var result = await _renderer.RenderAsync(list, request, null, pixelRegion, night, cancellationToken).ConfigureAwait(false);
+            // Faces fetched on demand that the region asked for (as RenderCoreAsync does for a page).
+            for (int round = 0; round < MaxFontRounds && _fonts is OnDemandFontSource lazy && lazy.HasPendingRequests; round++)
+            {
+                await lazy.LoadRequestedAsync(cancellationToken).ConfigureAwait(false);
+                result.Page.Dispose();
+                _renderer.Dispose();
+                _renderer = new SkiaVectorRenderer(_options.ImageCacheBytes, _fonts);
+                result = await _renderer.RenderAsync(list, request, null, pixelRegion, night, cancellationToken).ConfigureAwait(false);
+            }
             using var rendered = result.Page;
             var pixels = MemoryMarshal.TryGetArray(rendered.Pixels, out var segment) && segment.Count == rendered.WidthPixels * 4 * rendered.HeightPixels
                 ? segment
@@ -1161,12 +1171,32 @@ public sealed class ViewerDocument : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(formValues);
         await EnsureCompleteAsync(cancellationToken).ConfigureAwait(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var opened = new List<PdfVectorDocument>();
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!SignaturesAllowEdits) throw new InvalidOperationException(EditRestriction);
             if (formValues.Count > 0 && !CanFillForms) throw new InvalidOperationException(EditRestriction ?? "This document does not allow form filling.");
+            var filled = await ComposeAsync(fromFile, annotations, formValues, cancellationToken).ConfigureAwait(false);
+            // Kept to be written again over the reader's text edits when those change (ViewerDocument.Text.cs).
+            _lastEdits = (fromFile, annotations, formValues);
+            return filled;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The current revision made again: the annotations and form values written over the edit base
+    /// (the file as opened, with the reader's text edits). Called holding the gate.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ComposeAsync(IReadOnlyList<Annotations.ViewerAnnotation> fromFile, IReadOnlyList<Annotations.ViewerAnnotation> annotations,
+        IReadOnlyList<(string Name, IReadOnlyList<string> Values)> formValues, CancellationToken cancellationToken)
+    {
+        var opened = new List<PdfVectorDocument>();
+        try
+        {
             var (baseDoc, baseBytes) = await EditBaseAsync(cancellationToken).ConfigureAwait(false);
             byte[] bytes = Annotations.ViewerAnnotationPdf.Write(baseDoc, baseBytes, fromFile, annotations) ?? baseBytes;
             if (!ReferenceEquals(bytes, baseBytes) && !CanAnnotate)
@@ -1190,22 +1220,27 @@ public sealed class ViewerDocument : IAsyncDisposable
             _document = doc;
             _bytes = bytes;
             opened.Remove(doc);
-            if (!ReferenceEquals(old, doc) && !ReferenceEquals(old, _original) && !ReferenceEquals(old, _editBase?.Document))
-            {
-                PdfTextExtractor.Invalidate(old);
-                old.Dispose();
-            }
+            Retire(old);
             return filled;
         }
         finally
         {
             foreach (var d in opened) d.Dispose();
-            _gate.Release();
         }
+    }
+
+    /// <summary>Closes a parse no longer in use: not the file as opened, the edit base, the text-edit base or the current revision.</summary>
+    private void Retire(PdfVectorDocument? old)
+    {
+        if (old == null || ReferenceEquals(old, _document) || ReferenceEquals(old, _original) || ReferenceEquals(old, _editBase?.Document)
+            || ReferenceEquals(old, _textBase?.Document)) return;
+        PdfTextExtractor.Invalidate(old);
+        old.Dispose();
     }
 
     private async Task<(PdfVectorDocument Document, byte[] Bytes)> EditBaseAsync(CancellationToken cancellationToken)
     {
+        if (_textBase is { } edited) return edited;
         if (_editBase is { } known) return known;
         if (!_original.WasRepaired) return (_original, _originalBytes);
         byte[] whole = PdfEngine.Vector.Services.PdfFullWriter.Rewrite(_original);
@@ -1231,7 +1266,7 @@ public sealed class ViewerDocument : IAsyncDisposable
                 PdfTextExtractor.Invalidate(ranged.Document);
                 ranged.Dispose();
             }
-            foreach (var d in new[] { _document, _editBase?.Document, _original }.Distinct())
+            foreach (var d in new[] { _document, _textBase?.Document, _editBase?.Document, _original }.Distinct())
             {
                 if (d == null) continue;
                 PdfTextExtractor.Invalidate(d);

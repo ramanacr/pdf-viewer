@@ -7,6 +7,7 @@
   <Project Path="src/PdfEngine.Vector.Skia/PdfEngine.Vector.Skia.csproj" />
   <Project Path="src/PdfViewer.Web.Engine/PdfViewer.Web.Engine.csproj" />
   <Project Path="src/PdfViewer.Core/PdfViewer.Core.csproj" />
+  <Project Path="src/PdfViewer.Editing/PdfViewer.Editing.csproj" />
   <Project Path="src/PdfViewer/PdfViewer.csproj" />
   <Project Path="src/Installer/PdfViewerInstaller.csproj" />
   <Project Path="tests/PdfViewer.Tests/PdfViewer.Tests.csproj" />

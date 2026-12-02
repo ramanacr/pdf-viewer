@@ -60,6 +60,8 @@
     <ProjectReference Include="..\PdfEngine.Vector.Windows\PdfEngine.Vector.Windows.csproj" />
     <ProjectReference Include="..\PdfEngine.Vector.Direct2D\PdfEngine.Vector.Direct2D.csproj" />
     <ProjectReference Include="..\PdfViewer.Core\PdfViewer.Core.csproj" />
+    <!-- The paragraph editing model, shared with the browser viewer. -->
+    <ProjectReference Include="..\PdfViewer.Editing\PdfViewer.Editing.csproj" />
   </ItemGroup>
 
   <!--
