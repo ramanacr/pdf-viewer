@@ -44,6 +44,6 @@ DOCUMENT TOOLS (Tools sheet)
 LIMITS OF THIS PREVIEW
 • No signature timestamps (they need the network) and no Office files as a source for a new PDF.
 • Edits that you have not saved are lost if Android closes the app in the background.
-• It has been tested on Android emulators only, not on a physical phone; feedback from real phones is welcome.
+• It has been tested by about 20 people on real phones (Android 9 to 17) during a closed test, and on emulators in automated tests; feedback is welcome.
 
 Source code, issues and the privacy policy: https://github.com/ramanacr/pdf-viewer
