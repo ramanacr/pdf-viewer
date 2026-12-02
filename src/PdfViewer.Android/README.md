@@ -309,8 +309,10 @@ yet; the selection handles of a short word overlapped; the selection bar pushed 
 
 ## What is not verified
 
-1. **A physical phone.** Only the x86_64 emulator was used. The arm64 code is built but has not
-   run.
+1. **Each feature on a physical phone.** The checks above ran on the x86_64 emulator. The Google
+   Play closed test (November to December 2026) ran the app, arm64 builds included, on about 20
+   testers' phones from Android 9 to 17 (Samsung, Pixel, Xiaomi, OnePlus, vivo, Huawei, Infinix)
+   with no crash or ANR in Play's vitals, but testers did not report on each feature.
 2. **Pinch zoom**, and with it the stretched tiles while a pinch runs and the two-finger zoom
    while the draw tool is on. `adb` cannot send a
    two-finger gesture. The pinch code uses Android's `ScaleGestureDetector`; the zoom-anchoring
