@@ -1967,6 +1967,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSave))]
     public async Task SaveAsync()
     {
+        await CommitActiveTextEditAsync();
         if (!CanSave()) return;
 
         string originalPath = Metadata!.FilePath;
@@ -2135,7 +2136,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    public bool CanSave() => IsDocumentLoaded && HasUnsavedChanges && Metadata != null
+    public bool CanSave() => IsDocumentLoaded && (HasUnsavedChanges || ActiveTextEdit != null) && Metadata != null
                              && !string.IsNullOrEmpty(Metadata.FilePath)
                              // A certificate-encrypted original is never overwritten by its decrypted copy.
                              && !_docService.IsDecryptedCopy
@@ -2243,6 +2244,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task SaveAnnotatedAsAsync()
     {
+        await CommitActiveTextEditAsync();
         if (!Permit(DocumentPermissions.CanAnnotate || DocumentPermissions.CanModify, "saving changes")) return;
         if (_docService.IsDecryptedCopy &&
             !Confirm("This document is encrypted for specific recipients. The copy you are about to save will NOT be encrypted, " +

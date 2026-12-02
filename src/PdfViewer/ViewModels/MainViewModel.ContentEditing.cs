@@ -38,6 +38,7 @@ public partial class MainViewModel
 
     /// <summary>The paragraph being edited on the page, if any.</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private ParagraphEditSession? _activeTextEdit;
 
     /// <summary>The clipboard paragraph editing cuts, copies and pastes with (tests replace it).</summary>
@@ -243,6 +244,13 @@ public partial class MainViewModel
             deleted ? "Deleted the paragraph." : editor.IsTextModified ? "Edited the text." : "Formatted the text.",
             deleted ? "Delete Paragraph" : editor.IsTextModified ? "Edit Text" : "Format Text");
     }
+
+    /// <summary>
+    /// Writes the paragraph being edited, if any, before the document is saved, so Save keeps
+    /// what is on the screen. False when there was no edit or it changed nothing.
+    /// </summary>
+    internal Task<bool> CommitActiveTextEditAsync() =>
+        ActiveTextEdit is { } session ? CommitTextEditAsync(session) : Task.FromResult(false);
 
     /// <summary>Drops the paragraph's edit: the page stays as it is.</summary>
     public void CancelTextEdit()

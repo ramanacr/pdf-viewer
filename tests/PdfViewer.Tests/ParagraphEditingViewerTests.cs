@@ -145,6 +145,24 @@ public class ParagraphEditingViewerTests : IDisposable
     }
 
     [Fact]
+    public async Task Saving_WhileAParagraphIsEdited_WritesTheEditFirst()
+    {
+        string path = Document();
+        using var vm = await Open(path);
+        var s = await Begin(vm);
+        Assert.False(vm.HasUnsavedChanges);
+        Assert.True(vm.CanSave()); // an open edit can be saved before anything else changed
+
+        s.Editor.Type("Saved: ");
+        await vm.SaveAsync();
+
+        Assert.Null(vm.ActiveTextEdit);
+        Assert.False(vm.HasUnsavedChanges);
+        using var doc = await PdfVectorDocument.OpenAsync(await File.ReadAllBytesAsync(path));
+        Assert.StartsWith("Saved: The committee", PdfContentEditor.Read(doc, 1).Texts.Single().Text);
+    }
+
+    [Fact]
     public async Task Cancelling_OrChangingNothing_RecordsNothing()
     {
         using var vm = await Open(Document());
