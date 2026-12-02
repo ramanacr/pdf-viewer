@@ -77,6 +77,7 @@ acceleration.
 | 39-print | Print opens Android's print preview (Copies, Paper size); Back returns. |
 | 40-new-window | Open in new window with the scan; two tasks of the app are expected afterwards. |
 | 41-camera | PDF from pictures → Take photos opens the camera app; Back returns to the start screen. |
+| 42-edit-text | Edit text and images: a tap on a paragraph, typed text, Enter (a new paragraph), more text, Done; the List shows both paragraphs; Save writes the edited copy. |
 
 ## Fixtures and helpers
 

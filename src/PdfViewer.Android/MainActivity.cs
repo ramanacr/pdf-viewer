@@ -1059,6 +1059,8 @@ public partial class MainActivity : Activity
     /// <summary>What Back does in the app; false when it leaves the app.</summary>
     private bool HandleBack(bool inAppOnly = false)
     {
+        // A paragraph edited on the page is written first (the keyboard, when shown, took the Back before).
+        if (ParagraphEditBack()) return true;
         // The overlays of the tools (read mode, page organizer, redaction) close first.
         if (CloseToolOverlay()) return true;
         if (_fullScreen)

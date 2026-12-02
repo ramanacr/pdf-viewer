@@ -10,15 +10,21 @@ namespace PdfViewer.Android;
 /// One page of "Edit text and images": the rendered page fitted into the view, with its paragraphs
 /// and pictures outlined. A tap reports what is under the finger (or the point, for placing new
 /// text or a picture); the selected item can be dragged to move it, and a selected picture has a
-/// corner handle that resizes it, keeping its proportions. Coordinates given to and reported by the
-/// view are points of the page as shown (from its top-left corner, after its /Rotate).
+/// corner handle that resizes it, keeping its proportions. Two fingers zoom and move the page (one
+/// finger moves it too while it is zoomed and nothing is dragged); once the page stops, the part
+/// shown is drawn again sharp at that zoom (<see cref="ViewSettled"/>, <see cref="SetDetail"/>).
+/// A paragraph is edited on the page itself (ContentEditView.Text.cs). Coordinates given to and
+/// reported by the view are points of the page as shown (from its top-left corner, after its /Rotate).
 /// </summary>
-internal sealed class ContentEditView : View
+internal sealed partial class ContentEditView : View
 {
     /// <summary>A paragraph or picture of the page and its box on the page as shown (points).</summary>
     public sealed record Box(PdfEditTarget Kind, int Id, RectF Shown);
 
-    private enum DragKind { None, Move, Resize }
+    private enum DragKind { None, Move, Resize, Pan }
+
+    /// <summary>The most the page is zoomed past fitting the view.</summary>
+    public const float MaxZoom = 8;
 
     private readonly float _density;
     private readonly int _touchSlop;
@@ -30,10 +36,20 @@ internal sealed class ContentEditView : View
     private readonly Paint _handle = new(PaintFlags.AntiAlias);
     private readonly Paint _handleRing = new(PaintFlags.AntiAlias);
     private readonly Paint _shadow = new();
+    private readonly ScaleGestureDetector _pinch;
+    private readonly GestureDetector _gestures;
 
     private Bitmap? _page;
     private float _shownWidth = 1, _shownHeight = 1;
     private IReadOnlyList<Box> _boxes = Array.Empty<Box>();
+
+    // The sharp drawing of the part of the page shown when zoomed, and where it goes (points).
+    private Bitmap? _detail;
+    private RectF _detailShown = new();
+
+    private float _zoom = 1, _panX, _panY;
+    private bool _multiTouch;
+    private float _focusX, _focusY;
 
     private DragKind _drag;
     private bool _dragging;
@@ -44,6 +60,7 @@ internal sealed class ContentEditView : View
         _density = context.Resources?.DisplayMetrics?.Density ?? 1f;
         _touchSlop = ViewConfiguration.Get(context)?.ScaledTouchSlop ?? (int)(8 * _density);
         Focusable = true;
+        FocusableInTouchMode = true;
         Clickable = true;
         _textOutline.SetStyle(Paint.Style.Stroke);
         _textOutline.StrokeWidth = 1f * _density;
@@ -61,16 +78,26 @@ internal sealed class ContentEditView : View
         _handleRing.StrokeWidth = 2f * _density;
         _handleRing.Color = Color.White;
         _shadow.Color = Color.Argb(60, 0, 0, 0);
+        _pinch = new ScaleGestureDetector(context, new Pinch(this));
+        _gestures = new GestureDetector(context, new Gestures(this));
+        _gestures.IsLongpressEnabled = true;
+        InitText(accent);
     }
 
     /// <summary>A tap: the box under the finger (null when none) and the point (page as shown, points).</summary>
     public event Action<Box?, PointF>? Tapped;
+
+    /// <summary>A long press on the page (not on the paragraph being edited, which selects a word itself): the box under the finger and the point.</summary>
+    public event Action<Box?, PointF>? LongPressed;
 
     /// <summary>The selected box dragged by a distance (page as shown, points).</summary>
     public event Action<Box, float, float>? Moved;
 
     /// <summary>The selected picture resized to a new box (page as shown, points).</summary>
     public event Action<Box, RectF>? Resized;
+
+    /// <summary>The page stopped zooming or moving: the part shown can be drawn again sharp (<see cref="VisibleArea"/>).</summary>
+    public event Action? ViewSettled;
 
     /// <summary>The selected paragraph or picture (outlined strongly; it can be dragged).</summary>
     public Box? Current { get; private set; }
@@ -80,18 +107,29 @@ internal sealed class ContentEditView : View
 
     public IReadOnlyList<Box> Boxes => _boxes;
 
-    /// <summary>Shows a page: its bitmap, its size as shown in points, and its boxes. The old bitmap is recycled.</summary>
+    /// <summary>How far the page is zoomed past fitting the view (1: it fits).</summary>
+    public float Zoom => _zoom;
+
+    /// <summary>Pixels per point of the page as it is shown now.</summary>
+    public float PixelsPerPoint => Fit().Scale;
+
+    /// <summary>Shows a page: its bitmap, its size as shown in points, and its boxes. The old bitmaps are recycled; the zoom stays when the page is the same size.</summary>
     public void SetPage(Bitmap page, float shownWidth, float shownHeight, IReadOnlyList<Box> boxes)
     {
+        EndText();
         var old = _page;
+        bool sameSize = Math.Abs(shownWidth - _shownWidth) < 0.5f && Math.Abs(shownHeight - _shownHeight) < 0.5f;
         _page = page;
         _shownWidth = Math.Max(1, shownWidth);
         _shownHeight = Math.Max(1, shownHeight);
         _boxes = boxes;
         Current = null;
+        SetDetail(null, new RectF());
+        if (!sameSize) ResetZoom();
         CancelDrag();
         Invalidate();
         if (old != null && !ReferenceEquals(old, page)) old.Recycle();
+        if (_zoom > 1) PostSettled();
     }
 
     public void Select(Box? box)
@@ -101,13 +139,33 @@ internal sealed class ContentEditView : View
         Invalidate();
     }
 
-    /// <summary>Releases the bitmap (the screen closed).</summary>
+    /// <summary>A sharp drawing of part of the page (points of the page as shown); null drops it. The old one is recycled.</summary>
+    public void SetDetail(Bitmap? detail, RectF shown)
+    {
+        var old = _detail;
+        _detail = detail;
+        _detailShown = shown;
+        if (old != null && !ReferenceEquals(old, detail)) old.Recycle();
+        Invalidate();
+    }
+
+    /// <summary>The part of the page shown now (points of the page as shown), within the page.</summary>
+    public RectF VisibleArea()
+    {
+        var f = Fit();
+        var r = new RectF(-f.Left / f.Scale, -f.Top / f.Scale, (Width - f.Left) / f.Scale, (Height - f.Top) / f.Scale);
+        return r.Intersect(0, 0, _shownWidth, _shownHeight) ? r : new RectF();
+    }
+
+    /// <summary>Releases the bitmaps (the screen closed).</summary>
     public void Release()
     {
+        EndText();
         var old = _page;
         _page = null;
         _boxes = Array.Empty<Box>();
         Current = null;
+        SetDetail(null, new RectF());
         old?.Recycle();
     }
 
@@ -116,14 +174,123 @@ internal sealed class ContentEditView : View
     /// <summary>Pixels per point and the page's top-left corner in the view.</summary>
     private (float Scale, float Left, float Top) Fit()
     {
+        float scale = FitScale() * _zoom;
+        return (scale, (Width - _shownWidth * scale) / 2 + _panX, (Height - _shownHeight * scale) / 2 + _panY);
+    }
+
+    private float FitScale() => FitScale(Width, Height);
+
+    private float FitScale(int width, int height)
+    {
         float pad = 8 * _density;
-        float w = Math.Max(1, Width - 2 * pad), h = Math.Max(1, Height - 2 * pad);
-        float scale = Math.Min(w / _shownWidth, h / _shownHeight);
-        return (scale, (Width - _shownWidth * scale) / 2, (Height - _shownHeight * scale) / 2);
+        float w = Math.Max(1, width - 2 * pad), h = Math.Max(1, height - 2 * pad);
+        return Math.Min(w / _shownWidth, h / _shownHeight);
     }
 
     private RectF ToView(RectF shown, (float Scale, float Left, float Top) f) =>
         new(f.Left + shown.Left * f.Scale, f.Top + shown.Top * f.Scale, f.Left + shown.Right * f.Scale, f.Top + shown.Bottom * f.Scale);
+
+    private PointF ToView(double x, double y, (float Scale, float Left, float Top) f) => new((float)(f.Left + x * f.Scale), (float)(f.Top + y * f.Scale));
+
+    private PointF ToShown(float x, float y, (float Scale, float Left, float Top) f) => new((x - f.Left) / f.Scale, (y - f.Top) / f.Scale);
+
+    private void ResetZoom()
+    {
+        _zoom = 1;
+        _panX = _panY = 0;
+    }
+
+    /// <summary>Zooms by <paramref name="factor"/> keeping the point of the view at (<paramref name="x"/>, <paramref name="y"/>) where it is.</summary>
+    private void ZoomAbout(float x, float y, float factor)
+    {
+        var before = Fit();
+        var p = ToShown(x, y, before);
+        _zoom = Math.Clamp(_zoom * factor, 1, MaxZoom);
+        float scale = FitScale() * _zoom;
+        _panX = x - p.X * scale - (Width - _shownWidth * scale) / 2;
+        _panY = y - p.Y * scale - (Height - _shownHeight * scale) / 2;
+        ClampPan();
+        Invalidate();
+    }
+
+    /// <summary>Zooms to <paramref name="zoom"/> with the point of the page <paramref name="shown"/> (points) at the view's point (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public void ZoomTo(float zoom, PointF shown, float x, float y)
+    {
+        _zoom = Math.Clamp(zoom, 1, MaxZoom);
+        float scale = FitScale() * _zoom;
+        _panX = x - shown.X * scale - (Width - _shownWidth * scale) / 2;
+        _panY = y - shown.Y * scale - (Height - _shownHeight * scale) / 2;
+        ClampPan();
+        Invalidate();
+        PostSettled();
+    }
+
+    private void PanBy(float dx, float dy)
+    {
+        _panX += dx;
+        _panY += dy;
+        ClampPan();
+        Invalidate();
+    }
+
+    /// <summary>Keeps the zoomed page over the view (a page smaller than the view stays centred).</summary>
+    private void ClampPan()
+    {
+        float scale = FitScale() * _zoom, pad = 8 * _density;
+        float spareX = Math.Max(0, (_shownWidth * scale - Width) / 2 + pad), spareY = Math.Max(0, (_shownHeight * scale - Height) / 2 + pad);
+        _panX = _shownWidth * scale + 2 * pad <= Width ? 0 : Math.Clamp(_panX, -spareX, spareX);
+        _panY = _shownHeight * scale + 2 * pad <= Height ? 0 : Math.Clamp(_panY, -spareY, spareY);
+    }
+
+    /// <summary>Moves the page the least so that <paramref name="view"/> (view pixels) is inside the view, <paramref name="margin"/> from its edges where it fits.</summary>
+    private void ScrollIntoView(RectF view, float margin)
+    {
+        float dx = 0, dy = 0;
+        if (view.Width() + 2 * margin <= Width)
+        {
+            if (view.Left < margin) dx = margin - view.Left;
+            else if (view.Right > Width - margin) dx = Width - margin - view.Right;
+        }
+        if (view.Height() + 2 * margin <= Height)
+        {
+            if (view.Top < margin) dy = margin - view.Top;
+            else if (view.Bottom > Height - margin) dy = Height - margin - view.Bottom;
+        }
+        if (dx == 0 && dy == 0) return;
+        PanBy(dx, dy);
+        PostSettled();
+    }
+
+    private Java.Lang.IRunnable? _settled;
+
+    /// <summary>Raises <see cref="ViewSettled"/> once the page has been still for a moment.</summary>
+    private void PostSettled()
+    {
+        if (_settled != null) RemoveCallbacks(_settled);
+        _settled = new Java.Lang.Runnable(() =>
+        {
+            _settled = null;
+            ViewSettled?.Invoke();
+        });
+        PostDelayed(_settled, 200);
+    }
+
+    protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+    {
+        base.OnSizeChanged(w, h, oldw, oldh);
+        if ((_edit != null || _zoom > 1) && oldw > 0 && oldh > 0)
+        {
+            // The keyboard came or went (or the window changed) while editing or zoomed: the page keeps its size on the screen, it does not shrink to fit above the keyboard.
+            float before = FitScale(oldw, oldh) * _zoom;
+            _zoom = Math.Clamp(before / FitScale(w, h), 1, MaxZoom);
+            _panX -= (w - oldw) / 2f;
+            _panY -= (h - oldh) / 2f;
+        }
+        ClampPan();
+        // The keyboard came or went (or the device turned): the caret stays in sight.
+        if (_edit != null) Post(() => KeepCaretInView());
+        if (_zoom > 1) PostSettled();
+    }
 
     /// <summary>The box under a point of the view: the smallest one within reach of the finger (the selected one first, to start a drag).</summary>
     private Box? HitTest(float x, float y, bool selectedFirst)
@@ -175,6 +342,7 @@ internal sealed class ContentEditView : View
     {
         _drag = DragKind.None;
         _dragging = false;
+        _handleDrag = HandleKind.None;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -187,6 +355,12 @@ internal sealed class ContentEditView : View
         var dest = new RectF(f.Left, f.Top, f.Left + _shownWidth * f.Scale, f.Top + _shownHeight * f.Scale);
         canvas.DrawRect(dest.Left + 2 * _density, dest.Top + 2 * _density, dest.Right + 2 * _density, dest.Bottom + 2 * _density, _shadow);
         canvas.DrawBitmap(_page, null, dest, _pagePaint);
+        if (_detail is { IsRecycled: false } detail && _zoom > 1) canvas.DrawBitmap(detail, null, ToView(_detailShown, f), _pagePaint);
+        if (_edit != null)
+        {
+            DrawText(canvas, f);
+            return;
+        }
         foreach (var box in _boxes)
         {
             if (ReferenceEquals(box, Current)) continue;
@@ -194,7 +368,7 @@ internal sealed class ContentEditView : View
         }
         if (Current is not { } selected) return;
         var r = ToView(selected.Shown, f);
-        if (_dragging)
+        if (_dragging && _drag is DragKind.Move or DragKind.Resize)
         {
             float dx = (_lastX - _downX) / f.Scale, dy = (_lastY - _downY) / f.Scale;
             var moved = _drag == DragKind.Resize ? ResizedBox(dx, dy) : new RectF(selected.Shown.Left + dx, selected.Shown.Top + dy, selected.Shown.Right + dx, selected.Shown.Bottom + dy);
@@ -215,29 +389,88 @@ internal sealed class ContentEditView : View
     public override bool OnTouchEvent(MotionEvent? e)
     {
         if (e == null || _page == null) return false;
+        _pinch.OnTouchEvent(e);
+        if (e.PointerCount > 1 || _pinch.IsInProgress)
+        {
+            // Two fingers: zoom (the pinch) and move the page (their middle), nothing else.
+            float fx = 0, fy = 0;
+            int up = e.ActionMasked == MotionEventActions.PointerUp ? e.ActionIndex : -1, n = 0;
+            for (int i = 0; i < e.PointerCount; i++)
+            {
+                if (i == up) continue;
+                fx += e.GetX(i);
+                fy += e.GetY(i);
+                n++;
+            }
+            if (n > 0)
+            {
+                fx /= n;
+                fy /= n;
+                if (_multiTouch && e.ActionMasked == MotionEventActions.Move) PanBy(fx - _focusX, fy - _focusY);
+                _focusX = fx;
+                _focusY = fy;
+            }
+            if (!_multiTouch)
+            {
+                _multiTouch = true;
+                CancelDrag();
+                HideActions();
+                using var cancel = Cancelled(e);
+                _gestures.OnTouchEvent(cancel);
+                cancel.Recycle();
+            }
+            Parent?.RequestDisallowInterceptTouchEvent(true);
+            return true;
+        }
+        if (_multiTouch)
+        {
+            // The last finger of a pinch: nothing more until it is lifted.
+            if (e.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
+            {
+                _multiTouch = false;
+                PostSettled();
+            }
+            return true;
+        }
+        if (_edit != null) return TextTouch(e);
+        _gestures.OnTouchEvent(e);
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
                 _downX = _lastX = e.GetX();
                 _downY = _lastY = e.GetY();
                 _dragging = false;
-                _drag = Placing || Current == null ? DragKind.None
+                _longPressed = false;
+                _drag = Placing || Current == null ? DragKind.Pan
                     : NearHandle(_downX, _downY) ? DragKind.Resize
                     : ReferenceEquals(HitTest(_downX, _downY, true), Current) ? DragKind.Move
-                    : DragKind.None;
+                    : DragKind.Pan;
                 Parent?.RequestDisallowInterceptTouchEvent(true);
                 return true;
             case MotionEventActions.Move:
-                _lastX = e.GetX();
-                _lastY = e.GetY();
-                if (!_dragging && _drag != DragKind.None && Math.Abs(_lastX - _downX) + Math.Abs(_lastY - _downY) > _touchSlop) _dragging = true;
+            {
+                float x = e.GetX(), y = e.GetY();
+                if (!_dragging && _drag != DragKind.None && Math.Abs(x - _downX) + Math.Abs(y - _downY) > _touchSlop) _dragging = true;
+                if (_dragging && _drag == DragKind.Pan)
+                {
+                    PanBy(x - _lastX, y - _lastY);
+                }
+                _lastX = x;
+                _lastY = y;
                 if (_dragging) Invalidate();
                 return true;
+            }
             case MotionEventActions.Up:
             {
                 _lastX = e.GetX();
                 _lastY = e.GetY();
                 var f = Fit();
+                if (_dragging && _drag == DragKind.Pan)
+                {
+                    CancelDrag();
+                    PostSettled();
+                    return true;
+                }
                 if (_dragging && Current is { } selected)
                 {
                     float dx = (_lastX - _downX) / f.Scale, dy = (_lastY - _downY) / f.Scale;
@@ -249,9 +482,9 @@ internal sealed class ContentEditView : View
                     return true;
                 }
                 CancelDrag();
-                if (Math.Abs(_lastX - _downX) + Math.Abs(_lastY - _downY) <= _touchSlop * 2)
+                if (!_longPressed && Math.Abs(_lastX - _downX) + Math.Abs(_lastY - _downY) <= _touchSlop * 2)
                 {
-                    var point = new PointF((_lastX - f.Left) / f.Scale, (_lastY - f.Top) / f.Scale);
+                    var point = ToShown(_lastX, _lastY, f);
                     bool onPage = point.X >= 0 && point.Y >= 0 && point.X <= _shownWidth && point.Y <= _shownHeight;
                     if (Placing)
                     {
@@ -274,11 +507,54 @@ internal sealed class ContentEditView : View
         return base.OnTouchEvent(e);
     }
 
+    private bool _longPressed;
+
+    /// <summary>A long press outside the paragraph being edited (or with none being edited).</summary>
+    private void OnLongPress(float x, float y)
+    {
+        if (_page == null || Placing || _multiTouch || _handleDrag != HandleKind.None || (_dragging && _drag != DragKind.None)) return;
+        if (_edit != null && TextLongPress(x, y)) return;
+        _longPressed = true;
+        CancelDrag();
+        var box = HitTest(x, y, false);
+        if (box == null) return;
+        PerformHapticFeedback(FeedbackConstants.LongPress);
+        LongPressed?.Invoke(box, ToShown(x, y, Fit()));
+    }
+
+    /// <summary>A copy of <paramref name="e"/> as a cancel (to end what a detector was following).</summary>
+    private static MotionEvent Cancelled(MotionEvent e)
+    {
+        var cancel = MotionEvent.Obtain(e)!;
+        cancel.Action = MotionEventActions.Cancel;
+        return cancel;
+    }
+
     public override bool PerformClick() => base.PerformClick();
 
     protected override void Dispose(bool disposing)
     {
         if (disposing) Release();
         base.Dispose(disposing);
+    }
+
+    private sealed class Pinch(ContentEditView view) : ScaleGestureDetector.SimpleOnScaleGestureListener
+    {
+        public override bool OnScale(ScaleGestureDetector detector)
+        {
+            view.ZoomAbout(detector.FocusX, detector.FocusY, detector.ScaleFactor);
+            return true;
+        }
+
+        public override void OnScaleEnd(ScaleGestureDetector detector) => view.PostSettled();
+    }
+
+    private sealed class Gestures(ContentEditView view) : GestureDetector.SimpleOnGestureListener
+    {
+        public override bool OnDown(MotionEvent e) => true;
+
+        public override void OnLongPress(MotionEvent e) => view.OnLongPress(e.GetX(), e.GetY());
+
+        public override bool OnDoubleTap(MotionEvent e) => view.TextDoubleTap(e.GetX(), e.GetY());
     }
 }

@@ -1,0 +1,37 @@
+# doc: sample
+# expect-file: *(edited).pdf
+# Edit text and images: a tap on page 1's subtitle paragraph puts the caret there and shows the
+# keyboard; typed text, Enter (a new paragraph) and more text; Done writes the edit. The List then
+# has both paragraphs, and Save writes the edited copy.
+appId: io.github.ramanacr.pdfviewer
+---
+- extendedWaitUntil: { visible: "1 / 7", timeout: 90000 }
+- runFlow: { file: ../common/tool.yaml, env: { TOOL: "Edit text and images" } }
+- extendedWaitUntil: { visible: ".*Tap a paragraph.*", timeout: 60000 }
+# The subtitle ("A free, open-source PDF viewer…"), near its first word.
+- tapOn: { point: "24%, 54%" }
+- extendedWaitUntil: { visible: "Done", timeout: 60000 }
+- extendedWaitUntil: { visible: ".*Type to change the paragraph.*", timeout: 30000 }
+- inputText: "E2E "
+- pressKey: Enter
+- inputText: "Split "
+- tapOn: "Done"
+- extendedWaitUntil: { visible: "List", timeout: 240000 }
+- tapOn: "List"
+- extendedWaitUntil: { visible: ".*E2E.*", timeout: 30000 }
+- assertVisible: ".*Split.*"
+- tapOn: "(?i)cancel"
+- tapOn: "Save"
+# Android's save dialog as in common/save.yaml, but SAVE is tapped again only while the dialog
+# (its "Show roots" button) is there: this screen has a Save button of its own.
+- extendedWaitUntil: { visible: "Show roots", timeout: 60000 }
+- tapOn: "Show roots"
+- tapOn: "Downloads"
+- extendedWaitUntil: { visible: "(?i)^save$", timeout: 60000 }
+- tapOn: "(?i)^save$"
+- repeat:
+    while: { visible: "Show roots" }
+    times: 6
+    commands:
+      - tapOn: { text: "(?i)^save$", optional: true }
+- extendedWaitUntil: { visible: "Saved", timeout: 240000 }
