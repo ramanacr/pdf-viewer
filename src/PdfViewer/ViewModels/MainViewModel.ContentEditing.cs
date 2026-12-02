@@ -332,32 +332,45 @@ public partial class MainViewModel
         _pendingCommit = null;
         if (outcome == EditOutcome.Refused) Reopen(session);
         else session.Dispose();
-        if (outcome == EditOutcome.Applied && laidOut is { } bounds && !deleted) MarkOverlaps(session.Item.PageNumber, bounds, before);
+        if (outcome == EditOutcome.Applied && laidOut is { } bounds && !deleted) MarkOverlaps(session.Item.PageNumber, bounds, before, edit.NewText);
         return outcome == EditOutcome.Applied;
     }
 
     /// <summary>
     /// After a paragraph edit is written: outlines the paragraphs and images of the new revision that
     /// the written paragraph (laid out over <paramref name="written"/>) now reaches over, where the
-    /// paragraphs it was made from (<paramref name="before"/>) did not.
+    /// paragraphs it was made from (<paramref name="before"/>) did not. <paramref name="writtenText"/> is
+    /// the text written, its paragraphs split by <see cref="PdfContentEditor.ParagraphSeparator"/>.
     /// </summary>
-    private void MarkOverlaps(int pageNumber, PdfRect written, IReadOnlyList<ContentEditItem> before)
+    private void MarkOverlaps(int pageNumber, PdfRect written, IReadOnlyList<ContentEditItem> before, string writtenText)
     {
         if (pageNumber < 1 || pageNumber > Pages.Count) return;
         var items = Pages[pageNumber - 1].EditItems;
-        // The written paragraphs are the text the laid-out area holds (most of each inside it); the rest it reaches is overlapped.
+        // The written paragraphs are the new revision's paragraphs that read back as part of the written
+        // text and lie in the laid-out area. Another paragraph wholly inside that area is not one of them:
+        // the edit grew over it.
+        string writtenWords = Words(writtenText);
+        var writtenParagraphs = writtenText.Split(PdfContentEditor.ParagraphSeparator).Select(Words).ToHashSet(StringComparer.Ordinal);
         bool Inside(ContentEditItem i)
         {
+            // A paragraph written as it reads back, or a long enough part of the written text (a short
+            // label elsewhere on the page could be found in it by chance).
+            if (i.Kind != ContentEditKind.Text || Words(i.Text) is not { Length: > 0 } words) return false;
+            if (!writtenParagraphs.Contains(words) && (words.Length < 12 || !writtenWords.Contains(words, StringComparison.Ordinal))) return false;
             var box = ToUserSpaceRect(i.Bounds, i.CropBox);
             double w = Math.Min(written.X + written.Width, box.X + box.Width) - Math.Max(written.X, box.X);
             double h = Math.Min(written.Y + written.Height, box.Y + box.Height) - Math.Max(written.Y, box.Y);
-            return i.Kind == ContentEditKind.Text && w > 0 && h > 0 && w * h >= 0.8 * box.Width * box.Height;
+            return w > 0 && h > 0 && w * h >= 0.8 * box.Width * box.Height;
         }
         var overlapped = ParagraphEditSession.OverlappedBy(written, before, items.Where(i => !Inside(i))).ToList();
         foreach (var item in overlapped) item.IsOverlapped = true;
         if (overlapped.Count > 0)
             StatusText += " It now reaches over the text or image outlined in orange below it: move one of them.";
     }
+
+    /// <summary>Text with its paragraph and line breaks and runs of white space as single spaces, to compare what reads back with what was written.</summary>
+    private static string Words(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>An edit that could not be written goes on, unless another one began meanwhile.</summary>
     private void Reopen(ParagraphEditSession session)
