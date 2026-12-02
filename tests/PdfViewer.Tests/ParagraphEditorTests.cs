@@ -510,6 +510,40 @@ public class ParagraphEditorTests
     }
 
     [Fact]
+    public void AJoinSplitAgainWhereItWasMade_IsNoChange()
+    {
+        var e = new ParagraphEditor("Middle.", new[] { Run(0, 7) }, PdfTextAlignment.Left, Plain, textId: 5);
+        e.FindParagraph = (id, below) => (id, below) switch
+        {
+            (5, false) => Source(4, "Above."),
+            (5, true) => Source(6, "Below."),
+            _ => null,
+        };
+        Keys(e, (EditorKey.Backspace, None), (EditorKey.Enter, None));
+        Assert.Equal("Above." + PdfContentEditor.ParagraphSeparator + "Middle.", e.Text);
+        Assert.False(e.IsModified);
+        Assert.False(e.IsTextModified);
+
+        Keys(e, (EditorKey.End, Ctrl), (EditorKey.Delete, None));
+        Assert.True(e.IsModified);
+        Keys(e, (EditorKey.Enter, None));
+        Assert.False(e.IsModified); // both joins split again: the page's three paragraphs as they are
+
+        e.Type("x");
+        Assert.True(e.IsModified);
+    }
+
+    [Fact]
+    public void VerticalParagraphs_AreNotJoined()
+    {
+        var top = new PlacedContent(1, new PdfRect(100, 500, 200, 40), 0, true);
+        var below = new PlacedContent(2, new PdfRect(100, 400, 200, 40), 0, true);
+        Assert.Equal(2, ParagraphNeighbours.Find(top, new[] { below }, below: true));
+        Assert.Null(ParagraphNeighbours.Find(top with { Vertical = true }, new[] { below }, below: true));
+        Assert.Null(ParagraphNeighbours.Find(top, new[] { below with { Vertical = true } }, below: true));
+    }
+
+    [Fact]
     public void WithNoParagraphToJoin_BackspaceAndDeleteAtTheEnds_DoNothing()
     {
         var e = Editor("Alone");

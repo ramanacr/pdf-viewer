@@ -4,8 +4,11 @@ using PdfEngine.Geometry;
 
 namespace PdfViewer.Editing;
 
-/// <summary>A paragraph or image of a page where it is: its box in user space and, for text, the direction of its baseline.</summary>
-public readonly record struct PlacedContent(int Id, PdfRect Bounds, double AngleDegrees, bool IsText);
+/// <summary>
+/// A paragraph or image of a page where it is: its box in user space and, for text, the direction of
+/// its baseline, and whether it is written in vertical lines.
+/// </summary>
+public readonly record struct PlacedContent(int Id, PdfRect Bounds, double AngleDegrees, bool IsText, bool Vertical = false);
 
 /// <summary>Which paragraph of a page comes directly above or below another, in reading order.</summary>
 public static class ParagraphNeighbours
@@ -21,6 +24,8 @@ public static class ParagraphNeighbours
     public static int? Find(PlacedContent from, IEnumerable<PlacedContent> others, bool below)
     {
         ArgumentNullException.ThrowIfNull(others);
+        // Vertical paragraphs follow each other across columns, not one below another; they are not joined.
+        if (from.Vertical) return null;
         double a = from.AngleDegrees * Math.PI / 180;
         var u = new PdfPoint(Math.Cos(a), Math.Sin(a));
         var v = new PdfPoint(-Math.Sin(a), Math.Cos(a));
@@ -45,7 +50,7 @@ public static class ParagraphNeighbours
         }
         if (best is not { } found) return null;
         double turn = Math.Abs(((found.AngleDegrees - from.AngleDegrees) % 360 + 540) % 360 - 180);
-        return turn < 0.5 ? found.Id : null;
+        return turn < 0.5 && !found.Vertical ? found.Id : null;
     }
 
     /// <summary>Whether two boxes share more than a sliver (a point each way): lines that only touch do not.</summary>

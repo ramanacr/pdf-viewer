@@ -190,7 +190,7 @@ public sealed partial class ParagraphEditSession : ObservableObject, IDisposable
     }
 
     private static PlacedContent Place(ContentEditItem item) =>
-        new(item.Id, MainViewModel.ToUserSpaceRect(item.Bounds, item.CropBox), item.AngleDegrees, item.Kind == ContentEditKind.Text);
+        new(item.Id, MainViewModel.ToUserSpaceRect(item.Bounds, item.CropBox), item.AngleDegrees, item.Kind == ContentEditKind.Text, item.Vertical);
 
     /// <summary>
     /// The page's items that a paragraph laid out over <paramref name="laidOut"/> (user space) reaches

@@ -69,7 +69,7 @@ public sealed class ParagraphEditor
     }
 
     private sealed record Snapshot(string Text, CharFormat[] Formats, int Caret, int Anchor, PdfTextAlignment Alignment,
-        int FrameId, int[] Joined, string OriginalText, PdfTextAlignment OriginalAlignment);
+        int FrameId, int[] Joined, string[] JoinedTexts, string OriginalText, PdfTextAlignment OriginalAlignment);
 
     /// <summary>The end of a paragraph in the text.</summary>
     public const char Separator = PdfContentEditor.ParagraphSeparator;
@@ -83,6 +83,8 @@ public sealed class ParagraphEditor
     private string _originalText;
     private PdfTextAlignment _originalAlignment;
     private List<int> _joined = new();
+    // The page's text of each joined paragraph, in the order of _joined.
+    private List<string> _joinedTexts = new();
     private readonly TextLook _defaultLook;
     private readonly ITextClipboard? _clipboard;
     private string _text;
@@ -159,7 +161,14 @@ public sealed class ParagraphEditor
     public bool CanRedo => _redo.Count > 0;
 
     /// <summary>The text differs from the paragraph's (looks and alignment aside), or paragraphs were joined.</summary>
-    public bool IsTextModified => _joined.Count > 0 || Written().Text != _originalText;
+    public bool IsTextModified => Written().Text is var text && (_joined.Count > 0 ? !IsUnjoined(text) : text != _originalText);
+
+    /// <summary>
+    /// The text is again the joined paragraphs as the page has them, each its own paragraph (a join
+    /// split again where it was made): writing it would change nothing.
+    /// </summary>
+    private bool IsUnjoined(string text) =>
+        _joined.Count > 0 && text == string.Join(PdfContentEditor.ParagraphSeparator, _joinedTexts.Prepend(_originalText));
 
     /// <summary>
     /// The paragraph differs from what the page has: its text, a character's look, its alignment, or
@@ -170,7 +179,8 @@ public sealed class ParagraphEditor
         get
         {
             var (text, formats) = Written();
-            return _joined.Count > 0 || text != _originalText || Alignment != _originalAlignment || formats.Any(f => !f.Change.IsEmpty);
+            bool textChanged = _joined.Count > 0 ? !IsUnjoined(text) : text != _originalText;
+            return textChanged || Alignment != _originalAlignment || formats.Any(f => !f.Change.IsEmpty);
         }
     }
 
@@ -499,6 +509,7 @@ public sealed class ParagraphEditor
         Record(EditKind.Other);
         var (text, formats) = Read(above.Text, above.Runs, _defaultLook);
         _joined.Insert(0, FrameId);
+        _joinedTexts.Insert(0, _originalText);
         FrameId = above.Id;
         _originalText = text;
         _originalAlignment = Alignment = above.Alignment;
@@ -519,6 +530,7 @@ public sealed class ParagraphEditor
         Record(EditKind.Other);
         var (text, formats) = Read(below.Text, below.Runs, _defaultLook);
         _joined.Add(below.Id);
+        _joinedTexts.Add(text);
         int caret = Caret;
         _text += text;
         _formats.AddRange(formats);
@@ -582,6 +594,7 @@ public sealed class ParagraphEditor
         Alignment = s.Alignment;
         FrameId = s.FrameId;
         _joined = s.Joined.ToList();
+        _joinedTexts = s.JoinedTexts.ToList();
         _originalText = s.OriginalText;
         _originalAlignment = s.OriginalAlignment;
         Pending = TextFormat.None;
@@ -592,7 +605,7 @@ public sealed class ParagraphEditor
         return true;
     }
 
-    private Snapshot Take() => new(_text, _formats.ToArray(), Caret, Anchor, Alignment, FrameId, _joined.ToArray(), _originalText, _originalAlignment);
+    private Snapshot Take() => new(_text, _formats.ToArray(), Caret, Anchor, Alignment, FrameId, _joined.ToArray(), _joinedTexts.ToArray(), _originalText, _originalAlignment);
 
     /// <summary>Keeps the state before an edit for undo, unless the edit goes on the one before it (typing on, deleting on).</summary>
     private void Record(EditKind kind)

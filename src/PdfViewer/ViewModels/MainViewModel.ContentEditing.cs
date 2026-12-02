@@ -176,7 +176,7 @@ public partial class MainViewModel
                 {
                     Kind = ContentEditKind.Text, Id = t.Id, PageNumber = page.PageNumber, Bounds = Normalize(t.Bounds, crop), CropBox = crop,
                     Text = t.Text, Runs = t.Runs, FontName = t.FontName, FontFamily = t.FontFamily, FontSize = t.FontSize, LineSpacing = t.LineSpacing,
-                    Bold = t.Bold, Italic = t.Italic, Alignment = t.Alignment, AngleDegrees = t.AngleDegrees, LineCount = t.LineBounds.Count,
+                    Bold = t.Bold, Italic = t.Italic, Alignment = t.Alignment, AngleDegrees = t.AngleDegrees, Vertical = t.Vertical, LineCount = t.LineBounds.Count,
                     Color = Color.FromRgb(Byte(t.Color[0]), Byte(t.Color[1]), Byte(t.Color[2])),
                 });
             foreach (var i in model.Images)
