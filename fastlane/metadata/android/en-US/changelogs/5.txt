@@ -1,0 +1,6 @@
+Preview 0.5: edit text on the page, as in a word processor.
+• Tools → Edit text and images: tap a paragraph and type with your keyboard. Text re-wraps in the paragraph's own fonts as you type.
+• Select words, cut, copy and paste; bold, italic, font, size, colour and alignment.
+• Enter for a new paragraph, Backspace at the start joins the one above.
+• Pinch to zoom while editing; hardware keyboard and TalkBack supported.
+Still no permissions.

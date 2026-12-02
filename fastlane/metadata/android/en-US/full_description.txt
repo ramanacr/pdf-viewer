@@ -36,7 +36,7 @@ DOCUMENT TOOLS (Tools sheet)
 • Export to Word, Excel, PowerPoint, text and images; PDF/A check and convert; reduce file size.
 • Create a PDF from pictures, a text file or the camera, and combine files.
 • OCR of scanned pages (Tesseract), on the device, offline.
-• Edit text and pictures, measure, polygon and polyline, shape styles.
+• Edit text on the page as in a word processor (tap a paragraph and type; bold, italic, font, size, colour, alignment), move and replace pictures; measure, polygon and polyline, shape styles.
 • Page layouts (single page, two pages facing, cover), rotate view, read mode, read aloud, full screen, a second window.
 • Checks: accessibility check and fix, compare, preflight, Output Preview, document safety, clean copy, embedded files.
 • Print, and document properties.
