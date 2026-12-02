@@ -184,7 +184,8 @@ internal sealed partial class ContentEditView
         var editor = _edit.Editor;
         _caretOn = true;
         if (change.HasFlag(ParagraphChange.Content)) Post(() => KeepCaretInView());
-        if (!_bridge.InInput)
+        // Within a keyboard batch (a layout can land between its calls) the keyboard hears of it at the batch's end.
+        if (!_bridge.InInput && _connection?.InBatch != true)
         {
             bool textChanged = editor.Text != _knownText;
             bool selectionChanged = editor.SelectionStart != _knownStart || editor.SelectionEnd != _knownEnd;

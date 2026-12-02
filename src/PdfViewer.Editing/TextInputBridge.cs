@@ -136,7 +136,7 @@ public sealed class TextInputBridge
         string text = Editor.Text;
         int a = SelectionStart, b = SelectionEnd;
         int from = Math.Max(0, a - Math.Max(0, before));
-        if (from > 0 && char.IsLowSurrogate(text[from]) && char.IsHighSurrogate(text[from - 1])) from--;
+        if (from > 0 && from < text.Length && char.IsLowSurrogate(text[from]) && char.IsHighSurrogate(text[from - 1])) from--;
         int to = (int)Math.Min(text.Length, (long)b + Math.Max(0, after));
         if (to < text.Length && to > 0 && char.IsLowSurrogate(text[to]) && char.IsHighSurrogate(text[to - 1])) to++;
         Delete(from, a, b, to);

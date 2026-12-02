@@ -113,6 +113,18 @@ public class TextInputBridgeTests
     }
 
     [Fact]
+    public void DeletingNothingBefore_AtTheEnd_DoesNotThrow()
+    {
+        var b = Bridge("Hello", 5);
+        b.DeleteSurroundingText(0, 0);
+        b.DeleteSurroundingText(0, 3);
+        Assert.Equal("Hello", b.Text);
+        Assert.Equal(5, b.Editor.Caret);
+        b.DeleteSurroundingText(1, 0);
+        Assert.Equal("Hell", b.Text);
+    }
+
+    [Fact]
     public void Deleting_NeverCutsAnEmoji()
     {
         const string smile = "\U0001F600";

@@ -73,8 +73,9 @@ internal sealed class ParagraphInputConnection(ContentEditView view, TextInputBr
     public override bool ReplaceText(int start, int end, Java.Lang.ICharSequence text, int newCursorPosition, TextAttribute? textAttribute) =>
         Edit(() =>
         {
-            bridge.SetComposingRegion(start, end);
-            if (start == end) bridge.FinishComposingText();
+            // As BaseInputConnection.replaceText: start..end becomes the selection, which the text replaces.
+            bridge.FinishComposingText();
+            bridge.SetSelection(start, end);
             bridge.CommitText(text.ToString(), newCursorPosition);
         });
 
