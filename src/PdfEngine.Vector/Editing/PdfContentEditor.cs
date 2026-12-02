@@ -24,6 +24,12 @@ namespace PdfEngine.Vector.Editing;
 /// </summary>
 public static class PdfContentEditor
 {
+    /// <summary>
+    /// In a <see cref="PdfReplaceText.NewText"/>, the end of a paragraph (U+2029 PARAGRAPH SEPARATOR):
+    /// the text after it is a new paragraph below. A line break ('\n') stays inside the paragraph.
+    /// </summary>
+    public const char ParagraphSeparator = '\u2029';
+
     /// <summary>The page's paragraphs and images, with the ids <see cref="Apply"/> takes.</summary>
     public static PdfEditablePage Read(PdfVectorDocument document, int pageNumber, SystemFontCatalog? fonts = null)
     {
@@ -84,10 +90,11 @@ public static class PdfContentEditor
     public static PdfTextPreview Preview(PdfVectorDocument document, PdfReplaceText edit, PdfContentEditOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(edit);
-        return Preview(document, edit.PageNumber, edit.TextId, edit.NewText, edit.Styles, edit.Alignment, options);
+        return Preview(document, edit.PageNumber, edit.TextId, edit.NewText, edit.Styles, edit.Alignment, options, edit.Joins);
     }
 
-    private static PdfTextPreview Preview(PdfVectorDocument document, int pageNumber, int textId, string newText, IReadOnlyList<PdfStyledRange>? styles, PdfTextAlignment? alignment, PdfContentEditOptions? options)
+    private static PdfTextPreview Preview(PdfVectorDocument document, int pageNumber, int textId, string newText, IReadOnlyList<PdfStyledRange>? styles, PdfTextAlignment? alignment,
+        PdfContentEditOptions? options, IReadOnlyList<int>? joins = null)
     {
         ArgumentNullException.ThrowIfNull(newText);
         var (walker, blocks) = Load(document, pageNumber);
@@ -97,8 +104,74 @@ public static class PdfContentEditor
         var warnings = new List<string>();
         var session = NewSession(document, pageNumber, walker, options?.Fonts ?? SystemFontCatalog.Installed, options?.TateChuYoko ?? PdfTateChuYoko.TwoDigits,
             () => next++, new Dictionary<int, PdfObject>(), warnings);
-        var block = blocks[textId];
-        return new BlockLayout(block, session).Layout(newText, styles, alignment).ToPreview(block, warnings);
+        var (laid, frameLines, gap) = Frame(blocks, blocks[textId], joins, null);
+        return new BlockLayout(laid, session, frameLines, gap).Layout(newText, styles, alignment).ToPreview(laid, warnings);
+    }
+
+    /// <summary>
+    /// What a replacement of <paramref name="block"/> lays out: the paragraph with the ones joined onto
+    /// it, how many of the lines are its own, and the spacing a paragraph break leaves. A paragraph that
+    /// cannot be joined is reported in <paramref name="warnings"/> and left out (with none: refused).
+    /// </summary>
+    private static (TextBlock Block, int FrameLines, double Gap) Frame(List<TextBlock> blocks, TextBlock block, IReadOnlyList<int>? joins, List<string>? warnings)
+    {
+        var rest = new List<TextBlock>();
+        foreach (int id in joins ?? Array.Empty<int>())
+        {
+            if (id < 0 || id >= blocks.Count || id == block.Id || rest.Any(b => b.Id == id)
+                || blocks[id].Vertical != block.Vertical || TextBlocks.Dot(blocks[id].U, block.U) < 0.999)
+            {
+                string why = $"Paragraph {id} cannot be joined onto paragraph {block.Id}.";
+                if (warnings == null) throw new ArgumentException(why, nameof(joins));
+                warnings.Add(why);
+                continue;
+            }
+            rest.Add(blocks[id]);
+        }
+        // A shadow's paragraphs go as far down as its paragraph's, so it stays the same hair off.
+        var main = block.IsShadow ? block.Twins.FirstOrDefault(t => !t.IsShadow) ?? block : block;
+        return (rest.Count == 0 ? block : TextBlocks.Join(block, rest), block.Lines.Count, ParagraphGap(main, blocks));
+    }
+
+    /// <summary>A twin's (shadow's) joins: the twins of the joined paragraphs drawn as far from them as this twin is from its paragraph.</summary>
+    private static IReadOnlyList<int>? TwinJoins(List<TextBlock> blocks, TextBlock block, TextBlock twin, IReadOnlyList<int>? joins)
+    {
+        if (joins == null) return null;
+        var offset = new PdfPoint(twin.Origin.X - block.Origin.X, twin.Origin.Y - block.Origin.Y);
+        double tolerance = 0.05 * block.Lines.Max(l => l.Size) + 0.01;
+        return joins.Where(id => id >= 0 && id < blocks.Count)
+            .Select(id => blocks[id].Twins.FirstOrDefault(t => Math.Abs(t.Origin.X - blocks[id].Origin.X - offset.X) < tolerance && Math.Abs(t.Origin.Y - blocks[id].Origin.Y - offset.Y) < tolerance))
+            .Where(t => t != null).Select(t => t!.Id).ToList();
+    }
+
+    /// <summary>
+    /// The space a paragraph break leaves over the line spacing: the document's own between this
+    /// paragraph and the nearest one above or below it (running the same way, its text about the same
+    /// size, beside it along the lines), else a blank line. Never so little that the two read as one.
+    /// </summary>
+    internal static double ParagraphGap(TextBlock block, IReadOnlyList<TextBlock> blocks)
+    {
+        double size = block.Lines.Max(l => l.Size);
+        double pitch = block.Lines.Count >= 2 ? block.Pitch : 1.2 * size;
+        double Across(PdfPoint p) => TextBlocks.Dot(new PdfPoint(p.X - block.Origin.X, p.Y - block.Origin.Y), block.V);
+        double Along(PdfPoint p) => TextBlocks.Dot(new PdfPoint(p.X - block.Origin.X, p.Y - block.Origin.Y), block.U);
+        double top = Across(block.Lines[0].Glyphs[0].Origin), bottom = Across(block.Lines[^1].Glyphs[0].Origin);
+        double? best = null;
+        foreach (var other in blocks)
+        {
+            if (ReferenceEquals(other, block) || other.IsShadow || block.Twins.Contains(other) || other.Vertical != block.Vertical
+                || TextBlocks.Dot(other.U, block.U) < 0.999) continue;
+            double ratio = other.Lines.Max(l => l.Size) / size;
+            if (ratio < 0.8 || ratio > 1.25) continue;
+            double start = Along(other.Origin);
+            if (start + other.Right < block.Left || start + other.Left > block.Right) continue;
+            // Baseline to baseline: from this one's last line to the other's first (below), or the other way (above).
+            double below = bottom - Across(other.Lines[0].Glyphs[0].Origin), above = Across(other.Lines[^1].Glyphs[0].Origin) - top;
+            foreach (double d in new[] { below, above })
+                if (d > pitch + 0.2 * size && d < 3 * pitch && (best == null || d < best)) best = d;
+        }
+        double gap = best is { } distance ? distance - pitch : pitch;
+        return Math.Max(gap, 1.85 * size - pitch);
     }
 
     // ------------------------------------------------------------------ reading
@@ -214,7 +287,8 @@ public static class PdfContentEditor
             : e).ToList();
         edits = edits.SelectMany(e => e switch
         {
-            PdfReplaceText rt when rt.TextId >= 0 && rt.TextId < blocks.Count => blocks[rt.TextId].Twins.Select(t => (PdfContentEdit)(rt with { TextId = t.Id })).Prepend(e),
+            PdfReplaceText rt when rt.TextId >= 0 && rt.TextId < blocks.Count =>
+                blocks[rt.TextId].Twins.Select(t => (PdfContentEdit)(rt with { TextId = t.Id, Joins = TwinJoins(blocks, blocks[rt.TextId], t, rt.Joins) })).Prepend(e),
             PdfTransformContent { Target: PdfEditTarget.Text } tc when tc.Id >= 0 && tc.Id < blocks.Count => blocks[tc.Id].Twins.Select(t => (PdfContentEdit)(tc with { Id = t.Id })).Prepend(e),
             PdfDeleteContent { Target: PdfEditTarget.Text } dc when dc.Id >= 0 && dc.Id < blocks.Count => blocks[dc.Id].Twins.Select(t => (PdfContentEdit)(dc with { Id = t.Id })).Prepend(e),
             _ => new[] { e },
@@ -227,9 +301,11 @@ public static class PdfContentEditor
                 warnings.Add($"Page {pageNumber} has no paragraph {group.Key}.");
                 continue;
             }
-            var block = blocks[group.Key];
+            var replace = group.OfType<PdfReplaceText>().LastOrDefault();
+            string? newText = replace?.NewText;
+            // With paragraphs joined onto it, the paragraph is all of them, in its frame.
+            var (block, frameLines, gap) = replace != null ? Frame(blocks, blocks[group.Key], replace.Joins, warnings) : (blocks[group.Key], blocks[group.Key].Lines.Count, 0.0);
             var all = block.Lines.SelectMany(l => l.Glyphs).ToList();
-            string? newText = group.OfType<PdfReplaceText>().LastOrDefault()?.NewText;
             // Format edits of the paragraph add up: the styles of every replacement with the text written, in order.
             var styles = group.OfType<PdfReplaceText>().Where(rt => rt.NewText == newText).SelectMany(rt => rt.Styles ?? Array.Empty<PdfStyledRange>()).ToList();
             var alignment = group.OfType<PdfReplaceText>().LastOrDefault(rt => rt.Alignment != null)?.Alignment;
@@ -242,7 +318,7 @@ public static class PdfContentEditor
             var produced = new List<OutGlyph>();
             if (newText != null)
             {
-                var layout = new BlockLayout(block, session).Layout(newText, styles, alignment);
+                var layout = new BlockLayout(block, session, frameLines, gap).Layout(newText, styles, alignment);
                 gone = layout.Gone;
                 produced = layout.Output;
             }

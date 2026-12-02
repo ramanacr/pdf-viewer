@@ -61,10 +61,10 @@ public class ParagraphEditorTests
         Assert.Equal("Hello, there", e.Text);
         Assert.False(e.HasSelection);
         Assert.True(e.IsModified);
-        // Control characters are not text; Enter is a line break, Tab a space.
+        // Control characters are not text; Shift+Enter is a line break, Tab a space.
         e.Type("\u0002");
         Assert.Equal("Hello, there", e.Text);
-        Keys(e, (EditorKey.Enter, None), (EditorKey.Tab, None));
+        Keys(e, (EditorKey.Enter, Shift), (EditorKey.Tab, None));
         Assert.Equal("Hello, there\n ", e.Text);
     }
 
@@ -235,8 +235,9 @@ public class ParagraphEditorTests
         var e = Editor("Hello world");
         e.MoveTo(11);
         e.Type("!");
-        var edit = e.ToEdit(1, 3);
-        Assert.Equal((1, 3, "Hello world!"), (edit.PageNumber, edit.TextId, edit.NewText));
+        var edit = e.ToEdit(1);
+        Assert.Equal((1, 0, "Hello world!"), (edit.PageNumber, edit.TextId, edit.NewText));
+        Assert.Null(edit.Joins);
         Assert.Null(edit.Styles);
         Assert.Null(edit.Alignment);
 
@@ -246,7 +247,7 @@ public class ParagraphEditorTests
         Assert.Single(e.Styles());
         Keys(e, (EditorKey.B, Ctrl));
         Assert.Empty(e.Styles());
-        Assert.Null(e.ToEdit(1, 3).Styles);
+        Assert.Null(e.ToEdit(1).Styles);
     }
 
     [Fact]
@@ -306,11 +307,11 @@ public class ParagraphEditorTests
         var e = Editor("Centred heading");
         e.SetAlignment(PdfTextAlignment.Center);
         Assert.True(e.IsModified);
-        Assert.Equal(PdfTextAlignment.Center, e.ToEdit(1, 0).Alignment);
-        Assert.Equal("Centred heading", e.ToEdit(1, 0).NewText);
+        Assert.Equal(PdfTextAlignment.Center, e.ToEdit(1).Alignment);
+        Assert.Equal("Centred heading", e.ToEdit(1).NewText);
         e.SetAlignment(PdfTextAlignment.Left);
         Assert.False(e.IsModified);
-        Assert.Null(e.ToEdit(1, 0).Alignment);
+        Assert.Null(e.ToEdit(1).Alignment);
 
         // The word processor's keys: Ctrl+R, E, J, L.
         Keys(e, (EditorKey.R, Ctrl));
@@ -385,6 +386,158 @@ public class ParagraphEditorTests
         Assert.True(glyphs[2].Look.Bold);
         Assert.False(glyphs[0].Look.Bold);
     }
+
+    // ------------------------------------------------------------------ paragraphs
+
+    private const char Break = ParagraphEditor.Separator;
+
+    [Fact]
+    public void Enter_SplitsTheParagraph_ShiftEnterBreaksTheLine_AndUndoJoinsItAgain()
+    {
+        var e = Editor("Hello world");
+        e.MoveTo(5);
+        Keys(e, (EditorKey.Enter, None));
+        Assert.Equal("Hello" + Break + " world", e.Text);
+        Assert.Equal(6, e.Caret); // at the start of the new paragraph
+        Assert.Equal("Hello" + Break + " world", e.ToEdit(1).NewText);
+        Assert.True(e.IsModified);
+        Relayout(e);
+        Assert.Equal(1, e.Layout!.Carets[e.Caret].Line);
+
+        Keys(e, (EditorKey.Z, Ctrl));
+        Assert.Equal("Hello world", e.Text);
+        Assert.False(e.IsModified);
+
+        e.MoveTo(5);
+        Keys(e, (EditorKey.Enter, Shift));
+        Assert.Equal("Hello\n world", e.Text);
+    }
+
+    [Fact]
+    public void AnEmptyNewParagraph_IsNotWritten_UntilSomethingIsTypedInIt()
+    {
+        var e = Editor("Hello world");
+        Keys(e, (EditorKey.End, Ctrl), (EditorKey.Enter, None));
+        Assert.Equal("Hello world" + Break, e.Text);
+        Assert.Equal("Hello world" + Break, e.ToLayoutEdit(1).NewText); // laid out, so the caret has its line
+        Assert.Equal("Hello world", e.ToEdit(1).NewText);
+        Assert.False(e.IsModified);
+        e.Type("New");
+        Assert.Equal("Hello world" + Break + "New", e.ToEdit(1).NewText);
+        Assert.True(e.IsModified);
+
+        // Enter at the start, or twice: the empty paragraphs are left out.
+        e.MoveTo(0);
+        Keys(e, (EditorKey.Enter, None));
+        e.MoveTo(e.Text.IndexOf("New", StringComparison.Ordinal));
+        Keys(e, (EditorKey.Enter, None));
+        Assert.Equal(Break + "Hello world" + Break + Break + "New", e.Text);
+        Assert.Equal("Hello world" + Break + "New", e.ToEdit(1).NewText);
+
+        // Two empty paragraphs at the end: neither is written.
+        var twice = Editor("Hello");
+        Keys(twice, (EditorKey.End, Ctrl), (EditorKey.Enter, None), (EditorKey.Enter, None));
+        Assert.Equal("Hello", twice.ToEdit(1).NewText);
+        Assert.False(twice.IsModified);
+    }
+
+    [Fact]
+    public void ANewParagraphBelow_EndsTheParagraphTheCaretIsIn()
+    {
+        var e = Editor("First" + Break + "Second");
+        e.MoveTo(2);
+        e.NewParagraphBelow();
+        Assert.Equal("First" + Break + Break + "Second", e.Text);
+        Assert.Equal(6, e.Caret);
+        e.Type("Middle");
+        Assert.Equal("First" + Break + "Middle" + Break + "Second", e.ToEdit(1).NewText);
+        // Typed text takes the look of the text before it.
+        Assert.Equal(e.LookAt(0), e.LookAt(6));
+    }
+
+    private static ParagraphSource Source(int id, string text, bool bold = false) =>
+        new(id, text, new[] { Run(0, text.Length, bold) }, PdfTextAlignment.Left);
+
+    [Fact]
+    public void BackspaceAtTheStart_JoinsTheParagraphAbove_DeleteAtTheEnd_TheOneBelow()
+    {
+        var e = new ParagraphEditor("Middle.", new[] { Run(0, 7) }, PdfTextAlignment.Center, Plain, textId: 5);
+        var asked = new List<(int, bool)>();
+        e.FindParagraph = (id, below) =>
+        {
+            asked.Add((id, below));
+            return (id, below) switch
+            {
+                (5, false) => Source(4, "Above, bold. ", bold: true),
+                (5, true) => Source(6, " Below."),
+                _ => null,
+            };
+        };
+        Keys(e, (EditorKey.Backspace, None));
+        Assert.Equal("Above, bold. Middle.", e.Text);
+        Assert.Equal(13, e.Caret); // at the join
+        Assert.Equal(4, e.FrameId);
+        Assert.Equal(new[] { 5 }, e.JoinedIds);
+        Assert.Equal(PdfTextAlignment.Left, e.Alignment); // the first paragraph's
+        Assert.True(e.LookAt(0).Bold);
+        Assert.False(e.LookAt(13).Bold);
+
+        Keys(e, (EditorKey.End, Ctrl), (EditorKey.Delete, None));
+        Assert.Equal("Above, bold. Middle. Below.", e.Text);
+        Assert.Equal(20, e.Caret);
+        var edit = e.ToEdit(1);
+        Assert.Equal((4, "Above, bold. Middle. Below."), (edit.TextId, edit.NewText));
+        Assert.Equal(new[] { 5, 6 }, edit.Joins);
+        Assert.Null(edit.Styles); // each character keeps the look the engine gives it from its own paragraph
+        Assert.Null(edit.Alignment);
+        Assert.True(e.IsModified);
+        Assert.Equal(new[] { (5, false), (5, true) }, asked);
+
+        // Nothing more above (4) or below (6): nothing happens.
+        Keys(e, (EditorKey.End, Ctrl), (EditorKey.Delete, None), (EditorKey.Home, Ctrl), (EditorKey.Backspace, None));
+        Assert.Equal("Above, bold. Middle. Below.", e.Text);
+        Assert.Equal(new[] { (6, true), (4, false) }, asked.Skip(2));
+
+        // Undo takes the joins back one at a time.
+        Keys(e, (EditorKey.Z, Ctrl));
+        Assert.Equal("Above, bold. Middle.", e.Text);
+        Assert.Equal(new[] { 5 }, e.JoinedIds);
+        Keys(e, (EditorKey.Z, Ctrl));
+        Assert.Equal("Middle.", e.Text);
+        Assert.Equal((5, PdfTextAlignment.Center), (e.FrameId, e.Alignment));
+        Assert.Empty(e.JoinedIds);
+        Assert.False(e.IsModified);
+    }
+
+    [Fact]
+    public void WithNoParagraphToJoin_BackspaceAndDeleteAtTheEnds_DoNothing()
+    {
+        var e = Editor("Alone");
+        e.FindParagraph = (_, _) => null;
+        Keys(e, (EditorKey.Backspace, None));
+        e.MoveTo(5);
+        Keys(e, (EditorKey.Delete, None), (EditorKey.Delete, Ctrl));
+        Assert.Equal("Alone", e.Text);
+        Assert.False(e.CanUndo);
+        Assert.Null(e.ToEdit(1).Joins);
+    }
+
+    [Fact]
+    public void ParagraphBreaks_AreLineEnds_ForMovesAndCopies()
+    {
+        var clipboard = new FakeClipboard();
+        var e = Editor("One two" + Break + "three", clipboard);
+        e.MoveTo(2);
+        Keys(e, (EditorKey.End, None));
+        Assert.Equal(7, e.Caret);
+        Keys(e, (EditorKey.Right, Ctrl));
+        Assert.Equal(8, e.Caret);
+        Keys(e, (EditorKey.Down, None));
+        Assert.Equal(e.Text.Length, e.Caret);
+        e.SelectAll();
+        Keys(e, (EditorKey.C, Ctrl));
+        Assert.Equal("One two" + Environment.NewLine + "three", clipboard.Text);
+    }
 }
 
 /// <summary>
@@ -408,7 +561,7 @@ internal static class FakeLayout
         var lines = new List<(int Start, int Length)>();
         for (int p = 0; ;)
         {
-            int segmentEnd = text.IndexOf('\n', p);
+            int segmentEnd = text.IndexOfAny(new[] { '\n', ParagraphEditor.Separator }, p);
             if (segmentEnd < 0) segmentEnd = text.Length;
             int start = p;
             while (segmentEnd - start > width)

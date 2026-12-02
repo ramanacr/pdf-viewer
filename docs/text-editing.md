@@ -122,7 +122,7 @@ Editing on the page instead of the dialog:
 | --- | --- |
 | 1. Engine: runs, format edits, preview | Done |
 | 2. Windows: editing on the page | Done |
-| 3. Paragraph operations | Planned |
+| 3. Paragraph operations | Done |
 | 4. Web viewer | Planned |
 | 5. Android | Planned |
 
@@ -224,3 +224,51 @@ Known limits:
 - The backdrop while the live drawing is not there is white (black in night mode), not the page.
 - A one-line paragraph has no width of its own, so its alignment only decides which way it grows.
 - The formatting bar turns with a rotated page's view only about its corner.
+
+### Phase 3
+
+The engine, added beside the 1.0 API:
+
+- `PdfContentEditor.ParagraphSeparator` (U+2029) in `PdfReplaceText.NewText` ends a paragraph. The text
+  after it is laid out below in the same frame (look, width, alignment, line spacing, direction), a
+  paragraph's spacing further down: the document's own spacing to the nearest paragraph above or below,
+  else a blank line, and never so little that the two read back as one. Read returns two paragraphs. A
+  text ending with a separator has an empty line in the preview, for the caret.
+- `PdfReplaceText.Joins`: paragraphs joined onto this one. Their text follows its text (each after a
+  separator) as the edit's old text, their glyphs are the templates of their characters (so each keeps
+  its look), and all of their lines are laid out again in the first paragraph's frame and taken out where
+  they were, in the same text object too. A paragraph that runs another way is refused (Preview throws,
+  Apply warns). `Preview(document, PdfReplaceText)` lays joins out too.
+
+The Windows app:
+
+- `ParagraphEditor`: `Enter` puts a separator at the caret (the caret goes on at the new paragraph's
+  start); `Shift+Enter` is the line break `Enter` was. `Backspace` at the start of the edit joins the
+  paragraph above (it becomes the edited one; the caret at the join); `Delete` at its end joins the one
+  below. `FindParagraph` says which: `ParagraphNeighbours` takes the nearest text directly above or below,
+  beside it along the lines; none when that one runs another way. `NewParagraphBelow` (formatting bar
+  and context menu) ends the paragraph the caret is in. Empty paragraphs are left out of the edit
+  written, so an empty new paragraph writes nothing. Splits and joins are in-session undo steps.
+- The edit is still one `PdfReplaceText` (of the first paragraph, joining the others), so a split, a
+  join or a new paragraph and the typing with it are one document undo step ("Split Paragraph",
+  "Join Paragraphs").
+- Overlaps: while the edited paragraph's layout reaches over a paragraph or image it did not reach
+  before, that one is outlined in `WarningBrush` with a tooltip, and the status bar says so. The written
+  paragraph does the same for the new revision's items.
+
+Tests: `ParagraphOperationTests` (a split read back as two paragraphs with their runs and positions, a
+split keeping mixed looks, a new styled paragraph, joins in separate and in one text object, a join
+keeping looks, a refused join, split then join giving the text back); `ParagraphEditorTests` (Enter,
+Shift+Enter, empty paragraphs, new paragraph below, joins with a fake neighbour finder, no neighbour,
+undo); `ParagraphOperationViewerTests` (split and its caret, Shift+Enter, joins both ways in one undo
+step, no neighbour, an empty new paragraph writes nothing, the overlap outline). The engine and editor
+tests ran on Linux against net10.0, with a scratch test of the editor over the real engine; the view
+model tests need Windows.
+
+Known limits:
+
+- A pasted line break stays a line break, not a new paragraph.
+- A two-line paragraph split off a justified one reads back as left-aligned (justified needs three lines).
+- A one-line paragraph has no width of its own: text joined onto it stays on one line.
+- A paragraph's shadow (a twin drawn a hair off) joins only where the joined paragraph has a twin too.
+- Paragraphs below are not moved down by a split; they are outlined when overlapped.

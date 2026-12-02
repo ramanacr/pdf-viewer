@@ -28,11 +28,23 @@ internal sealed class BlockLayout
     // Restyled templates whose document font is not the face asked for: the installed face they are written in.
     private readonly Dictionary<ContentGlyph, (string? Family, bool Bold, bool Italic)> _faces = new(ReferenceEqualityComparer.Instance);
 
-    public BlockLayout(TextBlock block, PageSession session)
+    // Lines of the paragraph laid out in its own frame; the lines after them are those of paragraphs
+    // joined onto it (laid out again in its frame, below its lines).
+    private readonly int _frameLines;
+    // The space between paragraphs a paragraph break leaves, over the line spacing.
+    private readonly double _paragraphGap;
+
+    /// <param name="frameLines">How many of <paramref name="block"/>'s lines are the paragraph's own (the rest are of paragraphs joined onto it); all by default.</param>
+    /// <param name="paragraphGap">The space a paragraph break (<see cref="PdfContentEditor.ParagraphSeparator"/>) leaves over the line spacing.</param>
+    public BlockLayout(TextBlock block, PageSession session, int frameLines = -1, double paragraphGap = 0)
     {
         _b = block;
         _session = session;
+        _frameLines = frameLines > 0 ? Math.Min(frameLines, block.Lines.Count) : block.Lines.Count;
+        _paragraphGap = paragraphGap;
     }
+
+    private static bool IsBreak(char c) => c is '\n' or PdfContentEditor.ParagraphSeparator;
 
     private sealed class Item
     {
@@ -66,8 +78,9 @@ internal sealed class BlockLayout
         var slots = result.Slots;
         string oldText = _b.Text;
         string text = result.Text;
-        int n = _b.Lines.Count;
-        double size = _b.Lines.Max(l => l.Size);
+        // The paragraph's own lines set where lines go; all lines (joined paragraphs' too) are taken out.
+        int n = _frameLines, all = _b.Lines.Count;
+        double size = _b.Lines.Take(n).Max(l => l.Size);
         double pitch = n >= 2 ? _b.Pitch : 1.2 * size;
         double Base(int i) => i < n ? Dot(Sub(_b.Lines[i].Glyphs[0].Origin, _b.Origin), _b.V) : Base(n - 1) - pitch * (i - n + 1);
         double StartOf(int i) => Dot(Sub(_b.Lines[i].Glyphs[0].Origin, _b.Origin), _b.U);
@@ -85,7 +98,7 @@ internal sealed class BlockLayout
         int LineOf(int k)
         {
             int line = 0;
-            for (int i = 0; i < n; i++) if (_b.LineStarts[i] <= k) line = i;
+            for (int i = 0; i < all; i++) if (_b.LineStarts[i] <= k) line = i;
             return line;
         }
 
@@ -126,16 +139,21 @@ internal sealed class BlockLayout
         int firstChanged = Array.IndexOf(changed, true), lastChanged = Array.LastIndexOf(changed, true);
         if (firstChanged < 0)
         {
-            for (int i = 0; i < n; i++) OldSlots(slots, i, i, 0, 0);
+            for (int i = 0; i < all; i++) OldSlots(slots, i, i, 0, 0);
             return result;
         }
+        // Joined paragraphs are laid out again in this one's frame, all of them: none keeps its place.
+        if (all > n) lastChanged = oldText.Length;
         int f = LineOf(firstChanged);
         for (int i = 0; i < f; i++) OldSlots(slots, i, i, 0, 0);
 
         int p = _b.LineStarts[f], li = f, sync = -1, syncAt = -1;
-        while (p < text.Length && sync < 0)
+        // How far below their places lines go for the paragraph breaks above them.
+        double drop = 0;
+        // A text ending with a break has an empty line after it (a new paragraph, before anything is typed in it).
+        while ((p < text.Length || (p == text.Length && p > 0 && IsBreak(text[p - 1]))) && sync < 0)
         {
-            int segEnd = text.IndexOf('\n', p);
+            int segEnd = text.IndexOfAny(new[] { '\n', PdfContentEditor.ParagraphSeparator }, p);
             if (segEnd < 0) segEnd = text.Length;
             var items = Items(text, p, segEnd, n2o, template!);
             int ii = 0;
@@ -194,7 +212,7 @@ internal sealed class BlockLayout
                     PdfTextAlignment.Right => (pointText ? StartOf(0) + _b.Lines[0].End - _b.Lines[0].Start : _b.Right) - used,
                     _ => start,
                 };
-                double t = Base(li), x0 = s0;
+                double t = Base(li) - drop, x0 = s0;
                 // Where the line starts in the text, for a caret on it when it is empty.
                 var (ascent, descent) = LayoutResult.Extent(pos < text.Length ? template[pos]! : template.LastOrDefault() ?? _b.Lines[Math.Min(li, n - 1)].Glyphs[0], _b.Vertical);
                 slots.Add(new LayoutSlot(pos, pos, li, s0, s0, t, ascent, descent));
@@ -228,18 +246,19 @@ internal sealed class BlockLayout
                 if (ii >= items.Count) break;
             }
             if (sync >= 0) break;
+            if (segEnd < text.Length && text[segEnd] == PdfContentEditor.ParagraphSeparator) drop += _paragraphGap;
             p = segEnd + 1; // past the line break
         }
 
-        int stop = sync >= 0 ? sync : n;
+        int stop = sync >= 0 ? sync : all;
         for (int i = f; i < stop; i++) gone.UnionWith(_b.Lines[i].Glyphs);
         if (sync >= 0)
         {
-            double shift = Base(li) - Base(sync);
-            for (int i = sync; i < n; i++) OldSlots(slots, i, li + i - sync, syncAt - _b.LineStarts[sync], shift);
+            double shift = Base(li) - drop - Base(sync);
+            for (int i = sync; i < all; i++) OldSlots(slots, i, li + i - sync, syncAt - _b.LineStarts[sync], shift);
             if (li != sync || Math.Abs(shift) > 1e-6)
             {
-                for (int i = sync; i < n; i++)
+                for (int i = sync; i < all; i++)
                     foreach (var g in _b.Lines[i].Glyphs)
                     {
                         gone.Add(g);

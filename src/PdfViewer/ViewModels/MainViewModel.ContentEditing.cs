@@ -306,15 +306,21 @@ public partial class MainViewModel
     private async Task<bool> WriteTextEditAsync(ParagraphEditSession session)
     {
         var editor = session.Editor;
-        var edit = editor.ToEdit(session.Item.PageNumber, session.Item.Id);
+        var edit = editor.ToEdit(session.Item.PageNumber);
         bool deleted = edit.NewText.Trim().Length == 0;
+        // One step in the history for all of it: the typing, the splits, the joins.
+        var (description, undoName) = deleted ? ("Deleted the paragraph.", "Delete Paragraph")
+            : edit.Joins != null ? ("Joined the paragraphs.", "Join Paragraphs")
+            : edit.NewText.Contains(Editing.ParagraphEditor.Separator) ? ("Split the paragraph.", "Split Paragraph")
+            : editor.IsTextModified ? ("Edited the text.", "Edit Text")
+            : ("Formatted the text.", "Format Text");
+        var laidOut = session.LaidOutBounds;
+        var before = session.Paragraphs.ToList();
         ActiveTextEdit = null; // the page shows the edit as written from here on
         EditOutcome outcome;
         try
         {
-            outcome = await ApplyContentEditsCoreAsync(new PdfContentEdit[] { edit },
-                deleted ? "Deleted the paragraph." : editor.IsTextModified ? "Edited the text." : "Formatted the text.",
-                deleted ? "Delete Paragraph" : editor.IsTextModified ? "Edit Text" : "Format Text");
+            outcome = await ApplyContentEditsCoreAsync(new PdfContentEdit[] { edit }, description, undoName);
         }
         catch
         {
@@ -326,7 +332,31 @@ public partial class MainViewModel
         _pendingCommit = null;
         if (outcome == EditOutcome.Refused) Reopen(session);
         else session.Dispose();
+        if (outcome == EditOutcome.Applied && laidOut is { } bounds && !deleted) MarkOverlaps(session.Item.PageNumber, bounds, before);
         return outcome == EditOutcome.Applied;
+    }
+
+    /// <summary>
+    /// After a paragraph edit is written: outlines the paragraphs and images of the new revision that
+    /// the written paragraph (laid out over <paramref name="written"/>) now reaches over, where the
+    /// paragraphs it was made from (<paramref name="before"/>) did not.
+    /// </summary>
+    private void MarkOverlaps(int pageNumber, PdfRect written, IReadOnlyList<ContentEditItem> before)
+    {
+        if (pageNumber < 1 || pageNumber > Pages.Count) return;
+        var items = Pages[pageNumber - 1].EditItems;
+        // The written paragraphs are the text the laid-out area holds (most of each inside it); the rest it reaches is overlapped.
+        bool Inside(ContentEditItem i)
+        {
+            var box = ToUserSpaceRect(i.Bounds, i.CropBox);
+            double w = Math.Min(written.X + written.Width, box.X + box.Width) - Math.Max(written.X, box.X);
+            double h = Math.Min(written.Y + written.Height, box.Y + box.Height) - Math.Max(written.Y, box.Y);
+            return i.Kind == ContentEditKind.Text && w > 0 && h > 0 && w * h >= 0.8 * box.Width * box.Height;
+        }
+        var overlapped = ParagraphEditSession.OverlappedBy(written, before, items.Where(i => !Inside(i))).ToList();
+        foreach (var item in overlapped) item.IsOverlapped = true;
+        if (overlapped.Count > 0)
+            StatusText += " It now reaches over the text or image outlined in orange below it: move one of them.";
     }
 
     /// <summary>An edit that could not be written goes on, unless another one began meanwhile.</summary>

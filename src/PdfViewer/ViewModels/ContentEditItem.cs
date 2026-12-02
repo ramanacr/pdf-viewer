@@ -47,6 +47,10 @@ public sealed partial class ContentEditItem : ObservableObject
     [ObservableProperty]
     private bool _isSelected;
 
+    /// <summary>A paragraph being edited reaches over it (it did not before): outlined in a warning colour.</summary>
+    [ObservableProperty]
+    private bool _isOverlapped;
+
     public string AccessibleName => Kind == ContentEditKind.Text
         ? $"Paragraph: {(Text.Length > 60 ? Text[..57] + "..." : Text)}"
         : $"Image, {PixelWidth} by {PixelHeight} pixels";

@@ -648,6 +648,39 @@ internal static class TextBlocks
         block.Bounds = boxes.Aggregate(Union);
     }
 
+    /// <summary>
+    /// A paragraph with the ones after it joined onto it: their lines follow its own, their texts follow
+    /// its text with a paragraph separator between each, and the frame (origin, direction, width,
+    /// alignment, line spacing) is the first paragraph's.
+    /// </summary>
+    internal static TextBlock Join(TextBlock first, IReadOnlyList<TextBlock> rest)
+    {
+        var joined = new TextBlock
+        {
+            Id = first.Id, Origin = first.Origin, U = first.U, V = first.V, Alignment = first.Alignment,
+            Left = first.Left, Right = first.Right, Pitch = first.Pitch, WordGap = first.WordGap,
+            Editable = first.Editable, IsShadow = first.IsShadow, Bounds = first.Bounds,
+        };
+        var text = new StringBuilder();
+        foreach (var block in rest.Prepend(first))
+        {
+            if (text.Length > 0)
+            {
+                text.Append(PdfContentEditor.ParagraphSeparator);
+                joined.Chars.Add((joined.Lines.Count - 1, -1, true));
+            }
+            int lines = joined.Lines.Count, chars = text.Length;
+            joined.Lines.AddRange(block.Lines);
+            joined.LineStarts.AddRange(block.LineStarts.Select(s => s + chars));
+            joined.Chars.AddRange(block.Chars.Select(c => (c.Line + lines, c.Glyph, c.Separator)));
+            joined.LineBounds.AddRange(block.LineBounds);
+            joined.Bounds = Union(joined.Bounds, block.Bounds);
+            text.Append(block.Text);
+        }
+        joined.Text = text.ToString();
+        return joined;
+    }
+
     /// <summary>The width of a line's first <paramref name="chars"/> characters (in reading order, so right to left too).</summary>
     private static double WidthOf(TextLine line, int chars)
     {
