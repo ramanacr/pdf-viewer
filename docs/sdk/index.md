@@ -11,8 +11,9 @@ the file goes from your page to the viewer in the same browser tab, and nowhere 
 
 The JavaScript API follows the
 [Adobe PDF Embed API](https://developer.adobe.com/document-services/docs/overview/pdf-embed-api/howtos/),
-so code written for it needs few changes. Status: **phase 3, preview** (viewing, annotations,
-forms, saving, and large files by range requests). The API can change before version 1.0.
+so code written for it needs few changes. Status: **version 0.4, preview** (viewing, annotations,
+forms, saving, and large files by range requests). The API can change before version 1.0; see the
+[roadmap to 1.0](#roadmap-to-10).
 
 **[Examples](examples/)**: full window, sized container, in line, light box, events and APIs,
 file picker, annotations and saving, forms, large files, React and Angular, and an Angular
@@ -934,7 +935,7 @@ Firefox and Safari are not tested yet.
 | Pages | Drawn one at a time on the main thread, in strips; a heavy page's interpretation still blocks the viewer for a moment (see [responsiveness](#responsiveness)). |
 | Loading | By ranges when the server allows it (see [large files](#large-files)); otherwise the whole file is read before the first page shows. While a ranged file loads, calls that need all of it wait. |
 | Selection | One page at a time; dragging does not scroll. |
-| Annotations | The types above (callouts and custom stamps too) and replies; no carets, file attachments or reply states (/State) yet; stamps have no handle to resize or turn them in the viewer (the API resizes a custom stamp), and a line or polygon is moved as a whole (its points have no handles yet). Each change writes the document again from the file as opened: on a very large file a change takes a moment. Undo: 100 steps, annotations only (form fields have the browser's own undo while typing). |
+| Annotations | The types above (callouts and custom stamps too), replies and review statuses; no carets or file attachments yet; stamps have no handle to resize or turn them in the viewer (the API resizes a custom stamp). The points of a line or polygon have handles for the mouse, a pen and a finger, not the keyboard. Each change writes the document again from the file as opened: on a very large file a change takes a moment. Undo: 100 steps, annotations only (form fields have the browser's own undo while typing). |
 | Forms | AcroForm only (no XFA); no document JavaScript, so custom scripts do nothing; free text and stamps embed the bundled Liberation Sans. No API to set form values from the host page yet. Simplified field notation nested deeper than 64 levels is not calculated. |
 | Language | The viewer is in English. |
 
@@ -1084,7 +1085,61 @@ providers: [{ provide: STAR_DOCUMENT_RENDERER, useFactory: () => new PdfEngineRe
 - Range loading: a URL is fetched whole before the first page is drawn (the viewer reads large files by ranges; see [Large files](#large-files)).
 - Text runs with their positions (`textContent` gives plain text).
 
-## Planned
+## Roadmap to 1.0
 
-- Rendering in a worker by default, once it is checked in Safari and on phones.
-- Later: handles for the points of lines and polygons, reply states (accepted, rejected), and handles to resize and turn stamps.
+The goal of 1.0: everything the Adobe PDF Embed API offers (except analytics and the client ID,
+which this SDK leaves out by design), plus what the web viewer can do, available to your page;
+then a stable API. Each version below is an npm release; plans can change, and dates are not
+promised. Until 1.0 a minor version can change the API, and the changelog says how.
+
+### 0.5: foundation
+- TypeScript types for the whole `View` API: configuration, callbacks, events, the APIs and the
+  annotation JSON (today only the headless engine has types).
+- Tests in a real browser of the SDK and the viewer together: each embed mode, the events and
+  the APIs, run in CI.
+- A changelog for the package, and a rule for which SDK versions work with which viewer.
+
+### 0.6: the rest of the Adobe PDF Embed API
+- APIs: `getPageZoom`, `enableTextSelection`, bookmarks (list them, go to one) and file
+  attachments (list them, download one).
+- `gotoLocation` with Adobe's coordinates (from the bottom left of the page). Today's coordinates
+  from the top left stay available behind an option until 1.0.
+- Events: `PAGE_CLICK`, `HYPERLINK_OPEN`, `BOOKMARK_ITEM_CLICK`, `PAGES_IN_VIEW_CHANGE`,
+  `PDF_VIEWER_OPEN` and `PDF_VIEWER_CLOSE`, `CURRENT_ACTIVE_TOOL`, `ANNOTATION_MODE_STARTED` and
+  `ANNOTATION_MODE_ENDED`, `ANNOTATION_COMMENT_ADDED`.
+- Callbacks: `GET_USER_PROFILE_API` and `STATUS_API`.
+- Annotation manager: `removeAnnotationsFromPDF`, `startAnnotationMode` and
+  `endAnnotationMode`; `setConfig` with the tools to show and their default colours.
+- Configuration: `showPageControls`, `dockPageControls`, `showDisabledSaveButton`, and the
+  `CONTINUOUS` and `SINGLE_PAGE` view modes.
+
+### 0.7: forms and their data
+- Read and set field values from your page, and reset the form.
+- An event when the reader changes a field.
+- Form data in and out as XFDF, FDF and JSON.
+
+### 0.8: the web viewer's tools in your page
+- Edit text: the web viewer's text editor, turned on by a configuration key, with an event for
+  each edit.
+- `undo()` and `redo()`, and `print()` and `download()` as methods.
+- The theme and night pages changed after the file is open; the side panel opened, closed or set
+  to bookmarks or thumbnails; search with match case.
+- The password of an encrypted file given by your page, instead of asking the reader.
+- Headless engine: loading by ranges, text with its positions on the page, and search.
+
+### 0.9: before 1.0
+- The browser tests on Firefox and Safari as well as Chromium.
+- Pages drawn in a worker by default, once that is checked in Safari and on phones.
+- An accessibility review against WCAG 2.2 AA, and keyboard handles for the points of lines and
+  polygons.
+- `locale` takes effect: the viewer's text in more languages than English.
+- Handles to resize and turn stamps.
+
+### 1.0
+- The API is stable: from 1.0 on, a change that breaks working code waits for 2.0, and what is
+  replaced is marked deprecated for at least one minor version first.
+
+### Not planned for the SDK yet
+The desktop app's page tools (organise pages, redaction, signing and checking signatures, OCR,
+PDF/A, export to other formats) are not in the web viewer, so the SDK cannot offer them. They come
+to the SDK after the web viewer has them.
