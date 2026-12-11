@@ -29,7 +29,7 @@ namespace PdfViewer.Android;
 /// document can have a window (a task) of its own (MainActivity.Windows.cs); every window is a
 /// full viewer, resizable for split screen and free-form windows.
 /// </summary>
-[Activity(Label = "PDF Viewer (preview)", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTop, ResizeableActivity = true,
+[Activity(Label = "PDF Viewer", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTop, ResizeableActivity = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout
                            | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
 [IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault], DataScheme = "content", DataMimeType = "application/pdf")]

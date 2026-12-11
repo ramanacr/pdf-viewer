@@ -60,6 +60,6 @@ section.
 
 ## Before the first upload, check
 
-1. The launcher label in the app is still "PDF Viewer (preview)". Play shows the store name above;
-   the label on the phone is set in `PdfViewer.Android.csproj` (`ApplicationTitle`) and
-   `AndroidManifest.xml`.
+1. The launcher label in the app is "PDF Viewer" (since 0.5.1). Play shows the store name above;
+   the label on the phone is set in `PdfViewer.Android.csproj` (`ApplicationTitle`),
+   `AndroidManifest.xml` and the `Label` of `MainActivity` and `DocumentWindowActivity`.
