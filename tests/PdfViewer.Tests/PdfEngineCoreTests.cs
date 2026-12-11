@@ -604,9 +604,9 @@ public class PdfEngineCoreTests
         using IPdfEngine engine = TestEngines.Create(engineName);
         await using var doc = await engine.OpenDocumentAsync(samplePdf);
 
-        // Unknown formats are refused rather than silently written as PNG under a .tiff name.
+        // Unknown formats are refused rather than silently written as PNG under a .gif name.
         await Assert.ThrowsAsync<NotSupportedException>(async () =>
-            await engine.SaveService.ExportPagesToImagesAsync(doc, outDir, "x", 1, 1, "tiff", dpi: 72));
+            await engine.SaveService.ExportPagesToImagesAsync(doc, outDir, "x", 1, 1, "gif", dpi: 72));
     }
 
     [Theory]

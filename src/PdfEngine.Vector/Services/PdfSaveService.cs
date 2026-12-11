@@ -9,6 +9,7 @@ using PdfEngine.Rendering;
 using PdfEngine.Safety;
 using PdfEngine.Save;
 using PdfEngine.Vector.Annotations;
+using PdfEngine.Vector.Export;
 using PdfEngine.Vector.Objects;
 
 namespace PdfEngine.Vector.Services;
@@ -44,36 +45,102 @@ public sealed class PdfSaveService : IPdfSaveService
         return update.Commit(forceFullRewrite: true);
     }
 
-    private static byte[] Png(RenderedPage page)
-    {
-        int row = page.WidthPixels * 4;
-        var src = page.Pixels.Span;
-        if (page.Stride == row) return Export.PngEncoder.Encode(src[..(row * page.HeightPixels)], page.WidthPixels, page.HeightPixels);
-        var packed = new byte[row * page.HeightPixels];
-        for (int y = 0; y < page.HeightPixels; y++) src.Slice(y * page.Stride, row).CopyTo(packed.AsSpan(y * row));
-        return Export.PngEncoder.Encode(packed, page.WidthPixels, page.HeightPixels);
-    }
-
-    public async ValueTask ExportPagesToImagesAsync(IPdfDocument document, string outputDirectory, string filePrefix, int startPage, int endPage,
+    /// <summary>
+    /// Renders pages and writes each one as an image file named <c>{filePrefix}_page_0001.png</c>
+    /// and so on. <paramref name="format"/> is png (also when empty), jpg or jpeg, tif or tiff, or bmp; JPEG uses
+    /// <see cref="PdfPageImageEncoder.DefaultJpegQuality"/>.
+    /// </summary>
+    public ValueTask ExportPagesToImagesAsync(IPdfDocument document, string outputDirectory, string filePrefix, int startPage, int endPage,
         string format = "png", int dpi = 300, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
-        if (_renderer == null) throw new NotSupportedException("Image export needs a renderer; the native save service was created without one.");
+        if (string.IsNullOrWhiteSpace(format)) format = "png";
+        if (!PdfPageImageEncoder.TryParseFormat(format, out var parsed))
+            throw new NotSupportedException($"Image export format '{format}' is not supported by the native save service. Supported formats: png, jpg, tif, bmp.");
+        return ExportPagesToImagesAsync(document, outputDirectory, filePrefix, startPage, endPage, parsed, dpi,
+            PdfPageImageEncoder.DefaultJpegQuality, progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// Renders pages and writes each one as an image file named <c>{filePrefix}_page_0001.jpg</c>
+    /// and so on (the extension from <see cref="PdfPageImageEncoder.GetExtension"/>).
+    /// </summary>
+    /// <param name="document">An open document of this engine.</param>
+    /// <param name="outputDirectory">The folder for the files. It is created when it does not exist.</param>
+    /// <param name="filePrefix">The start of each file name.</param>
+    /// <param name="startPage">The first page, starting at 1.</param>
+    /// <param name="endPage">The last page (included).</param>
+    /// <param name="format">The file format.</param>
+    /// <param name="dpi">The resolution of the images.</param>
+    /// <param name="jpegQuality">For JPEG: the quality, from 1 to 100.</param>
+    /// <param name="progress">Receives the fraction done, from 0 to 1.</param>
+    /// <param name="cancellationToken">Cancels the export.</param>
+    public async ValueTask ExportPagesToImagesAsync(IPdfDocument document, string outputDirectory, string filePrefix, int startPage, int endPage,
+        PdfPageImageFormat format, int dpi = 300, int jpegQuality = PdfPageImageEncoder.DefaultJpegQuality,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var renderer = RequireRenderer();
         var doc = PdfVectorEngine.Require(document);
+        string ext = PdfPageImageEncoder.GetExtension(format);
+        ArgumentOutOfRangeException.ThrowIfLessThan(jpegQuality, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(jpegQuality, 100);
         Directory.CreateDirectory(outputDirectory);
-        string ext = (format ?? "png").Trim().TrimStart('.').ToLowerInvariant() switch
-        {
-            "png" => "png",
-            _ => throw new NotSupportedException($"Image export format '{format}' is not supported by the native save service. Supported formats: png."),
-        };
-        startPage = Math.Clamp(startPage, 1, doc.PageCount);
-        endPage = Math.Clamp(endPage, startPage, doc.PageCount);
+        (startPage, endPage) = Range(doc, startPage, endPage);
         for (int p = startPage; p <= endPage; p++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var rendered = await _renderer.RenderPageAsync(doc, new RenderRequest { PageNumber = p, Dpi = dpi, HighQuality = true }, cancellationToken).ConfigureAwait(false);
+            using var rendered = await renderer.RenderPageAsync(doc, new RenderRequest { PageNumber = p, Dpi = dpi, HighQuality = true }, cancellationToken).ConfigureAwait(false);
             string path = Path.Combine(outputDirectory, $"{filePrefix}_page_{p:D4}.{ext}");
-            await File.WriteAllBytesAsync(path, Png(rendered), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(path, PdfPageImageEncoder.Encode(rendered, format, jpegQuality), cancellationToken).ConfigureAwait(false);
             progress?.Report((p - startPage + 1.0) / (endPage - startPage + 1));
         }
+    }
+
+    /// <summary>Renders pages and writes them all to one multipage TIFF file (<see cref="PdfTiffWriter"/>).</summary>
+    /// <param name="document">An open document of this engine.</param>
+    /// <param name="targetPath">The TIFF file to write. It must not be the document's own file.</param>
+    /// <param name="startPage">The first page, starting at 1.</param>
+    /// <param name="endPage">The last page (included).</param>
+    /// <param name="dpi">The resolution of the images.</param>
+    /// <param name="progress">Receives the fraction done, from 0 to 1.</param>
+    /// <param name="cancellationToken">Cancels the export; the partly written file is deleted.</param>
+    public async ValueTask ExportPagesToTiffAsync(IPdfDocument document, string targetPath, int startPage, int endPage, int dpi = 300,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var renderer = RequireRenderer();
+        var doc = PdfVectorEngine.Require(document);
+        PdfVectorEngine.RefuseOriginal(doc, targetPath, "A TIFF export");
+        (startPage, endPage) = Range(doc, startPage, endPage);
+        string? folder = Path.GetDirectoryName(Path.GetFullPath(targetPath));
+        if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+        string temp = targetPath + ".tmp";
+        try
+        {
+            await using (var stream = new FileStream(temp, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16, useAsync: true))
+            using (var writer = new PdfTiffWriter(stream, leaveOpen: true))
+            {
+                for (int p = startPage; p <= endPage; p++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var rendered = await renderer.RenderPageAsync(doc, new RenderRequest { PageNumber = p, Dpi = dpi, HighQuality = true }, cancellationToken).ConfigureAwait(false);
+                    writer.AddPage(rendered);
+                    progress?.Report((p - startPage + 1.0) / (endPage - startPage + 1));
+                }
+            }
+            File.Move(temp, targetPath, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private IPdfRenderer RequireRenderer() =>
+        _renderer ?? throw new NotSupportedException("Image export needs a renderer; the native save service was created without one.");
+
+    private static (int Start, int End) Range(PdfEditableDocument doc, int startPage, int endPage)
+    {
+        int start = Math.Clamp(startPage, 1, doc.PageCount);
+        return (start, Math.Clamp(endPage, start, doc.PageCount));
     }
 }
