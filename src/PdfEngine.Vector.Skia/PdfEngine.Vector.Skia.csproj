@@ -3,8 +3,10 @@
   <PropertyGroup>
     <!-- Portable on purpose: the web (Blazor WebAssembly) and Android viewers are to reuse this backend. -->
     <!-- net10.0 (LTS) too when the .NET 10 SDK builds it, as the package build does (see Directory.Build.targets). -->
-    <TargetFrameworks>net9.0</TargetFrameworks>
-    <TargetFrameworks Condition="$([MSBuild]::VersionGreaterThanOrEquals($(NETCoreSdkVersion), 10.0))">net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::VersionGreaterThanOrEquals($(NETCoreSdkVersion), 10.0))">net8.0;net9.0;net10.0</TargetFrameworks>
+    <!-- net8.0 keeps the C# 13 of the newer targets: the code needs no .NET 9 runtime feature for it. -->
+    <LangVersion Condition="'$(TargetFramework)' == 'net8.0'">13.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PdfEngine.Vector.Skia</RootNamespace>

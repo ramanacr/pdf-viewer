@@ -5,7 +5,7 @@ permalink: /developers/
 
 # Use the engine as a library
 
-The PDF engine of PDF Viewer is also a set of NuGet packages for .NET 9 and .NET 10 (`net9.0` and `net10.0`). It is pure C#.
+The PDF engine of PDF Viewer is also a set of NuGet packages for .NET 8, .NET 9 and .NET 10 (`net8.0`, `net9.0` and `net10.0`). It is pure C#.
 It opens, reads, searches, edits and saves PDF files, and the Skia package draws pages on any
 platform that SkiaSharp supports.
 
@@ -115,6 +115,8 @@ compares the API with the last released package and fails on a breaking change.
 
 Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x) for what comes next.
 
+- **.NET 8.** The packages also target `net8.0` (LTS). The engine tests run against those assemblies
+  in the package build.
 - **Page images.** `PdfSaveService.ExportPagesToImagesAsync` writes PNG, JPEG, TIFF and BMP (before:
   PNG only); an overload takes a `PdfPageImageFormat` and a JPEG quality. `ExportPagesToTiffAsync`
   writes several pages to one TIFF file. `PdfPageImageEncoder` and `PdfTiffWriter`
