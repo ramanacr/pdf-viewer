@@ -120,6 +120,10 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   writes several pages to one TIFF file. `PdfPageImageEncoder` and `PdfTiffWriter`
   (`PdfEngine.Vector.Export`) encode pages you render yourself. `SkiaPdfRenderer`
   (`PdfEngine.Vector.Skia`) is the `IPdfRenderer` that these services take.
+- **SVG.** `SkiaPdfRenderer.ExportPagesToSvgAsync` and `SkiaVectorRenderer.WriteSvgAsync` write pages
+  as SVG sized in points: paths, text as glyph outlines, gradients, and images as embedded PNG. A
+  page with transparency groups, soft masks, blend modes or regions the renderer cannot draw is
+  written as one embedded picture instead (`SkiaSvgContent.Raster`), so it looks the same.
 
 ## Changes in 1.0
 

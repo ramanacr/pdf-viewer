@@ -63,6 +63,11 @@ jobs:
         node --check packages/pdfviewer-embed/engine.mjs
         node --test tests/sdk/*.test.mjs
 
+    # The types (index.d.ts, engine.d.ts, script.d.ts) compile, and the examples in
+    # tests/sdk/types use them as the docs do; misuse there must fail to compile.
+    - name: Check the types
+      run: npx --yes -p typescript@5.9.3 tsc -p tests/sdk/types
+
     - name: Pack
       run: |
         cd packages/pdfviewer-embed

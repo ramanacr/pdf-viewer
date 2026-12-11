@@ -12,7 +12,7 @@ const copied = existsSync(fileURLToPath(new URL('pdfviewer-embed.js', dir)));
 const pkg = JSON.parse(readFileSync(new URL('package.json', dir), 'utf8'));
 
 test('the package entry exports the SDK', { skip: !copied && 'pdfviewer-embed.js is not copied into the package' }, async () => {
-    const sdk = await import(new URL(pkg.exports['.'], dir).href);
+    const sdk = await import(new URL(pkg.exports['.'].default, dir).href);
     assert.equal(typeof sdk.View, 'function');
     assert.equal(typeof sdk.PdfViewerError, 'function');
     assert.equal(sdk.default, globalThis.PdfViewer);
@@ -33,7 +33,35 @@ test("the engine entry exports the headless engine, with the project's site as i
 });
 
 test('the package lists only its own files', () => {
-    assert.deepEqual([...pkg.files].sort(), ['LICENSE', 'README.md', 'engine.d.ts', 'engine.mjs', 'index.mjs', 'pdfviewer-embed.js', 'pdfviewer-engine.mjs']);
+    assert.deepEqual([...pkg.files].sort(), ['LICENSE', 'README.md', 'engine.d.ts', 'engine.mjs', 'index.d.ts', 'index.mjs', 'pdfviewer-embed.js', 'pdfviewer-engine.mjs', 'script.d.ts']);
     assert.equal(pkg.license, 'MIT');
     assert.equal(pkg.repository.directory, 'packages/pdfviewer-embed');
+});
+
+test('every entry has its types, and the types file of each is in the package', () => {
+    for (const [entry, target] of Object.entries(pkg.exports)) {
+        if (entry === './package.json') continue;
+        assert.equal(typeof target.types, 'string', `${entry} has no types`);
+        assert.ok(pkg.files.includes(target.types.replace(/^\.\//, '')), `${target.types} is not in files`);
+        assert.ok(existsSync(fileURLToPath(new URL(target.types, dir))), `${target.types} does not exist`);
+    }
+    assert.equal(pkg.types, pkg.exports['.'].types);
+});
+
+/** The string literals of a union type in index.d.ts: `export type Name = 'A' | 'B' …;`. */
+function unionOf(source, name) {
+    const match = new RegExp(`export type ${name} =([^;]*);`).exec(source);
+    assert.ok(match, `index.d.ts has no type ${name}`);
+    return [...match[1].matchAll(/'([A-Z_]+)'/g)].map(m => m[1]).sort();
+}
+
+test("the types name the same enum values as the script", { skip: !copied && 'pdfviewer-embed.js is not copied into the package' }, async () => {
+    const sdk = await import(new URL(pkg.exports['.'].default, dir).href);
+    const types = readFileSync(new URL('index.d.ts', dir), 'utf8');
+    const Enum = sdk.View.Enum;
+    const pairs = { EmbedMode: 'EmbedMode', ViewMode: 'ViewMode', CallbackType: 'CallbackType', ApiResponseCode: 'ApiResponseCode', ErrorCode: 'ErrorCode', Events: 'EventType', AnnotationEvents: 'AnnotationEventType' };
+    assert.deepEqual(Object.keys(Enum).sort(), Object.keys(pairs).sort());
+    for (const [runtime, type] of Object.entries(pairs)) {
+        assert.deepEqual(unionOf(types, type), Object.keys(Enum[runtime]).sort(), `${type} in index.d.ts differs from View.Enum.${runtime}`);
+    }
 });

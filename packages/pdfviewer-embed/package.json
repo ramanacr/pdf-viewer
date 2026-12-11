@@ -23,20 +23,29 @@
   "author": "Ramana Reddy Chamakura",
   "type": "module",
   "exports": {
-    ".": "./index.mjs",
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.mjs"
+    },
     "./engine": {
       "types": "./engine.d.ts",
       "default": "./engine.mjs"
     },
-    "./script": "./pdfviewer-embed.js",
+    "./script": {
+      "types": "./script.d.ts",
+      "default": "./pdfviewer-embed.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./index.mjs",
+  "types": "./index.d.ts",
   "files": [
     "index.mjs",
+    "index.d.ts",
     "engine.d.ts",
     "engine.mjs",
     "pdfviewer-embed.js",
+    "script.d.ts",
     "pdfviewer-engine.mjs",
     "README.md",
     "LICENSE"
