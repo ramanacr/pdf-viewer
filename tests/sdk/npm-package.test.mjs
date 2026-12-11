@@ -69,8 +69,9 @@ test("the types name the same enum values as the script", { skip: !copied && 'pd
 test('the changelog has a dated entry for this version, under any Unreleased section', () => {
     const changelog = readFileSync(new URL('CHANGELOG.md', dir), 'utf8');
     const headings = [...changelog.matchAll(/^## (.+)$/gm)].map(m => m[1]);
-    const entry = new RegExp(`^${pkg.version.replace(/\./g, '\\.')} \\(\\d{4}-\\d{2}-\\d{2}\\)$`);
-    assert.ok(headings.some(h => entry.test(h)), `CHANGELOG.md has no "## ${pkg.version} (YYYY-MM-DD)" entry`);
+    const prefix = `${pkg.version} (`;
+    const isEntry = h => h.startsWith(prefix) && /^\d{4}-\d{2}-\d{2}\)$/.test(h.slice(prefix.length));
+    assert.ok(headings.some(isEntry), `CHANGELOG.md has no "## ${pkg.version} (YYYY-MM-DD)" entry`);
     const unreleased = headings.findIndex(h => /^Unreleased\b/i.test(h));
     assert.ok(unreleased <= 0, 'an Unreleased section must be the first entry');
 });
