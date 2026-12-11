@@ -6,7 +6,8 @@ What is planned next for PDF Viewer Native. Plans change; dates are not promised
 ## Next
 
 ### Android
-- Version 0.6, with the fixes from the closed test, released to Google Play in stages.
+- Version 0.6: fixes for the problems that testers and users report, released to Google Play in
+  stages.
 
 ### Engine (NuGet packages)
 - PdfEngine 1.0.0: the stable release after the 1.0.0-rc.1 feedback. From 1.0.0 on, package
@@ -19,5 +20,9 @@ to build one.
 
 ## Done recently
 
-See the [releases](https://github.com/ramanacr/pdf-viewer/releases) and
+- **Android app on Google Play** (December 2026): version 0.5.1, after a closed test on 21 phone
+  models (Android 9 to 17). It reads, fills in forms, annotates and edits text on the page, with no
+  permissions. [Get it on Google Play](https://play.google.com/store/apps/details?id=io.github.ramanacr.pdfviewer).
+
+For everything else, see the [releases](https://github.com/ramanacr/pdf-viewer/releases) and
 [docs/features.md](docs/features.md).
