@@ -3140,7 +3140,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             // Pages drawn and text read by the engine; no PDFium.
-            var comparer = new PdfViewer.Core.Comparison.PdfComparisonService(VectorPdfRenderer.Shared, TextService);
+            var comparer = new PdfEngine.Comparison.PdfComparisonService(VectorPdfRenderer.Shared, TextService);
 
             using var docA = await PdfEngine.Vector.Document.PdfVectorDocument.OpenAsync(_docService.CurrentFilePath, password: _openPassword);
             using var docB = await PdfEngine.Vector.Document.PdfVectorDocument.OpenAsync(picker.FileName);

@@ -3,22 +3,28 @@ using PdfEngine.Documents;
 using PdfEngine.Rendering;
 using PdfEngine.Text;
 
-namespace PdfViewer.Core.Comparison;
+namespace PdfEngine.Comparison;
 
 /// <summary>
-/// Subsystem comparing two PDF documents textually and visually with pixel heatmap generation.
+/// Compares two PDF documents: word by word (<see cref="CompareTextAsync"/>), page text and pixels
+/// (<see cref="CompareDocumentsAsync"/>), and as a picture that marks the pixels that differ
+/// (<see cref="GenerateVisualDiffPageAsync"/>). It works with any engine: give it that engine's
+/// renderer and text service, for example <c>SkiaPdfRenderer</c> and <c>PdfVectorTextService</c>.
 /// </summary>
 public sealed class PdfComparisonService : IPdfComparisonService
 {
     private readonly IPdfRenderer _renderer;
     private readonly IPdfTextService _textService;
 
+    /// <param name="renderer">Renders pages for the pixel comparison.</param>
+    /// <param name="textService">Reads the pages' text.</param>
     public PdfComparisonService(IPdfRenderer renderer, IPdfTextService textService)
     {
         _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
         _textService = textService ?? throw new ArgumentNullException(nameof(textService));
     }
 
+    /// <inheritdoc />
     public async ValueTask<DocumentComparisonResult> CompareDocumentsAsync(
         IPdfDocument documentA,
         IPdfDocument documentB,
@@ -99,6 +105,10 @@ public sealed class PdfComparisonService : IPdfComparisonService
     /// its page. The whole document is compared at once, so text that moved across a page
     /// break is not a change.
     /// </summary>
+    /// <param name="documentA">The older document.</param>
+    /// <param name="documentB">The newer document.</param>
+    /// <param name="ignoreCase">True treats words that differ only in case as the same.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
     public async ValueTask<IReadOnlyList<TextChange>> CompareTextAsync(IPdfDocument documentA, IPdfDocument documentB,
         bool ignoreCase = false, CancellationToken cancellationToken = default)
     {
@@ -133,6 +143,7 @@ public sealed class PdfComparisonService : IPdfComparisonService
         }
     }
 
+    /// <inheritdoc />
     public async ValueTask<RenderedPage> GenerateVisualDiffPageAsync(
         IPdfDocument documentA,
         IPdfDocument documentB,
@@ -159,10 +170,10 @@ public sealed class PdfComparisonService : IPdfComparisonService
         if (byteLength <= 0)
         {
             return new RenderedPage(pageNumber, 0, 0, 0, dpi, PageRotation.Rotate0,
-                new Rendering.ManagedMemoryOwner(1));
+                new PixelBuffer(1));
         }
 
-        var memoryOwner = new Rendering.ManagedMemoryOwner(byteLength);
+        var memoryOwner = new PixelBuffer(byteLength);
         try
         {
         var spanA = pageA.Pixels.Span;
@@ -232,5 +243,15 @@ public sealed class PdfComparisonService : IPdfComparisonService
         }
 
         return (double)matchingBytes / count;
+    }
+
+    /// <summary>The pixels of a difference picture, on the managed heap.</summary>
+    private sealed class PixelBuffer(int length) : System.Buffers.IMemoryOwner<byte>
+    {
+        private byte[]? _buffer = new byte[length];
+
+        public Memory<byte> Memory => _buffer is { } b ? b : throw new ObjectDisposedException(nameof(PixelBuffer));
+
+        public void Dispose() => _buffer = null;
     }
 }

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using PdfViewer.Core.Comparison;
+using PdfEngine.Comparison;
 using Xunit;
 
 namespace PdfViewer.Tests;

@@ -131,6 +131,10 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
 - **Form fields.** `PdfFormDesigner.AddFields` creates text fields, check boxes, radio groups, combo
   boxes, list boxes and signature fields, with appearance streams for each state, and creates the
   form when the document has none. Fill them afterwards with `PdfFormFiller`.
+- **Comparison.** `PdfComparisonService` and `TextComparer` (`PdfEngine.Comparison`, in
+  PdfEngine.Abstractions) compare two documents word by word, with each changed word's page and box,
+  by page text and pixels, and as a picture that marks the pixels that differ. Give the service any
+  engine's renderer and text service, for example `SkiaPdfRenderer` and `PdfVectorTextService`.
 
 ## Changes in 1.0
 
