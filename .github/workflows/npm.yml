@@ -55,6 +55,9 @@ jobs:
         if [[ "$GITHUB_REF" == refs/tags/sdk-v* ]]; then
           tag="${GITHUB_REF#refs/tags/sdk-v}"
           test "$tag" = "$pkg" || { echo "::error::tag sdk-v$tag does not match package.json version $pkg"; exit 1; }
+          # A release publishes its changelog: the first entry must be this version, dated.
+          first=$(grep -m1 '^## ' CHANGELOG.md)
+          [[ "$first" =~ ^"## $pkg ("[0-9]{4}-[0-9]{2}-[0-9]{2}")"$ ]] || { echo "::error::the first entry of CHANGELOG.md is '$first', not '## $pkg (YYYY-MM-DD)'"; exit 1; }
         fi
 
     - name: Check the package
