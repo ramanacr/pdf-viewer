@@ -133,6 +133,10 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
 - **Form fields.** `PdfFormDesigner.AddFields` creates text fields, check boxes, radio groups, combo
   boxes, list boxes and signature fields, with appearance streams for each state, and creates the
   form when the document has none. Fill them afterwards with `PdfFormFiller`.
+- **Comparison.** `PdfComparisonService` and `TextComparer` (`PdfEngine.Comparison`, in
+  PdfEngine.Abstractions) compare two documents word by word, with each changed word's page and box,
+  by page text and pixels, and as a picture that marks the pixels that differ. Give the service any
+  engine's renderer and text service, for example `SkiaPdfRenderer` and `PdfVectorTextService`.
 - **PDF/A level A.** `PdfAFlavor.A1a`, `A2a` and `A3a`. `PdfAValidator` checks the tagged-structure
   rules (marked content, a structure tree, standard or mapped structure types, language tags), and
   `PdfAConverter` tags an untagged document first (`PdfAConversionOptions.Tagging`). Converting to a

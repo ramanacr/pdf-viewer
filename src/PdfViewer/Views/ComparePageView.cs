@@ -5,7 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using PdfViewer.Core.Comparison;
+using PdfEngine.Comparison;
 using PdfViewer.ViewModels;
 
 namespace PdfViewer.Views;

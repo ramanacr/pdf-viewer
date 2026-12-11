@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using PdfViewer.Core.Comparison;
+using PdfEngine.Comparison;
 using PdfEngine.Vector.Tests.Fixtures;
 using PdfViewer.ViewModels;
 using Xunit;

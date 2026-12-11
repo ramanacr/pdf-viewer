@@ -2,20 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace PdfViewer.Core.Comparison;
+namespace PdfEngine.Comparison;
 
 /// <summary>A word of a document: its text, page and box (normalized to the page, top-left origin).</summary>
 public sealed record CompareWord(string Text, int PageNumber, double X, double Y, double Width, double Height);
 
+/// <summary>What a <see cref="TextChange"/> did: words added, removed, or replaced by others.</summary>
 public enum ChangeKind { Inserted, Deleted, Replaced }
 
 /// <summary>A run of words that differ: removed from the old document, added in the new, or both.</summary>
 public sealed record TextChange(ChangeKind Kind, IReadOnlyList<CompareWord> Old, IReadOnlyList<CompareWord> New)
 {
+    /// <summary>The removed words, joined by spaces.</summary>
     public string OldText => string.Join(" ", Old.Select(w => w.Text));
+    /// <summary>The added words, joined by spaces.</summary>
     public string NewText => string.Join(" ", New.Select(w => w.Text));
-    /// <summary>Where to show the change: its first word in either document.</summary>
+    /// <summary>The page of the first removed word, or 0 when none was removed.</summary>
     public int OldPage => Old.Count > 0 ? Old[0].PageNumber : 0;
+    /// <summary>The page of the first added word, or 0 when none was added.</summary>
     public int NewPage => New.Count > 0 ? New[0].PageNumber : 0;
 }
 
@@ -26,6 +30,10 @@ public sealed record TextChange(ChangeKind Kind, IReadOnlyList<CompareWord> Old,
 /// </summary>
 public static class TextComparer
 {
+    /// <summary>The changes that turn <paramref name="oldWords"/> into <paramref name="newWords"/>, in document order.</summary>
+    /// <param name="oldWords">The words of the older document.</param>
+    /// <param name="newWords">The words of the newer document.</param>
+    /// <param name="ignoreCase">True treats words that differ only in case as the same.</param>
     public static IReadOnlyList<TextChange> Compare(IReadOnlyList<CompareWord> oldWords, IReadOnlyList<CompareWord> newWords, bool ignoreCase = false)
     {
         var cmp = ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
