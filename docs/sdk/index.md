@@ -1109,8 +1109,8 @@ promised. Until 1.0 a minor version can change the API, and the changelog says h
 ### 0.5: foundation
 - Done: TypeScript types for the whole `View` API: configuration, callbacks, events, the APIs and
   the annotation JSON (see [TypeScript](#typescript)).
-- Tests in a real browser of the SDK and the viewer together: each embed mode, the events and
-  the APIs, run in CI.
+- Done: tests in a real browser (Chromium) of the SDK and the viewer together: each embed mode,
+  the events and the APIs, run in CI (`tests/sdk/e2e`).
 - A changelog for the package, and a rule for which SDK versions work with which viewer.
 
 ### 0.6: the rest of the Adobe PDF Embed API

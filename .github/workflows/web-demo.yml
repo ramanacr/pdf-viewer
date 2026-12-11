@@ -83,6 +83,16 @@ jobs:
         node --input-type=module --check < publish/web/wwwroot/js/text-input.js
         node --test tests/sdk/embed-range.test.mjs tests/sdk/embed-fonts.test.mjs tests/sdk/font-base.test.mjs tests/sdk/pointer-gesture.test.mjs tests/sdk/text-input.test.mjs tests/sdk/engine.test.mjs
 
+    # The embed SDK end to end, in Chromium: a host page on one origin embeds this published
+    # viewer from another and drives the public API (tests/sdk/e2e). Playwright is pinned and not
+    # committed; its browser comes from the Playwright CDN.
+    - name: Test the embed SDK in a browser
+      shell: bash
+      run: |
+        npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0
+        npx playwright install --with-deps chromium
+        VIEWER_ROOT=publish/web/wwwroot node --test --test-concurrency=1 tests/sdk/e2e/*.e2e.mjs
+
     # Noto fonts for the scripts that the committed Liberation fonts lack (Arabic, Hebrew, Indic,
     # Sinhala, Thai, symbols, math, CJK). They are not committed: eng/webdemo/noto_fonts.py downloads
     # the release archives pinned in eng/webdemo/noto-fonts.json (github.com/notofonts only), checks
