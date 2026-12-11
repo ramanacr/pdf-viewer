@@ -79,3 +79,6 @@ src/PdfViewer.Web/wwwroot/fonts/noto/
 *.appx
 *.msixbundle
 *.pfx
+
+# Playwright for the SDK browser tests (installed by CI, not committed)
+/node_modules/

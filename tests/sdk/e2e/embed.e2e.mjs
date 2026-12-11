@@ -1,0 +1,322 @@
+// End-to-end tests of the embed SDK in a real browser: a host page on one origin embeds the
+// published viewer from another origin, through pdfviewer-embed.js, and drives the public API as
+// a customer's page would (docs/sdk/index.md). Nothing is mocked: the viewer is the Blazor app,
+// its engine is the WebAssembly build, and every call crosses the iframe by postMessage.
+//
+//   dotnet publish src/PdfViewer.Web -c Release -o publish/web
+//   VIEWER_ROOT=publish/web/wwwroot node --test tests/sdk/e2e/*.e2e.mjs
+//
+// Needs the playwright package (and its Chromium). Without VIEWER_ROOT the tests are skipped.
+// The PDFs are written by docs/sdk/examples/sample-pdf.js in the host page: no PDF is committed.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+
+const repo = fileURLToPath(new URL('../../../', import.meta.url));
+const viewerRoot = process.env.VIEWER_ROOT ? resolve(process.env.VIEWER_ROOT) : null;
+const skip = !viewerRoot ? 'VIEWER_ROOT is not set (the published viewer\'s wwwroot)'
+    : !existsSync(resolve(viewerRoot, 'pdfviewer-embed.js')) ? `no pdfviewer-embed.js in ${viewerRoot}` : false;
+
+// The viewer's first start compiles .NET for WebAssembly: allow it time on a slow runner.
+const OPEN_TIMEOUT = 120_000;
+
+let viewerServer, hostServer, browser, viewerOrigin, hostOrigin;
+
+/** A free port on 127.0.0.1. */
+function freePort() {
+    return new Promise((res, rej) => {
+        const s = createServer();
+        s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); });
+        s.on('error', rej);
+    });
+}
+
+/** The host page: the SDK from the viewer's origin (so the viewer is its default place) and the sample PDFs. */
+function hostPage() {
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>SDK e2e host</title>
+<style>html, body { margin: 0 } #viewer { width: 900px; height: 700px }</style></head>
+<body><div id="viewer"></div><div id="other"></div>
+<script src="${viewerOrigin}/pdfviewer-embed.js"></script>
+<script src="/sample-pdf.js"></script>
+<script>
+  // Every event the page hears, for the tests to read.
+  window.events = [];
+  window.makeView = (options, listen) => {
+    const view = new PdfViewer.View({ divId: 'viewer', ...options });
+    view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER, e => window.events.push(e));
+    return view;
+  };
+</script></body></html>`;
+}
+
+before(async () => {
+    if (skip) return;
+    const viewerPort = await freePort();
+    viewerOrigin = `http://127.0.0.1:${viewerPort}`;
+    viewerServer = spawn(process.execPath, [resolve(repo, 'eng/webdemo/serve.mjs'), viewerRoot, '--port', String(viewerPort)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise((res, rej) => {
+        viewerServer.stdout.on('data', d => { if (String(d).includes('Serving')) res(); });
+        viewerServer.on('exit', code => rej(new Error(`the viewer server stopped (${code})`)));
+    });
+
+    // The host on another origin: localhost and 127.0.0.1 differ, so the iframe sandbox isolates the viewer.
+    const samples = readFileSync(resolve(repo, 'docs/sdk/examples/sample-pdf.js'));
+    hostServer = createServer((req, res) => {
+        const path = new URL(req.url, 'http://localhost').pathname;
+        if (path === '/' || path === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(hostPage()); }
+        else if (path === '/sample-pdf.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(samples); }
+        else if (path === '/not-a-pdf.pdf') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); res.end('This is plain text, not a PDF file.\n'.repeat(20)); }
+        else { res.writeHead(404); res.end(); }
+    });
+    const hostPort = await freePort();
+    await new Promise(res => hostServer.listen(hostPort, '127.0.0.1', res));
+    hostOrigin = `http://localhost:${hostPort}`;
+
+    const require = createRequire(import.meta.url);
+    const { chromium } = require('playwright');
+    browser = await chromium.launch();
+});
+
+after(async () => {
+    await browser?.close();
+    hostServer?.close();
+    viewerServer?.kill();
+});
+
+/** A fresh host page; `fn` runs in it. Console errors of the page are collected for the test to check. */
+async function withPage(fn) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    try {
+        await page.goto(hostOrigin + '/');
+        await page.waitForFunction(() => !!window.PdfViewer && !!window.PdfViewer.View && typeof window.samplePdf === 'function');
+        return await fn(page, errors);
+    } finally {
+        await page.close();
+    }
+}
+
+/** Runs `body`, the source of an async function body written in this file, in the host page. */
+const run = (page, body) => page.evaluate(`(async () => { ${body} })()`);
+
+test('SIZED_CONTAINER: opens a file, fires the open events, and the APIs answer', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        const result = await run(page, `
+            const view = makeView({});
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf', id: 'r1' } },
+                { embedMode: 'SIZED_CONTAINER' });
+            const apis = await viewer.getAPIs();
+            const meta = await apis.getPDFMetadata();
+            // The first render reports page 1; moving before it lands would race it.
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+            const first = await apis.getCurrentPage();
+            await apis.gotoLocation(3);
+            // PAGE_VIEW follows the scroll; wait for it.
+            for (let i = 0; i < 100 && await apis.getCurrentPage() !== 3; i++) await new Promise(r => setTimeout(r, 50));
+            const third = await apis.getCurrentPage();
+            const zoom = await apis.getZoomAPIs().setZoomLevel(1.5);
+            const limits = await apis.getZoomAPIs().getZoomLimits();
+            const selected = await apis.getSelectedContent();
+            const frames = document.querySelectorAll('#viewer iframe').length;
+            return { meta, first, third, zoom, limits, selected, frames };
+        `);
+        assert.equal(result.frames, 1);
+        assert.equal(result.meta.numPages, 5);
+        assert.equal(result.meta.fileName, 'report.pdf');
+        assert.equal(result.meta.id, 'r1');
+        assert.equal(result.first, 1);
+        assert.equal(result.third, 3);
+        assert.equal(result.zoom, 1.5);
+        assert.deepEqual(result.limits, { minZoom: 0.1, maxZoom: 8 });
+        assert.deepEqual(result.selected, { type: 'text', data: '' });
+
+        await page.waitForFunction(() => window.events.some(e => e.type === 'APP_RENDERING_DONE'), null, { timeout: OPEN_TIMEOUT });
+        const events = await page.evaluate(() => window.events);
+        const open = events.find(e => e.type === 'DOCUMENT_OPEN');
+        assert.deepEqual(open.data, { fileName: 'report.pdf', numPages: 5 });
+        assert.ok(events.some(e => e.type === 'PAGE_VIEW' && e.data.pageNumber === 3), 'PAGE_VIEW 3');
+        assert.ok(events.some(e => e.type === 'ZOOM_CHANGE' && e.data.zoom === 1.5), 'ZOOM_CHANGE 1.5');
+        const done = events.find(e => e.type === 'APP_RENDERING_DONE');
+        assert.equal(done.data.pageNumber, 1);
+        assert.deepEqual(errors, []);
+    });
+});
+
+test('search: needs enableSearchAPIs, then finds every match and steps through them', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        const result = await run(page, `
+            const view = makeView({});
+            const off = await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'SIZED_CONTAINER' });
+            let notEnabled = null;
+            try { await (await off.getAPIs()).search('invoice'); } catch (e) { notEnabled = e.code; }
+
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'SIZED_CONTAINER', enableSearchAPIs: true });
+            const apis = await viewer.getAPIs();
+            const search = await apis.search('invoice');
+            const done = await new Promise(resolve => search.onResultsUpdate(r => { if (r.status === 'COMPLETED') resolve(r); }));
+            await search.next();
+            let stale = null;
+            await search.clear();
+            try { await search.next(); } catch (e) { stale = e.code; }
+            // The first viewer object belongs to the document that was replaced.
+            let replaced = null;
+            try { await (await off.getAPIs()).getCurrentPage(); } catch (e) { replaced = e.code; }
+            return { notEnabled, done, stale, replaced };
+        `);
+        assert.equal(result.notEnabled, 'NOT_ENABLED');
+        assert.equal(result.done.status, 'COMPLETED');
+        assert.ok(result.done.totalResults >= 2, `totalResults ${result.done.totalResults}`);
+        assert.equal(result.stale, 'SEARCH_ENDED');
+        assert.equal(result.replaced, 'NO_DOCUMENT');
+        const searched = await page.evaluate(() => window.events.filter(e => e.type === 'TEXT_SEARCH').map(e => e.data.searchedText));
+        assert.ok(searched.includes('invoice'));
+    });
+});
+
+test('annotation manager: add, read, update, export and delete through the viewer', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        const result = await run(page, `
+            const view = makeView({});
+            const plain = await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'SIZED_CONTAINER' });
+            let notEnabled = null;
+            try { await plain.getAnnotationManager(); } catch (e) { notEnabled = e.code; }
+
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { id: 'doc-1' } },
+                { embedMode: 'SIZED_CONTAINER', enableAnnotationAPIs: true });
+            const manager = await viewer.getAnnotationManager();
+            const heard = [];
+            manager.registerEventListener(e => heard.push(e.type));
+            const [note] = await manager.addAnnotations([{
+                type: 'Annotation', motivation: 'commenting', bodyValue: 'Check this',
+                target: { selector: { node: { index: 0 }, subtype: 'square', boundingBox: [72, 600, 216, 680], strokeColor: '#E5484D' } },
+            }]);
+            const [reply] = await manager.addAnnotations([{ type: 'Annotation', motivation: 'replying', bodyValue: 'Agreed.', target: note.id }]);
+            const listed = await manager.getAnnotations();
+            const updated = await manager.updateAnnotation({ ...note, bodyValue: 'Checked' });
+            const xfdf = await manager.exportXfdf();
+            let invalid = null;
+            try { await manager.addAnnotations([{ type: 'Annotation', target: { selector: { node: { index: 99 }, subtype: 'square', boundingBox: [0, 0, 10, 10] } } }]); } catch (e) { invalid = e.code; }
+            const deleted = await manager.deleteAnnotations({});
+            const after = await manager.getAnnotations();
+            return { notEnabled, note, reply, listed, updated, xfdf, invalid, deleted, after, heard };
+        `);
+        assert.equal(result.notEnabled, 'NOT_ENABLED');
+        assert.ok(result.note.id && result.note.created && result.note.modified, 'id and dates are filled in');
+        assert.equal(result.note.target.source, 'doc-1');
+        assert.equal(result.reply.target, result.note.id);
+        assert.equal(result.listed.length, 2);
+        assert.equal(result.updated.bodyValue, 'Checked');
+        assert.match(result.xfdf, /<xfdf[\s>]/);
+        assert.match(result.xfdf, /Checked/);
+        assert.equal(result.invalid, 'INVALID_ARGUMENT');
+        assert.equal(result.deleted.length, 2, 'the reply is deleted with its parent');
+        assert.deepEqual(result.after, []);
+        assert.deepEqual(result.heard, [], 'the manager\'s own calls fire no events');
+    });
+});
+
+test('SAVE_API: Ctrl+S in the viewer hands the page the PDF with the changes', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        await run(page, `
+            const view = makeView({});
+            window.saves = [];
+            view.registerCallback(PdfViewer.View.Enum.CallbackType.SAVE_API, async (metaData, content, options) => {
+                const head = new TextDecoder().decode(new Uint8Array(content, 0, 5));
+                window.saves.push({ metaData, head, size: content.byteLength, reason: options.reason });
+                return { code: PdfViewer.View.Enum.ApiResponseCode.SUCCESS, data: { metaData } };
+            });
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf', id: 'r1' } },
+                { embedMode: 'SIZED_CONTAINER', enableAnnotationAPIs: true });
+            const manager = await viewer.getAnnotationManager();
+            await manager.addAnnotations([{ type: 'Annotation', motivation: 'commenting', bodyValue: 'Saved note',
+                target: { selector: { node: { index: 0 }, subtype: 'note', boundingBox: [72, 700, 92, 720] } } }]);
+        `);
+        const frame = page.frameLocator('#viewer iframe');
+        await frame.locator('body').click({ position: { x: 450, y: 400 } });
+        await page.keyboard.press('Control+s');
+        await page.waitForFunction(() => window.saves.length > 0, null, { timeout: 60_000 });
+        const [save] = await page.evaluate(() => window.saves);
+        assert.equal(save.head, '%PDF-');
+        assert.equal(save.metaData.fileName, 'report.pdf');
+        assert.equal(save.metaData.id, 'r1');
+        assert.equal(save.reason, 'shortcut');
+        assert.ok(save.size > 1000);
+    });
+});
+
+test('IN_LINE: the frame grows to the height of the document', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        await run(page, `await makeView({}).previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'IN_LINE' });`);
+        // Five Letter pages are far taller than the frame's first 480 px.
+        await page.waitForFunction(() => document.querySelector('#viewer iframe').getBoundingClientRect().height > 2000, null, { timeout: 30_000 });
+    });
+});
+
+test('LIGHT_BOX: covers the page, Escape closes it, and the viewer object is then closed', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        await run(page, `window.viewer = await makeView({}).previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'box.pdf' } },
+            { embedMode: 'LIGHT_BOX', exitPDFViewerType: 'RETURN' });`);
+        const box = page.locator('.pdfviewer-lightbox');
+        await assert.doesNotReject(box.waitFor({ state: 'visible' }));
+        assert.equal(await box.getAttribute('aria-label'), 'box.pdf');
+        assert.equal(await box.locator('button').textContent(), 'Return');
+        assert.equal(await page.locator('#viewer iframe').count(), 0, 'the light box is not in the container');
+        await page.locator('.pdfviewer-lightbox button').focus();
+        await page.keyboard.press('Escape');
+        await box.waitFor({ state: 'detached' });
+        const code = await run(page, `try { await (await viewer.getAPIs()).getCurrentPage(); return null; } catch (e) { return e.code; }`);
+        assert.equal(code, 'NO_DOCUMENT');
+    });
+});
+
+test('FULL_WINDOW: opens with the full viewer, and destroy() removes it', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        const pages = await run(page, `
+            window.view = makeView({});
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() } });
+            return (await (await viewer.getAPIs()).getPDFMetadata()).numPages;
+        `);
+        assert.equal(pages, 5);
+        await run(page, `view.destroy();`);
+        assert.equal(await page.locator('#viewer iframe').count(), 0);
+    });
+});
+
+test('errors: a missing file and a file that is not a PDF reject with their codes and fire PREVIEW_ERROR', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        const codes = await run(page, `
+            const view = makeView({});
+            const codeOf = p => p.then(() => null, e => e instanceof PdfViewer.PdfViewerError ? e.code : 'not a PdfViewerError');
+            const missing = await codeOf(view.previewFile({ content: { location: { url: '/missing.pdf' } } }, { embedMode: 'SIZED_CONTAINER' }));
+            const notPdf = await codeOf(view.previewFile({ content: { location: { url: '/not-a-pdf.pdf' } } }, { embedMode: 'SIZED_CONTAINER' }));
+            const badMode = await codeOf(view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'POPUP' }));
+            return { missing, notPdf, badMode };
+        `);
+        assert.deepEqual(codes, { missing: 'FILE_NOT_FOUND', notPdf: 'NOT_A_PDF', badMode: 'INVALID_ARGUMENT' });
+        const errors = await page.evaluate(() => window.events.filter(e => e.type === 'PREVIEW_ERROR').map(e => e.data.code));
+        assert.deepEqual(errors, ['FILE_NOT_FOUND', 'NOT_A_PDF', 'INVALID_ARGUMENT']);
+    });
+});
+
+test('forms: the viewer fills and calculates, and read-only access turns the tools off', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async page => {
+        const result = await run(page, `
+            const view = makeView({});
+            const viewer = await view.previewFile({ content: { arrayBuffer: sampleFormPdf() }, metaData: { hasReadOnlyAccess: true } },
+                { embedMode: 'SIZED_CONTAINER', enableAnnotationAPIs: true });
+            const manager = await viewer.getAnnotationManager();
+            let readOnly = null;
+            try { await manager.addAnnotations([{ type: 'Annotation', target: { selector: { node: { index: 0 }, subtype: 'square', boundingBox: [72, 72, 144, 144] } } }]); }
+            catch (e) { readOnly = e.code; }
+            return { readOnly, pages: (await (await viewer.getAPIs()).getPDFMetadata()).numPages };
+        `);
+        assert.equal(result.readOnly, 'NOT_ALLOWED');
+        assert.equal(result.pages, 1);
+    });
+});

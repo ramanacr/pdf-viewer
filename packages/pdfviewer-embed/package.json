@@ -48,6 +48,7 @@
     "script.d.ts",
     "pdfviewer-engine.mjs",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "sideEffects": true

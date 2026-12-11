@@ -89,6 +89,8 @@ and [Production](https://ramanacr.github.io/pdf-viewer/sdk/#production).
 - [Examples](https://ramanacr.github.io/pdf-viewer/sdk/examples/): full window, sized container,
   in line, light box, events and APIs, file picker, annotations, forms, large files, React and
   Angular.
+- [Changelog](https://github.com/ramanacr/pdf-viewer/blob/main/packages/pdfviewer-embed/CHANGELOG.md)
+  and [which SDK works with which viewer](https://ramanacr.github.io/pdf-viewer/sdk/#versions-and-compatibility).
 
 ## Licence
 

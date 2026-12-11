@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to `pdfviewer-embed`. Versions follow [semantic versioning](https://semver.org/);
+until 1.0 a minor version can change the API, and this file says how. Which SDK works with which
+viewer: [versions and compatibility](https://ramanacr.github.io/pdf-viewer/sdk/#versions-and-compatibility).
+
+Two things ship separately. The **SDK** (this package: `pdfviewer-embed.js`, `index.mjs`, the
+engine and the types) is what your page installs. The **viewer** is the web app the SDK frames from
+`baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
+which side they are on.
+
+## Unreleased (0.5.0)
+
+### Added
+- TypeScript types for the whole `View` API (`index.d.ts`, and `script.d.ts` for the global
+  `PdfViewer` of the script tag): the configuration, callbacks, events, APIs and annotation JSON.
+- `addCustomStamp({ data, pageNumber, ... })` on the annotation manager: a PNG, JPEG or PDF page as
+  a stamp.
+- `getAnnotations({ includeCustomStampData: true })`: custom stamps carry what they draw.
+- `fontBaseUrl` in the `View` options: fonts from another folder of the viewer's origin.
+- `pdfviewer-embed/engine`: the headless engine, which draws pages into your own canvases, with
+  types.
+- Viewer: lines, polygons, polylines, callouts and stamps in the annotation JSON. Also fill, dash
+  and line endings for shapes, and review statuses on replies (`status`).
+- The SDK and the viewer are tested together in Chromium on every change. A protocol test keeps
+  every message, method, event and error code of protocol 1 in the viewer (see
+  [compatibility](https://ramanacr.github.io/pdf-viewer/sdk/#versions-and-compatibility)).
+
+### Changed
+- Viewer: `importXfdf` skips an annotation that is not valid (and its replies) and adds the
+  others. Before, one such annotation rejected the whole import.
+- Viewer: review statuses in a file are read and come with their `status` object.
+
+### Fixed
+- Viewer: a `search()` made right after `previewFile` resolved could end by itself. The viewer
+  ran the search again once the document's text was ready, and its `next()` then rejected with
+  `SEARCH_ENDED`.
+- Viewer: a `gotoLocation()` made right after `previewFile` resolved could be undone by the
+  viewer's first scroll to page 1.
+
+## 0.4.1 (2026-10-27)
+
+### Fixed
+- The npm release workflow publishes the package tarball by its local path. No change to the
+  code.
+
+## 0.4.0 (2026-10-27)
+
+First release on npm. An API like the Adobe PDF Embed API:
+- `new View({ divId, baseUrl, isolation, renderInWorker })` and `previewFile` in the four embed
+  modes (`SIZED_CONTAINER`, `FULL_WINDOW`, `IN_LINE`, `LIGHT_BOX`);
+- files from bytes, a promise or a URL, with range requests (`linearizationInfo`);
+- events, the viewer APIs, search and zoom;
+- the annotation manager with JSON and XFDF;
+- `SAVE_API`;
+- forms;
+- error codes.

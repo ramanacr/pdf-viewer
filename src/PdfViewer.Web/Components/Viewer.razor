@@ -85,7 +85,7 @@
                 <span id="search-status" class="muted search-count" aria-live="polite">@SearchStatus</span>
                 <button type="button" class="icon-button" title="Previous match (Shift+F3)" aria-label="Previous match" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(-1)"><Icon Name="up" /></button>
                 <button type="button" class="icon-button" title="Next match (F3 or Enter)" aria-label="Next match" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(1)"><Icon Name="down" /></button>
-                <label class="check" title="Match case"><input type="checkbox" @bind="_matchCase" @bind:after="RestartSearchAsync" /> <span>Aa</span><span class="visually-hidden">Match case</span></label>
+                <label class="check" title="Match case"><input type="checkbox" @bind="_matchCase" @bind:after="() => RestartSearchAsync()" /> <span>Aa</span><span class="visually-hidden">Match case</span></label>
             </form>
         }
 
