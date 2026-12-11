@@ -111,6 +111,16 @@ build with the .NET 9 SDK makes only `net9.0`. Each pack also runs package valid
 `net10.0` assemblies must have all the API of the `net9.0` ones. From version 1.0, the pack also
 compares the API with the last released package and fails on a breaking change.
 
+## Changes in 1.x
+
+Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x) for what comes next.
+
+- **Page images.** `PdfSaveService.ExportPagesToImagesAsync` writes PNG, JPEG, TIFF and BMP (before:
+  PNG only); an overload takes a `PdfPageImageFormat` and a JPEG quality. `ExportPagesToTiffAsync`
+  writes several pages to one TIFF file. `PdfPageImageEncoder` and `PdfTiffWriter`
+  (`PdfEngine.Vector.Export`) encode pages you render yourself. `SkiaPdfRenderer`
+  (`PdfEngine.Vector.Skia`) is the `IPdfRenderer` that these services take.
+
 ## Changes in 1.0
 
 Version 1.0 changes the API of `0.2.0-preview.1`. Update your code as follows. Code built against
