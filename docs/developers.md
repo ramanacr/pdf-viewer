@@ -147,6 +147,12 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   renames it, sets whether it shows by default, and draws new content in it. On screen,
   `PdfVectorDocument.SetLayerVisible` and `ResetLayerVisibility` show or hide a layer without changing
   the file.
+- **Flow layout and tables.** `PdfFlowDocument` (`PdfEngine.Vector.Create`) lays out paragraphs
+  (styled runs; left, centre, right or justified; indents and spacing), headings (written to the
+  outline), bulleted and numbered lists, tables (fixed and shared column widths, column spans, fills,
+  borders, header rows repeated on each page), images, rules and page breaks onto pages, with a header
+  and footer that can show `{page}` and `{pages}`. Text is set in the standard PDF fonts or in
+  installed fonts embedded as subsets with a ToUnicode map.
 
 ## Changes in 1.0
 
