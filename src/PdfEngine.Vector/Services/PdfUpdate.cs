@@ -1,4 +1,4 @@
-using PdfEngine.Vector.Document;
+﻿using PdfEngine.Vector.Document;
 using PdfEngine.Vector.Objects;
 using PdfEngine.Vector.Parsing;
 
@@ -35,6 +35,9 @@ public sealed class PdfUpdate
     public PdfObject? Resolve(PdfObject? obj) => obj is PdfIndirectRef r ? Get(r.ObjectNumber) : obj;
 
     public void Set(int number, PdfObject obj) => _objects[number] = obj;
+
+    /// <summary>A new document information dictionary for the trailer's /Info, when the document had none.</summary>
+    internal int? NewInfoNumber { get; set; }
 
     public int Add(PdfObject obj)
     {
@@ -80,8 +83,8 @@ public sealed class PdfUpdate
     {
         if (_objects.Count == 0 && !forceFullRewrite) return _original;
         if (!forceFullRewrite && TakesIncrementalUpdate(Document, _original))
-            return PdfIncrementalWriter.Append(_original, Document, _objects);
-        return PdfFullWriter.Rewrite(Document, _objects);
+            return PdfIncrementalWriter.Append(_original, Document, _objects, NewInfoNumber);
+        return PdfFullWriter.Rewrite(Document, _objects, NewInfoNumber);
     }
 
     // ------------------------------------------------------------------ small builders

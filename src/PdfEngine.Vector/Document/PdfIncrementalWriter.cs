@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -21,7 +21,7 @@ internal static class PdfIncrementalWriter
     /// The original file with <paramref name="objects"/> (object number → object) appended. Changed
     /// objects keep their number and generation; new ones use numbers from <see cref="NextObjectNumber"/>.
     /// </summary>
-    public static byte[] Append(byte[] original, PdfVectorDocument document, IReadOnlyDictionary<int, PdfObject> objects)
+    public static byte[] Append(byte[] original, PdfVectorDocument document, IReadOnlyDictionary<int, PdfObject> objects, int? info = null)
     {
         var security = document.Security; // an encrypted document's update is encrypted with its key
         var trailer = document.XrefTable.Trailer ?? throw new InvalidOperationException("The document has no trailer.");
@@ -52,6 +52,7 @@ internal static class PdfIncrementalWriter
         var trailerEntries = new Dictionary<string, PdfObject>();
         foreach (var key in new[] { "Root", "Info", "ID", "Encrypt" })
             if (trailer[key] is { } v) trailerEntries[key] = v;
+        if (info is int infoNumber) trailerEntries["Info"] = new PdfIndirectRef(infoNumber);
         trailerEntries["Prev"] = new PdfInteger(prev);
 
         long xrefPos = ms.Position;
