@@ -49,8 +49,13 @@ internal sealed class PdfLexer
 
     // Operators and other keywords as shared strings, so the common ones are not allocated per token.
     private static readonly System.Collections.Generic.Dictionary<string, string> Keywords = BuildKeywords();
+#if NET9_0_OR_GREATER
     private static readonly System.Collections.Generic.Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> KeywordLookup =
         Keywords.GetAlternateLookup<ReadOnlySpan<char>>();
+#else
+    // .NET 8 has no alternate (span) lookup: keywords by the hash of their characters.
+    private static readonly SpanStringTable KeywordLookup = new(Keywords.Keys);
+#endif
 
     private static System.Collections.Generic.Dictionary<string, string> BuildKeywords()
     {
@@ -70,10 +75,13 @@ internal sealed class PdfLexer
     // Names repeat across a document (resource and font names): shared strings for short ones, in a
     // bounded table.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Names = new(StringComparer.Ordinal);
+#if NET9_0_OR_GREATER
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> NameLookup =
         Names.GetAlternateLookup<ReadOnlySpan<char>>();
+#endif
     private const int MaxSharedNameLength = 32, MaxSharedNames = 8192;
 
+#if NET9_0_OR_GREATER
     private static string NameString(ReadOnlySpan<char> text)
     {
         if (text.Length > MaxSharedNameLength)
@@ -85,6 +93,24 @@ internal sealed class PdfLexer
             Names.TryAdd(name, name);
         return name;
     }
+#else
+    // .NET 8 has no alternate (span) lookup: shared names by the hash of their characters; the first
+    // name with a hash keeps the slot, so a colliding name is allocated each time.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> NamesByHash = new();
+
+    private static string NameString(ReadOnlySpan<char> text)
+    {
+        if (text.Length > MaxSharedNameLength)
+            return new string(text);
+        int hash = string.GetHashCode(text);
+        if (NamesByHash.TryGetValue(hash, out var shared) && text.SequenceEqual(shared))
+            return shared;
+        var name = new string(text);
+        if (NamesByHash.Count < MaxSharedNames)
+            NamesByHash.TryAdd(hash, name);
+        return name;
+    }
+#endif
 
     public static bool IsWhitespace(byte b) =>
         b == 0x00 || b == 0x09 || b == 0x0A || b == 0x0C || b == 0x0D || b == 0x20;
@@ -443,3 +469,27 @@ internal sealed class PdfLexer
         return false;
     }
 }
+
+#if !NET9_0_OR_GREATER
+/// <summary>A fixed set of strings found by a span of their characters (.NET 8).</summary>
+internal sealed class SpanStringTable
+{
+    private readonly System.Collections.Generic.Dictionary<int, string[]> _byHash = new();
+
+    public SpanStringTable(System.Collections.Generic.IEnumerable<string> strings)
+    {
+        foreach (var group in strings.GroupBy(s => string.GetHashCode(s.AsSpan())))
+            _byHash[group.Key] = group.ToArray();
+    }
+
+    public bool TryGetValue(ReadOnlySpan<char> text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value)
+    {
+        if (_byHash.TryGetValue(string.GetHashCode(text), out var candidates))
+            foreach (var candidate in candidates)
+                if (text.SequenceEqual(candidate)) { value = candidate; return true; }
+        value = null;
+        return false;
+    }
+}
+
+#endif
