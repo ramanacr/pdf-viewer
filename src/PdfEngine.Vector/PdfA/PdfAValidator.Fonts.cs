@@ -174,13 +174,13 @@ internal sealed partial class PdfAChecker
             }
         }
 
-        // Unicode (P2 level U, 6.2.11.7): every shown code maps to Unicode.
+        // Unicode (PDF/A-2 and -3 levels U and A, 6.2.11.7.2; PDF/A-1 level A, 6.3.8): every shown code maps to Unicode.
         if (_unicode)
         {
             foreach (var (code, _) in codes)
             {
                 if (HasUnicode(pdfFont, code) || BuiltInUnicode(prepared, code)) continue;
-                Fail(null, "6.2.11.7", 1, $"{Cap(label)} shows code {code}, which has no Unicode value.", where);
+                Fail("6.3.8", "6.2.11.7.2", 1, $"{Cap(label)} shows code {code}, which has no Unicode value.", where);
                 break;
             }
         }
