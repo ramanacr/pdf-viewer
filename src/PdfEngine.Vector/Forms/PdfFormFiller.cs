@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -344,7 +344,7 @@ public static class PdfFormFiller
         return (resources, fontDict, da);
     }
 
-    private static void Frame(StringBuilder s, PdfFormWidget w, double width, double height)
+    internal static void Frame(StringBuilder s, PdfFormWidget w, double width, double height)
     {
         if (w.Background is { Length: > 0 } bg)
             s.Append(Colour(bg, fill: true)).Append($" 0 0 {F(width)} {F(height)} re f\n");
