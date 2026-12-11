@@ -1,0 +1,461 @@
+// Types of the PDF Viewer embed SDK (pdfviewer-embed): the View API, modelled on the Adobe PDF
+// Embed API. The reference is https://ramanacr.github.io/pdf-viewer/sdk/; these types follow it.
+// The headless engine has its own types: pdfviewer-embed/engine.
+
+// ---------------------------------------------------------------------------------------------
+// Enums (PdfViewer.View.Enum)
+// ---------------------------------------------------------------------------------------------
+
+export type EmbedMode = 'FULL_WINDOW' | 'SIZED_CONTAINER' | 'IN_LINE' | 'LIGHT_BOX';
+export type ViewMode = 'FIT_PAGE' | 'FIT_WIDTH' | 'TWO_COLUMN' | 'TWO_COLUMN_FIT_PAGE';
+export type CallbackType = 'EVENT_LISTENER' | 'SAVE_API';
+export type ApiResponseCode = 'SUCCESS' | 'FAIL';
+
+export type ErrorCode =
+    | 'INVALID_ARGUMENT'
+    | 'FILE_NOT_FOUND'
+    | 'HTTP_ERROR'
+    | 'NETWORK_ERROR'
+    | 'NOT_A_PDF'
+    | 'TOO_LARGE'
+    | 'PASSWORD_REQUIRED'
+    | 'WRONG_PASSWORD'
+    | 'CERTIFICATE_REQUIRED'
+    | 'ENCRYPTION_NOT_SUPPORTED'
+    | 'VIEWER_LOAD_FAILED'
+    | 'NO_DOCUMENT'
+    | 'NOT_ENABLED'
+    | 'SEARCH_ENDED'
+    | 'NOT_ALLOWED'
+    | 'CLOSED'
+    | 'VIEWER_ERROR';
+
+/** The events of registerCallback(EVENT_LISTENER, …). */
+export type EventType =
+    | 'DOCUMENT_OPEN'
+    | 'PAGE_VIEW'
+    | 'TEXT_COPY'
+    | 'TEXT_SEARCH'
+    | 'ZOOM_CHANGE'
+    | 'DOCUMENT_DOWNLOAD'
+    | 'DOCUMENT_PRINT'
+    | 'PREVIEW_ERROR'
+    | 'APP_RENDERING_DONE';
+
+/** The events of the annotation manager's registerEventListener. */
+export type AnnotationEventType =
+    | 'ANNOTATION_ADDED'
+    | 'ANNOTATION_UPDATED'
+    | 'ANNOTATION_DELETED'
+    | 'ANNOTATION_SELECTED'
+    | 'ANNOTATION_UNSELECTED'
+    | 'ANNOTATION_CLICKED';
+
+type EnumOf<T extends string> = { readonly [K in T]: K };
+
+export interface ViewEnums {
+    readonly CallbackType: EnumOf<CallbackType>;
+    readonly Events: EnumOf<EventType>;
+    readonly AnnotationEvents: EnumOf<AnnotationEventType>;
+    readonly ApiResponseCode: EnumOf<ApiResponseCode>;
+    readonly EmbedMode: EnumOf<EmbedMode>;
+    readonly ViewMode: EnumOf<ViewMode>;
+    readonly ErrorCode: EnumOf<ErrorCode>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------------------------
+
+/** Every failure of the SDK. `code` says why. */
+export declare class PdfViewerError extends Error {
+    constructor(code: ErrorCode, message: string, detail?: unknown);
+    readonly name: 'PdfViewerError';
+    readonly code: ErrorCode;
+    /** Extra facts, such as `{ status }` for HTTP_ERROR. */
+    readonly detail?: unknown;
+}
+
+// ---------------------------------------------------------------------------------------------
+// new View(options)
+// ---------------------------------------------------------------------------------------------
+
+export interface ViewOptions {
+    /** The id of the element that holds the viewer. */
+    divId: string;
+    /** Accepted; the viewer is in English only for now. Default 'en-US'. */
+    locale?: string;
+    /** Where the viewer files are. Default: the folder of the SDK script (from npm: the project's site). */
+    baseUrl?: string | URL;
+    /** A folder of the viewer's bundled fonts on the viewer's own origin. Default: fonts/ next to the viewer. */
+    fontBaseUrl?: string | URL;
+    /** What to do when the viewer has this page's origin: one console warning, or refuse. Default 'warn'. */
+    isolation?: 'warn' | 'require';
+    /** Draw pages in a Web Worker (preview). Default false. */
+    renderInWorker?: boolean;
+}
+
+// ---------------------------------------------------------------------------------------------
+// previewFile(file, config)
+// ---------------------------------------------------------------------------------------------
+
+/** The bytes of a PDF: an ArrayBuffer, a typed array or a Blob. */
+export type PdfBytes = ArrayBuffer | ArrayBufferView | Blob;
+
+export interface FileLocation {
+    url: string;
+    /** Request headers, such as Authorization. */
+    headers?: ReadonlyArray<{ key: string; value: string }>;
+    /** 'include' sends cookies to another origin. Default: same-origin. */
+    credentials?: 'include' | 'same-origin';
+    /** false reads the file whole even when the server answers range requests. Default true. */
+    rangeRequests?: boolean;
+}
+
+/** Adobe-style range reading through your own functions (with content.promise). */
+export interface LinearizationInfo {
+    getInfo(): Promise<{ fileSize: number }> | { fileSize: number };
+    /** The start of the file: the bytes, or { buffer, start }. */
+    getInitialBuffer?(): Promise<ArrayBuffer | ArrayBufferView | { buffer: ArrayBuffer | ArrayBufferView; start: number }>;
+    /** `end` is inclusive, as in an HTTP Range header. */
+    getFileBufferRanges(ranges: Array<{ start: number; end: number }>): Promise<{ bufferList: Array<ArrayBuffer | ArrayBufferView | Blob> } | Array<ArrayBuffer | ArrayBufferView | Blob>>;
+}
+
+export type FileContent =
+    | { location: FileLocation }
+    | { promise: Promise<PdfBytes>; linearizationInfo?: LinearizationInfo }
+    | { arrayBuffer: PdfBytes };
+
+export interface FileMetaData {
+    /** Shown in the viewer and used for Download and Save. Default 'document.pdf'. */
+    fileName?: string;
+    /** Comes back in getPDFMetadata() and as target.source of annotations. */
+    id?: string;
+    /** true removes the annotation tools and form filling. */
+    hasReadOnlyAccess?: boolean;
+}
+
+export interface PreviewFile {
+    content: FileContent;
+    metaData?: FileMetaData;
+}
+
+export interface PreviewConfig {
+    embedMode?: EmbedMode;
+    defaultViewMode?: ViewMode;
+    showDownloadPDF?: boolean;
+    showPrintPDF?: boolean;
+    showZoomControl?: boolean;
+    showBookmarks?: boolean;
+    showThumbnails?: boolean;
+    showFullScreen?: boolean;
+    showAnnotationTools?: boolean;
+    enableAnnotationAPIs?: boolean;
+    includePDFAnnotations?: boolean;
+    enableFormFilling?: boolean;
+    downloadWithAnnotations?: boolean;
+    printWithAnnotations?: boolean;
+    focusOnRendering?: boolean;
+    exitPDFViewerType?: 'CLOSE' | 'RETURN';
+    enableSearchAPIs?: boolean;
+    theme?: 'system' | 'light' | 'dark';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------------------------
+
+export interface EventDataMap {
+    DOCUMENT_OPEN: { fileName: string; numPages: number };
+    PAGE_VIEW: { pageNumber: number };
+    TEXT_COPY: { copiedText: string };
+    TEXT_SEARCH: { searchedText: string };
+    /** 1 is 100 %. */
+    ZOOM_CHANGE: { zoom: number };
+    DOCUMENT_DOWNLOAD: { fileName: string };
+    DOCUMENT_PRINT: { fileName: string };
+    PREVIEW_ERROR: { code: ErrorCode; message: string };
+    APP_RENDERING_DONE: { pageNumber: number; ms: number; bytesRead: number; fileSize: number; ranged: boolean };
+}
+
+/** An event; narrow it by `type` to get its data. */
+export type ViewerEvent = { [K in EventType]: { type: K; data: EventDataMap[K] } }[EventType];
+
+export interface ListenOptions<T extends string> {
+    /** The events to hear. Left out or empty: every event. */
+    listenOn?: ReadonlyArray<T>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saving (SAVE_API)
+// ---------------------------------------------------------------------------------------------
+
+export interface SaveOptions {
+    /** Seconds between autosaves when something changed; 0 (default) is never; at most 86400. */
+    autoSaveFrequency?: number;
+    /** Save when the viewer loses the focus with unsaved changes. Default false. */
+    enableFocusPolling?: boolean;
+    /** Show the Save button. Default true. */
+    showSaveButton?: boolean;
+}
+
+export interface SaveMetaData {
+    fileName: string;
+    id?: string;
+}
+
+export type SaveReason = 'button' | 'shortcut' | 'autosave' | 'focus';
+
+export interface SaveResult {
+    code: ApiResponseCode;
+    /** A new fileName renames the file in the viewer. */
+    data?: { metaData?: Partial<SaveMetaData> };
+}
+
+/** content is the PDF with the reader's changes, as an incremental update of the file given. */
+export type SaveHandler = (metaData: SaveMetaData, content: ArrayBuffer, options: { reason: SaveReason }) => SaveResult | Promise<SaveResult>;
+
+// ---------------------------------------------------------------------------------------------
+// The viewer object and its APIs
+// ---------------------------------------------------------------------------------------------
+
+export interface PDFMetadata {
+    numPages: number;
+    pdfTitle: string | null;
+    author: string | null;
+    subject: string | null;
+    keywords: string | null;
+    creator: string | null;
+    producer: string | null;
+    /** "YYYY-MM-DDTHH:mm:ss" as written in the file, or null. */
+    creationDate: string | null;
+    modDate: string | null;
+    pdfVersion: string;
+    isEncrypted: boolean;
+    isTagged: boolean;
+    canCopy: boolean;
+    canPrint: boolean;
+    wasRepaired: boolean;
+    isSigned: boolean;
+    /** The certification signature's DocMDP level, or null. */
+    certificationLevel: 1 | 2 | 3 | null;
+    fileSize: number;
+    fileName: string;
+    id: string | null;
+}
+
+export interface SearchResult {
+    /** index counts from 1 over the whole document. */
+    currentResult: { pageNumber: number; index: number };
+    totalResults: number;
+    status: 'IN_PROGRESS' | 'COMPLETED';
+}
+
+export interface SearchObject {
+    onResultsUpdate(callback: (result: SearchResult) => void): Promise<boolean>;
+    next(): Promise<void>;
+    previous(): Promise<void>;
+    clear(): Promise<void>;
+}
+
+export interface ZoomAPIs {
+    /** Resolves with the new zoom (1 is 100 %). */
+    zoomIn(): Promise<number>;
+    zoomOut(): Promise<number>;
+    setZoomLevel(level: number): Promise<number>;
+    getZoomLimits(): Promise<{ minZoom: number; maxZoom: number }>;
+}
+
+export interface ViewerAPIs {
+    getPDFMetadata(): Promise<PDFMetadata>;
+    getCurrentPage(): Promise<number>;
+    /** x and y are PDF points from the top-left of the page as shown (Adobe's are from the bottom-left). */
+    gotoLocation(pageNumber: number, x?: number, y?: number): Promise<void>;
+    getSelectedContent(): Promise<{ type: 'text'; data: string }>;
+    getZoomAPIs(): ZoomAPIs;
+    /** Needs enableSearchAPIs: true. */
+    search(term: string): Promise<SearchObject>;
+}
+
+/** What previewFile resolves with: the APIs of one open document. */
+export interface Viewer {
+    getAPIs(): Promise<ViewerAPIs>;
+    /** Needs enableAnnotationAPIs: true. */
+    getAnnotationManager(): Promise<AnnotationManager>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Annotations
+// ---------------------------------------------------------------------------------------------
+
+export type AnnotationSubtype =
+    | 'highlight' | 'underline' | 'strikeout'
+    | 'note' | 'freetext' | 'ink'
+    | 'square' | 'circle' | 'line' | 'polygon' | 'polyline'
+    | 'stamp';
+
+/** ISO 32000-2 Table 179. */
+export type LineEnding =
+    | 'None' | 'Square' | 'Circle' | 'Diamond' | 'OpenArrow' | 'ClosedArrow'
+    | 'Butt' | 'ROpenArrow' | 'RClosedArrow' | 'Slash';
+
+export type StandardStampName =
+    | 'Approved' | 'SBCompleted' | 'Confidential' | 'Draft' | 'Final' | 'ForComment'
+    | 'ForPublicRelease' | 'SBInformationOnly' | 'NotApproved' | 'NotForPublicRelease'
+    | 'SBPreliminaryResults' | 'Received' | 'SBReviewed' | 'SBRevised' | 'SBVoid'
+    | 'Expired' | 'TopSecret' | 'AsIs' | 'Experimental' | 'Sold' | 'Departmental';
+
+/** PDF points in the page's user space: origin at the lower left, y up. */
+export interface AnnotationSelector {
+    /** The page, counted from 0. */
+    node: { index: number };
+    subtype: AnnotationSubtype;
+    boundingBox?: [number, number, number, number];
+    /** Text markup: 8 numbers per quadrilateral. */
+    quadPoints?: number[];
+    /** Ink: one array of x, y pairs per stroke. */
+    inkList?: number[][];
+    /** Line: its two points; polygon and polyline: the vertices. */
+    vertices?: number[];
+    /** Line and polyline: start and end. */
+    lineEndings?: [LineEnding, LineEnding];
+    /** Freetext callout: the spot it points to first. */
+    callout?: number[];
+    calloutEnding?: LineEnding;
+    /** Stamp: a standard name, or 'Custom' for a stamp from addCustomStamp. */
+    stampName?: StandardStampName | 'Custom';
+    /** Stamps: true for a custom stamp (read only). */
+    customStamp?: boolean;
+    /** With getAnnotations({ includeCustomStampData: true }): the one-page PDF that draws it, base64. */
+    customStampData?: { kind: 'image' | 'page'; mimeType: 'application/pdf'; data: string };
+    /** #RRGGBB. */
+    strokeColor?: string;
+    fillColor?: string;
+    /** Dash and gap lengths in points; null or [] for a solid line. */
+    dashPattern?: number[] | null;
+    strokeWidth?: number;
+    opacity?: number;
+    fontSize?: number;
+}
+
+export interface AnnotationCreator {
+    type: 'Person';
+    name: string;
+}
+
+interface AnnotationBase {
+    /** 1 to 200 characters; made when missing. */
+    id?: string;
+    type: 'Annotation';
+    bodyValue?: string;
+    creator?: AnnotationCreator;
+    /** ISO 8601; made when missing. */
+    created?: string;
+    modified?: string;
+}
+
+/** An annotation on a page. */
+export interface PageAnnotation extends AnnotationBase {
+    motivation?: 'highlighting' | 'commenting';
+    target: { source?: string; selector: AnnotationSelector };
+}
+
+/** A reply to another annotation, or a review status (a reply with `status`). */
+export interface ReplyAnnotation extends AnnotationBase {
+    motivation: 'replying';
+    /** The id of the annotation it answers. */
+    target: string;
+    status?: { state: string; stateModel: string };
+}
+
+export type Annotation = PageAnnotation | ReplyAnnotation;
+
+/** An annotation as the viewer keeps it: id, author and dates are always there. */
+export type StoredAnnotation = Annotation & { id: string; created: string; modified: string };
+
+export interface AnnotationFilter {
+    annotationIds?: string[];
+    /** Pages from 1. */
+    pageRange?: { startPage: number; endPage: number };
+}
+
+export interface GetAnnotationsFilter extends AnnotationFilter {
+    includeCustomStampData?: boolean;
+}
+
+export interface AnnotationManagerConfig {
+    showToolbar?: boolean;
+    showCommentsPanel?: boolean;
+    downloadWithAnnotations?: boolean;
+    printWithAnnotations?: boolean;
+    /** The author of the reader's new annotations. Default 'Guest'. */
+    authorName?: string;
+}
+
+export interface CustomStampOptions {
+    /** A PNG or JPEG picture, or a PDF. */
+    data: PdfBytes;
+    /** The page to stamp, from 1. Default 1. */
+    pageNumber?: number | null;
+    /** The box it is fitted in, keeping its shape. Default: centred, 2 inches across. */
+    boundingBox?: [number, number, number, number];
+    /** For a PDF: the page to use, from 1. Default 1. */
+    sourcePage?: number | null;
+}
+
+export interface AnnotationEvent {
+    type: AnnotationEventType;
+    data: StoredAnnotation;
+}
+
+export interface AnnotationManager {
+    /** 1 to 1000 annotations, all or none. */
+    addAnnotations(list: Annotation[]): Promise<StoredAnnotation[]>;
+    getAnnotations(filter?: GetAnnotationsFilter): Promise<StoredAnnotation[]>;
+    selectAnnotation(id: string): Promise<StoredAnnotation>;
+    unselectAnnotation(): Promise<void>;
+    /** Replaces the annotation with the same id. */
+    updateAnnotation(annotation: Annotation & { id: string }): Promise<StoredAnnotation>;
+    /** {} deletes every annotation. Resolves with the deleted ones, replies too. */
+    deleteAnnotations(filter: AnnotationFilter): Promise<StoredAnnotation[]>;
+    setConfig(config: AnnotationManagerConfig): Promise<void>;
+    addCustomStamp(options: CustomStampOptions): Promise<StoredAnnotation>;
+    /** The annotations as an XFDF document. */
+    exportXfdf(): Promise<string>;
+    /** Resolves with the annotations added. */
+    importXfdf(xml: string): Promise<StoredAnnotation[]>;
+    registerEventListener(handler: (event: AnnotationEvent) => void, options?: ListenOptions<AnnotationEventType>): void;
+}
+
+// ---------------------------------------------------------------------------------------------
+// View
+// ---------------------------------------------------------------------------------------------
+
+/** One viewer in one element of the page. */
+export declare class View {
+    static readonly Enum: ViewEnums;
+
+    constructor(options: ViewOptions);
+
+    registerCallback(type: 'EVENT_LISTENER', handler: (event: ViewerEvent) => void, options?: ListenOptions<EventType>): void;
+    registerCallback(type: 'SAVE_API', handler: SaveHandler, options?: SaveOptions): void;
+
+    /** Resolves when the document is open; rejects with a PdfViewerError. */
+    previewFile(file: PreviewFile, config?: PreviewConfig): Promise<Viewer>;
+
+    /** Removes the viewer from the page. The View can show a file again afterwards. */
+    destroy(): void;
+}
+
+/** The SDK's version, as in package.json. */
+export declare const version: string;
+
+export interface PdfViewerNamespace {
+    readonly View: typeof View;
+    readonly PdfViewerError: typeof PdfViewerError;
+    readonly version: string;
+    readonly protocolVersion: number;
+}
+
+declare const PdfViewer: PdfViewerNamespace;
+export default PdfViewer;

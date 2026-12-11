@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false,
+    "types": [],
+    "paths": {
+      "pdfviewer-embed": ["../../../packages/pdfviewer-embed/index.d.ts"],
+      "pdfviewer-embed/engine": ["../../../packages/pdfviewer-embed/engine.d.ts"],
+      "pdfviewer-embed/script": ["../../../packages/pdfviewer-embed/script.d.ts"]
+    }
+  },
+  "include": ["*.ts"]
+}

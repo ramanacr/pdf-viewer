@@ -136,6 +136,20 @@ is not pinned by it. For production:
 3. Send a `frame-ancestors` header for the viewer (see [Who can frame the viewer](#who-can-frame-the-viewer)).
 4. Load the SDK script with `integrity`, the hash of your copy.
 
+## TypeScript
+
+The npm package has types for the whole API (`pdfviewer-embed`), the headless engine
+(`pdfviewer-embed/engine`) and the classic script's global `PdfViewer`
+(`pdfviewer-embed/script`). An event is narrowed by its `type`:
+
+```ts
+import { View, type ViewerEvent } from 'pdfviewer-embed';
+
+view.registerCallback('EVENT_LISTENER', (event: ViewerEvent) => {
+  if (event.type === 'PAGE_VIEW') console.log(event.data.pageNumber);   // a number
+});
+```
+
 ## `new PdfViewer.View(options)`
 
 | Option | Meaning |
@@ -1093,8 +1107,8 @@ then a stable API. Each version below is an npm release; plans can change, and d
 promised. Until 1.0 a minor version can change the API, and the changelog says how.
 
 ### 0.5: foundation
-- TypeScript types for the whole `View` API: configuration, callbacks, events, the APIs and the
-  annotation JSON (today only the headless engine has types).
+- Done: TypeScript types for the whole `View` API: configuration, callbacks, events, the APIs and
+  the annotation JSON (see [TypeScript](#typescript)).
 - Tests in a real browser of the SDK and the viewer together: each embed mode, the events and
   the APIs, run in CI.
 - A changelog for the package, and a rule for which SDK versions work with which viewer.

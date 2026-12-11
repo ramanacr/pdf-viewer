@@ -38,6 +38,10 @@ view.previewFile(
   { embedMode: 'SIZED_CONTAINER' });
 ```
 
+TypeScript types are included for the whole API: the `View` options, `previewFile` file and
+config, events (narrowed by `type`), the viewer APIs, the annotation manager and the annotation
+JSON.
+
 Your page must be served over `http` or `https`. The package works only in a browser; with
 server-side rendering, import it in client code only.
 
