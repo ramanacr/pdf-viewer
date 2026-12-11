@@ -24,7 +24,9 @@ namespace PdfEngine.Vector.PdfA;
 public sealed class PdfAConversionOptions
 {
     /// <summary>
-    /// PDF/A-2b (default), PDF/A-3b or PDF/A-1b. PDF/A-1b does not allow transparency: with a
+    /// PDF/A-2b (default), PDF/A-3b or PDF/A-1b, the U levels of PDF/A-2 and -3, or the A levels
+    /// (<see cref="PdfAFlavor.A1a"/>, <see cref="PdfAFlavor.A2a"/>, <see cref="PdfAFlavor.A3a"/>): an
+    /// untagged document is then tagged first (<see cref="Tagging"/>). PDF/A-1 does not allow transparency: with a
     /// <see cref="Rasterizer"/> it is flattened, otherwise such a document is refused.
     /// </summary>
     public PdfAFlavor Flavor { get; init; } = PdfAFlavor.A2b;
@@ -38,6 +40,8 @@ public sealed class PdfAConversionOptions
     public byte[]? CmykProfile { get; init; }
     /// <summary>Builds a normal appearance for an annotation that has none (drawn as Acrobat draws it); null removes such annotations instead.</summary>
     public Func<PdfDictionary, PdfObjectResolver, Func<PdfObject, int>, PdfStream?>? AnnotationAppearance { get; init; } = Annotations.PdfAnnotationAppearances.Generate;
+    /// <summary>How an untagged document is tagged for level A (PDF/A-1a, -2a, -3a); null uses the defaults. A tagged document keeps its tags.</summary>
+    public Accessibility.PdfAutoTagOptions? Tagging { get; init; }
 }
 
 public sealed class PdfAConversionResult
@@ -59,7 +63,7 @@ public sealed class PdfAConversionRefusedException : PdfVectorException
 }
 
 /// <summary>
-/// Converts a document to PDF/A-2b, -3b or -1b: a complete rewrite (no earlier revisions, no
+/// Converts a document to PDF/A-2b, -3b or -1b (or level U or A): a complete rewrite (no earlier revisions, no
 /// encryption) that keeps every page's appearance. Fonts that are not embedded are embedded from
 /// the installed fonts; an sRGB output intent (generated, not shipped) is added and device colour
 /// is given default colour spaces; XMP metadata is rebuilt from the valid existing properties and
@@ -80,7 +84,7 @@ public static class PdfAConverter
         var changes = new Dictionary<string, int>(StringComparer.Ordinal);
         byte[] bytes = original;
         var doc = document;
-        PdfVectorDocument? regenerated = null, flattened = null;
+        PdfVectorDocument? regenerated = null, flattened = null, tagged = null;
         PdfFlatteningReport? flattening = null;
         try
         {
@@ -89,6 +93,16 @@ public static class PdfAConverter
                 bytes = withAppearances.Bytes;
                 regenerated = doc = PdfVectorDocument.Open(new PdfMemoryByteSource(bytes), document.FilePath);
                 changes[$"Generated appearances for {withAppearances.Count} form field widget(s)"] = 1;
+            }
+            // Level A: an untagged document is tagged first (headings, paragraphs, lists, tables, figures, reading order).
+            if (options.Flavor.Level == PdfAConformance.A && !Accessibility.PdfAutoTagger.IsTagged(doc))
+            {
+                var tagging = Accessibility.PdfAutoTagger.Tag(doc, options.Tagging);
+                if (!tagging.Succeeded || tagging.Bytes == null)
+                    throw new PdfAConversionRefusedException($"{options.Flavor} needs a tagged document, and this one could not be tagged: {tagging.Message}");
+                bytes = tagging.Bytes;
+                tagged = doc = PdfVectorDocument.Open(new PdfMemoryByteSource(bytes), document.FilePath);
+                changes[$"Tagged the document ({tagging.Summary.Headings} heading(s), {tagging.Summary.Paragraphs} paragraph(s), {tagging.Summary.Lists} list(s))"] = 1;
             }
             var source = PdfAValidator.Validate(doc, bytes, options.Flavor);
             // PDF/A-1b: transparency is flattened when the pages can be drawn (and no hidden layer would show).
@@ -141,6 +155,7 @@ public static class PdfAConverter
         finally
         {
             flattened?.Dispose();
+            tagged?.Dispose();
             regenerated?.Dispose();
         }
     }
@@ -238,6 +253,8 @@ public static class PdfAConverter
         private PdfIndirectRef? _srgb, _cmyk;
         private bool _needDefaultRgb, _needDefaultCmyk, _cmykIntent;
         private readonly int _part;
+        /// <summary>The conformance letter: B, U or A.</summary>
+        private readonly string _level;
 
         public Conversion(PdfVectorDocument doc, PdfAConversionOptions options, PdfAReport source, Dictionary<string, int> changes)
         {
@@ -250,6 +267,7 @@ public static class PdfAConverter
             _fonts = options.Fonts ?? SystemFontCatalog.Installed;
             _next = PdfIncrementalWriter.NextObjectNumber(doc);
             _part = options.Flavor.Part;
+            _level = options.Flavor.Level.ToString();
         }
 
         private void Changed(string what) => _changes[what] = _changes.TryGetValue(what, out int n) ? n + 1 : 1;
@@ -748,6 +766,15 @@ public static class PdfAConverter
             // PDF/A-1 has no optional content; what remains of it is shown (a document with hidden layers was refused).
             if (_part == 1) { if (e.Remove("OCProperties")) Changed("Removed optional content (PDF/A-1 does not have it)"); }
             else if (_r.Resolve(e.GetValueOrDefault("OCProperties")) is PdfDictionary oc) e["OCProperties"] = FixOptionalContent(oc);
+            // Level A: a tagged document says so (6.8.2.2, 6.7.2.2).
+            if (_level == "A" && _r.Resolve(e.GetValueOrDefault("StructTreeRoot")) is PdfDictionary
+                && !(_r.Resolve(e.GetValueOrDefault("MarkInfo")) is PdfDictionary mi && _r.Resolve(mi["Marked"]) is PdfBoolean { Value: true }))
+            {
+                var markInfo = _r.Resolve(e.GetValueOrDefault("MarkInfo")) is PdfDictionary oldMarkInfo ? new Dictionary<string, PdfObject>(oldMarkInfo.Entries) : new Dictionary<string, PdfObject>();
+                markInfo["Marked"] = PdfBoolean.True;
+                e["MarkInfo"] = new PdfDictionary(markInfo);
+                Changed("Marked the document as tagged (/MarkInfo /Marked true)");
+            }
             // Metadata.
             var info = _r.Resolve(_doc.XrefTable.Trailer?["Info"]) as PdfDictionary;
             var old = _r.Resolve(e.GetValueOrDefault("Metadata")) is PdfStream ms && DecodeBytes(ms) is { } md ? XmpPacket.Parse(md) : null;
@@ -756,7 +783,7 @@ public static class PdfAConverter
             {
                 ["Type"] = new PdfName("Metadata"), ["Subtype"] = new PdfName("XML"),
             }, packet)));
-            Changed($"Wrote PDF/A-{_part}B identification and metadata (XMP)");
+            Changed($"Wrote PDF/A-{_part}{_level} identification and metadata (XMP)");
         }
 
         private PdfDictionary FixOptionalContent(PdfDictionary oc)
@@ -884,7 +911,7 @@ public static class PdfAConverter
             Set(XmpSchemas.Xmp, "xmp", "ModifyDate", XmpWriter.Simple(now));
             Set(XmpSchemas.Xmp, "xmp", "MetadataDate", XmpWriter.Simple(now));
             Set(XmpSchemas.PdfaId, "pdfaid", "part", XmpWriter.Simple(_part.ToString(CultureInfo.InvariantCulture)));
-            Set(XmpSchemas.PdfaId, "pdfaid", "conformance", XmpWriter.Simple("B"));
+            Set(XmpSchemas.PdfaId, "pdfaid", "conformance", XmpWriter.Simple(_level));
             _modifyDate = PdfDate(instant);
             return XmpWriter.Write(props);
         }

@@ -133,6 +133,11 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
 - **Form fields.** `PdfFormDesigner.AddFields` creates text fields, check boxes, radio groups, combo
   boxes, list boxes and signature fields, with appearance streams for each state, and creates the
   form when the document has none. Fill them afterwards with `PdfFormFiller`.
+- **PDF/A level A.** `PdfAFlavor.A1a`, `A2a` and `A3a`. `PdfAValidator` checks the tagged-structure
+  rules (marked content, a structure tree, standard or mapped structure types, language tags), and
+  `PdfAConverter` tags an untagged document first (`PdfAConversionOptions.Tagging`). Converting to a
+  U level now claims U in the metadata (before: B). The Unicode rule of PDF/A-2 and -3 is reported as
+  `6.2.11.7.2-1`, veraPDF's number (before: `6.2.11.7-1`).
 
 ## Changes in 1.0
 
