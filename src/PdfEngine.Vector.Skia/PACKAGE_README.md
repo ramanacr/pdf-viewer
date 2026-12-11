@@ -33,6 +33,10 @@ await save.ExportPagesToTiffAsync(editable, "out/input.tif", 1, editable.PageCou
 
 `PdfPageImageEncoder` encodes a `RenderedPage` that you rendered yourself.
 
+For SVG, call `pages.ExportPagesToSvgAsync(editable, "out", "input", 1, editable.PageCount)`. Text
+becomes glyph outlines. A page with transparency groups, soft masks or blend modes is written as one
+embedded picture, so that it looks the same.
+
 SkiaSharp brings the native Skia library for Windows and macOS. On Linux, add
 `SkiaSharp.NativeAssets.Linux` (3.116.1); for WebAssembly or Android, the matching
 `SkiaSharp.NativeAssets.*` package. Fonts that a PDF does not embed are taken from the installed

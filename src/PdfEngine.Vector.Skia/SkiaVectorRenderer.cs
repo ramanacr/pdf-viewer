@@ -43,7 +43,7 @@ public sealed record SkiaRenderResult(
 /// a larger page or region, or a buffer the process cannot allocate, is refused with a
 /// <see cref="PdfResourceLimitException"/> (<c>LimitName</c> <c>"MaxRenderPixelCount"</c>).
 /// </remarks>
-public sealed class SkiaVectorRenderer : IPdfVectorRenderer
+public sealed partial class SkiaVectorRenderer : IPdfVectorRenderer
 {
     private readonly SkiaResources _res;
     private readonly SemaphoreSlim _gate = new(1, 1);
