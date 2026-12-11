@@ -264,11 +264,13 @@ public sealed class PdfVectorDocument : IPdfVectorDocument
         _limits = limits;
         _interpreter = new PdfContentInterpreter(_resolver, new PdfEngine.Vector.Fonts.PdfFontResolver(_resolver, _limits), _limits)
         {
-            HiddenOptionalContentGroups = ResolveHiddenOptionalContent(catalog, resolver),
+            HiddenOptionalContentGroups = _hiddenLayers,
             WidgetAppearance = GeneratedWidgetAppearance,
             HiddenAnnotation = n => _hiddenAnnotations.Contains(n),
         };
         _displayListCache = new DisplayListCache(limits.MaxCachedDisplayListCommands);
+        _defaultHiddenLayers = ResolveHiddenOptionalContent(catalog, resolver);
+        _hiddenLayers.Set(_defaultHiddenLayers);
 
         // A lazy tree finds its pages when they are asked for: none are read here.
         for (int i = 0; !pageTree.IsLazy && i < pageTree.Pages.Count; i++)
@@ -520,6 +522,64 @@ public sealed class PdfVectorDocument : IPdfVectorDocument
     }
 
     private volatile IReadOnlySet<int> _hiddenAnnotations = new HashSet<int>();
+
+    // ------------------------------------------------------------------ layers (optional content)
+
+    private readonly LayerSet _hiddenLayers = new();
+    private readonly IReadOnlySet<PdfDictionary>? _defaultHiddenLayers;
+
+    /// <summary>
+    /// Whether the layer (optional content group) with object number <paramref name="layer"/> is
+    /// drawn now: as the default configuration says, unless <see cref="SetLayerVisible"/> changed it.
+    /// </summary>
+    public bool IsLayerVisible(int layer) =>
+        _resolver.Resolve(layer) is not PdfDictionary group || !_hiddenLayers.Contains(group);
+
+    /// <summary>
+    /// Shows or hides a layer (optional content group) in this document's display lists, as a
+    /// viewer's layer panel does; the file is not changed. Content in the layer and annotations
+    /// with it as /OC follow. Returns false when nothing changed (no such layer, or already so).
+    /// To change what the file shows by default, use <see cref="Services.PdfLayers.SetDefaultVisibility"/>.
+    /// </summary>
+    public bool SetLayerVisible(int layer, bool visible)
+    {
+        ThrowIfDisposed();
+        if (_resolver.Resolve(layer) is not PdfDictionary group || group.GetName("Type") != "OCG") return false;
+        var next = new HashSet<PdfDictionary>(_hiddenLayers.Current, ReferenceEqualityComparer.Instance);
+        if (!(visible ? next.Remove(group) : next.Add(group))) return false;
+        _hiddenLayers.Set(next);
+        _displayListCache.Clear();
+        return true;
+    }
+
+    /// <summary>Shows the layers as the document's default configuration does, undoing <see cref="SetLayerVisible"/>.</summary>
+    public void ResetLayerVisibility()
+    {
+        ThrowIfDisposed();
+        _hiddenLayers.Set(_defaultHiddenLayers);
+        _displayListCache.Clear();
+    }
+
+    /// <summary>The hidden groups, replaced as a whole so that a page being drawn sees one state.</summary>
+    private sealed class LayerSet : IReadOnlySet<PdfDictionary>
+    {
+        private static readonly IReadOnlySet<PdfDictionary> Empty = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        private volatile IReadOnlySet<PdfDictionary> _current = Empty;
+
+        public IReadOnlySet<PdfDictionary> Current => _current;
+        public void Set(IReadOnlySet<PdfDictionary>? groups) => _current = groups ?? Empty;
+
+        public int Count => _current.Count;
+        public bool Contains(PdfDictionary item) => _current.Contains(item);
+        public bool IsProperSubsetOf(IEnumerable<PdfDictionary> other) => _current.IsProperSubsetOf(other);
+        public bool IsProperSupersetOf(IEnumerable<PdfDictionary> other) => _current.IsProperSupersetOf(other);
+        public bool IsSubsetOf(IEnumerable<PdfDictionary> other) => _current.IsSubsetOf(other);
+        public bool IsSupersetOf(IEnumerable<PdfDictionary> other) => _current.IsSupersetOf(other);
+        public bool Overlaps(IEnumerable<PdfDictionary> other) => _current.Overlaps(other);
+        public bool SetEquals(IEnumerable<PdfDictionary> other) => _current.SetEquals(other);
+        public IEnumerator<PdfDictionary> GetEnumerator() => _current.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
     private int _hiddenVersion;
 
     /// <summary>The annotations (by object number) the screen display lists leave out.</summary>

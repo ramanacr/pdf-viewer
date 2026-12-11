@@ -142,6 +142,11 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   `PdfAConverter` tags an untagged document first (`PdfAConversionOptions.Tagging`). Converting to a
   U level now claims U in the metadata (before: B). The Unicode rule of PDF/A-2 and -3 is reported as
   `6.2.11.7.2-1`, veraPDF's number (before: `6.2.11.7-1`).
+- **Layers.** `PdfLayers` (`PdfEngine.Vector.Services`) reads the layers (optional content groups)
+  with their default visibility, lock and the layer panel's order, and in a `PdfUpdate` adds a layer,
+  renames it, sets whether it shows by default, and draws new content in it. On screen,
+  `PdfVectorDocument.SetLayerVisible` and `ResetLayerVisibility` show or hide a layer without changing
+  the file.
 
 ## Changes in 1.0
 
