@@ -1099,6 +1099,32 @@ providers: [{ provide: STAR_DOCUMENT_RENDERER, useFactory: () => new PdfEngineRe
 - Range loading: a URL is fetched whole before the first page is drawn (the viewer reads large files by ranges; see [Large files](#large-files)).
 - Text runs with their positions (`textContent` gives plain text).
 
+## Versions and compatibility
+
+Your page installs the SDK. The SDK frames the viewer from `baseUrl`, and the viewer can be newer
+or older than the SDK. Each npm release is listed in the
+[changelog](https://github.com/ramanacr/pdf-viewer/blob/main/packages/pdfviewer-embed/CHANGELOG.md).
+
+The SDK and the viewer talk a versioned protocol (`PdfViewer.protocolVersion`, 1 today). These
+rules hold within a protocol version:
+
+- **A newer viewer works with every older SDK.** The protocol only grows: new methods, new
+  arguments, new events, new error codes. A viewer never drops or renames a message, method,
+  event or error code, or changes what one means. A test checks every viewer change against a list
+  of the whole protocol (`tests/sdk/protocol-v1.json`).
+- **A newer SDK needs a viewer at least as new.** An older viewer answers a method it does not
+  know with `INVALID_ARGUMENT` ("Unknown method."), and does not fire newer events. Where the SDK
+  can do without a feature, the viewer announces the feature when it starts, and the SDK uses it
+  only then (range loading works this way).
+- **Upgrade order.** If you host the viewer yourself, deploy the new viewer first, then the new
+  SDK. The viewer at `https://ramanacr.github.io/pdf-viewer/demo/` is built from `main` and is
+  never older than the latest SDK release.
+- **A new protocol version** comes only with a new major version of the SDK. The viewer would
+  then keep answering protocol 1 until SDK 2.0 at the earliest.
+
+Until 1.0, a minor version of the SDK can still change its JavaScript API (not the protocol), and
+the changelog says how. From 1.0, the JavaScript API follows semantic versioning too.
+
 ## Roadmap to 1.0
 
 The goal of 1.0: everything the Adobe PDF Embed API offers (except analytics and the client ID,
@@ -1111,7 +1137,9 @@ promised. Until 1.0 a minor version can change the API, and the changelog says h
   the annotation JSON (see [TypeScript](#typescript)).
 - Done: tests in a real browser (Chromium) of the SDK and the viewer together: each embed mode,
   the events and the APIs, run in CI (`tests/sdk/e2e`).
-- A changelog for the package, and a rule for which SDK versions work with which viewer.
+- Done: a [changelog](https://github.com/ramanacr/pdf-viewer/blob/main/packages/pdfviewer-embed/CHANGELOG.md)
+  for the package, and a rule for which SDK versions work with which viewer (see
+  [versions and compatibility](#versions-and-compatibility)).
 
 ### 0.6: the rest of the Adobe PDF Embed API
 - APIs: `getPageZoom`, `enableTextSelection`, bookmarks (list them, go to one) and file

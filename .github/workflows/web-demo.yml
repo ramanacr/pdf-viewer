@@ -81,7 +81,7 @@ jobs:
         # ES modules in .js files: checked as modules on any Node version.
         node --input-type=module --check < publish/web/wwwroot/js/text-edit.js
         node --input-type=module --check < publish/web/wwwroot/js/text-input.js
-        node --test tests/sdk/embed-range.test.mjs tests/sdk/embed-fonts.test.mjs tests/sdk/font-base.test.mjs tests/sdk/pointer-gesture.test.mjs tests/sdk/text-input.test.mjs tests/sdk/engine.test.mjs
+        node --test tests/sdk/embed-range.test.mjs tests/sdk/embed-fonts.test.mjs tests/sdk/font-base.test.mjs tests/sdk/pointer-gesture.test.mjs tests/sdk/text-input.test.mjs tests/sdk/engine.test.mjs tests/sdk/protocol.test.mjs
 
     # The embed SDK end to end, in Chromium: a host page on one origin embeds this published
     # viewer from another and drives the public API (tests/sdk/e2e). Playwright is pinned and not

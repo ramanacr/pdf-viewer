@@ -33,7 +33,7 @@ test("the engine entry exports the headless engine, with the project's site as i
 });
 
 test('the package lists only its own files', () => {
-    assert.deepEqual([...pkg.files].sort(), ['LICENSE', 'README.md', 'engine.d.ts', 'engine.mjs', 'index.d.ts', 'index.mjs', 'pdfviewer-embed.js', 'pdfviewer-engine.mjs', 'script.d.ts']);
+    assert.deepEqual([...pkg.files].sort(), ['CHANGELOG.md', 'LICENSE', 'README.md', 'engine.d.ts', 'engine.mjs', 'index.d.ts', 'index.mjs', 'pdfviewer-embed.js', 'pdfviewer-engine.mjs', 'script.d.ts']);
     assert.equal(pkg.license, 'MIT');
     assert.equal(pkg.repository.directory, 'packages/pdfviewer-embed');
 });
