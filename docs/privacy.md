@@ -61,7 +61,7 @@ document. Nothing of this leaves your computer, and deleting that folder removes
   cookies and no third-party requests: the app and its fonts come from the demo's own site. The
   browser's local storage keeps only your theme and side-panel choices. The site is hosted on
   GitHub Pages, which receives your IP address like any web server.
-- **Android app** (preview). It asks for no permission, including no internet
+- **Android app**. It asks for no permission, including no internet
   access, so it cannot send anything. It opens only the file you choose in the system document
   picker (or that another app hands to it), and writes only into that file, where Android grants
   write access, or to a file that you name in the system's save dialog. OCR runs on the phone and
