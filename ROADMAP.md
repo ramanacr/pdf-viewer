@@ -23,6 +23,19 @@ New public API in minor versions; nothing that already works changes. In this or
 9. HTML and DOCX to PDF.
 10. PDF to HTML and EPUB; ZUGFeRD and Factur-X invoices.
 
+### Web embed SDK (`pdfviewer-embed`)
+Toward 1.0: the whole Adobe PDF Embed API (without analytics), plus the web viewer's tools, then a
+stable API. One npm release per step; details in the
+[SDK roadmap](https://ramanacr.github.io/pdf-viewer/sdk/#roadmap-to-10).
+1. 0.5: TypeScript types for the whole API, tests in a real browser, a changelog.
+2. 0.6: the rest of the Adobe API: bookmarks, file attachments, the missing events and callbacks,
+   annotation mode.
+3. 0.7: form field values and form data (XFDF, FDF, JSON) from your page.
+4. 0.8: text editing, undo and redo, print and download, passwords, viewer state from your page;
+   a fuller headless engine.
+5. 0.9: Firefox and Safari tested, accessibility review, more languages.
+6. 1.0: a stable API.
+
 ## Something missing?
 
 Open an [issue](https://github.com/ramanacr/pdf-viewer/issues) to suggest a feature or to offer
