@@ -375,6 +375,7 @@ public sealed partial class Viewer
     {
         if (_doc == null) return;
         _currentPage = Math.Clamp(page, 1, _doc.PageCount);
+        _scrollToStart = false;
         CanvasInterop.ScrollToLocation(_currentPage, x * _zoom * CssPerPoint, y * _zoom * CssPerPoint);
     }
 }

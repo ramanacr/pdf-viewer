@@ -235,7 +235,8 @@ public sealed partial class Viewer : IAsyncDisposable
             CanvasInterop.ObservePages();
             if (ShowingThumbnails) CanvasInterop.ObserveThumbnails();
         }
-        // A document just opened: its first fit must not move the view away from page 1.
+        // A document just opened: its first fit must not move the view away from page 1. Any
+        // navigation before that (a host's gotoLocation, a search hit, a link) clears _scrollToStart.
         if (_scrollToStart) _rescale = null;
         if (_rescale is double ratio)
         {
@@ -412,7 +413,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _scrollToStart = !IsInline;
         StateHasChanged();
         await Task.Delay(1);
-        if (!string.IsNullOrWhiteSpace(_query)) await RestartSearchAsync();
+        if (!string.IsNullOrWhiteSpace(_query)) await RestartSearchAsync(rerun: true);
     }
 
     private async Task SubmitPasswordAsync()
@@ -502,7 +503,7 @@ public sealed partial class Viewer : IAsyncDisposable
             _docReady?.TrySetResult();
         }
         StateHasChanged();
-        if (!string.IsNullOrWhiteSpace(_query)) await RestartSearchAsync();
+        if (!string.IsNullOrWhiteSpace(_query)) await RestartSearchAsync(rerun: true);
     }
 
     // Tries again to read the rest after a failure, with a growing wait; stops after a few failures.
@@ -578,6 +579,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _searchCts?.Cancel();
         ClearSearchResults();
         _searchedFor = "";
+        _searchId++; // a host's search objects belong to the document that is closing
         foreach (var page in _drawn.Keys) CanvasInterop.ClearPage(page);
         _drawn.Clear();
         _failed.Clear();
@@ -826,6 +828,7 @@ public sealed partial class Viewer : IAsyncDisposable
         if (_doc == null) return;
         page = Math.Clamp(page, 1, _doc.PageCount);
         _currentPage = page;
+        _scrollToStart = false; // asked for a page: the first fit must not move back to page 1
         CanvasInterop.ScrollToPage(page, 0, smooth: false);
     }
 
@@ -1002,13 +1005,21 @@ public sealed partial class Viewer : IAsyncDisposable
         _currentHit = -1;
     }
 
-    private async Task RestartSearchAsync()
+    /// <summary>
+    /// Starts the search for <see cref="_query"/>. A <paramref name="rerun"/> searches again for the
+    /// same query because the document gained text or annotations: it keeps the search id, so a
+    /// host's search object stays live, and does not report a new TEXT_SEARCH.
+    /// </summary>
+    private async Task RestartSearchAsync(bool rerun = false)
     {
         _searchCts?.Cancel();
         ClearSearchResults();
         _searchedFor = _query.Trim();
-        _searchId++;
-        if (_searchedFor.Length > 0) Emit(EmbedEvents.TextSearch, w => w.WriteString("searchedText", _searchedFor));
+        if (!rerun)
+        {
+            _searchId++;
+            if (_searchedFor.Length > 0) Emit(EmbedEvents.TextSearch, w => w.WriteString("searchedText", _searchedFor));
+        }
         var doc = _doc;
         if (doc == null || _searchedFor.Length == 0)
         {
@@ -1075,6 +1086,7 @@ public sealed partial class Viewer : IAsyncDisposable
         var hit = _hits[index];
         double offset = hit.Rects.Count > 0 ? hit.Rects[0].Y * _zoom * CssPerPoint : 0;
         _currentPage = hit.Page;
+        _scrollToStart = false;
         CanvasInterop.ScrollToPage(hit.Page, offset, smooth: false);
         if (!_searching) PostSearchUpdate();
         StateHasChanged();

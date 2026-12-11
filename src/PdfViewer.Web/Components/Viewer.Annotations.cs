@@ -649,6 +649,7 @@ public sealed partial class Viewer
         if (PageFrame(a.Page) is not (var g, _, _)) return;
         var r = g.ToShown(a.Box);
         _currentPage = a.Page;
+        _scrollToStart = false;
         CanvasInterop.ScrollToPage(a.Page, r.Y * _zoom * CssPerPoint, smooth: false);
     }
 
