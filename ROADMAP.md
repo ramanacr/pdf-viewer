@@ -9,6 +9,20 @@ What is planned next for PDF Viewer Native. Plans change; dates are not promised
 - Version 0.6: fixes for the problems that testers and users report, released to Google Play in
   stages.
 
+### Engine packages (1.x)
+New public API in minor versions; nothing that already works changes. In this order:
+1. Export pages as JPEG, multipage TIFF and SVG (today: PNG only).
+2. Write APIs: create form fields, and write bookmarks, links and document metadata (Info and
+   XMP).
+3. Support .NET 8 (LTS) as well as .NET 9 and 10.
+4. Document comparison in the packages (today it is in the app only).
+5. PDF/A-1a, PDF/A-2a and PDF/A-4; conversion to PDF/X.
+6. Optional content (layers): list, show or hide, and flatten.
+7. XFA forms: read them, and convert them to AcroForm.
+8. Tables and flowing layout when you create a document.
+9. HTML and DOCX to PDF.
+10. PDF to HTML and EPUB; ZUGFeRD and Factur-X invoices.
+
 ## Something missing?
 
 Open an [issue](https://github.com/ramanacr/pdf-viewer/issues) to suggest a feature or to offer
