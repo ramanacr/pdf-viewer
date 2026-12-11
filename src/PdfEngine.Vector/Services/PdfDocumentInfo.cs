@@ -1,4 +1,4 @@
-using PdfEngine.Geometry;
+﻿using PdfEngine.Geometry;
 using PdfEngine.Vector.Document;
 using PdfEngine.Vector.Objects;
 using PdfEngine.Vector.Parsing;
@@ -78,7 +78,7 @@ public sealed record PdfLink(int PageNumber, int Index, PdfRect Rect, IReadOnlyL
 /// the outline and links. Nothing here depends on PDFium; results mirror what PDFium reports so
 /// the two can be compared on a corpus.
 /// </summary>
-public static class PdfDocumentInfo
+public static partial class PdfDocumentInfo
 {
     private static readonly string[] StandardKeys = { "Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate", "Trapped" };
 

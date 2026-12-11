@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using PdfEngine.Vector.Document;
@@ -17,7 +17,11 @@ namespace PdfEngine.Vector.Services;
 public static class PdfFullWriter
 {
     /// <summary>Rewrites an open document, with <paramref name="overrides"/> replacing objects by number.</summary>
-    public static byte[] Rewrite(PdfVectorDocument document, IReadOnlyDictionary<int, PdfObject>? overrides = null)
+    public static byte[] Rewrite(PdfVectorDocument document, IReadOnlyDictionary<int, PdfObject>? overrides = null) =>
+        Rewrite(document, overrides, null);
+
+    /// <summary>As <see cref="Rewrite(PdfVectorDocument, IReadOnlyDictionary{int, PdfObject}?)"/>, with <paramref name="newInfo"/> as the trailer's /Info when set.</summary>
+    internal static byte[] Rewrite(PdfVectorDocument document, IReadOnlyDictionary<int, PdfObject>? overrides, int? newInfo)
     {
         var trailer = document.XrefTable.Trailer ?? throw new InvalidOperationException("The document has no trailer.");
         if (trailer["Root"] is not PdfIndirectRef root)
@@ -30,7 +34,7 @@ public static class PdfFullWriter
             if (overrides != null && overrides.TryGetValue(n, out var o)) return o;
             return document.Resolver.Resolve(n);
         }
-        int? info = trailer["Info"] is PdfIndirectRef ir ? ir.ObjectNumber : null;
+        int? info = newInfo ?? (trailer["Info"] is PdfIndirectRef ir ? ir.ObjectNumber : null);
         string version = Max(document.HeaderVersion, "1.4");
         return Write(Get, root.ObjectNumber, info, version, document.Resolver.Resolve(trailer["ID"]) as PdfArray,
             encrypt != null ? document.Security : null, encrypt);
