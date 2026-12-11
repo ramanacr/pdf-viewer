@@ -128,6 +128,9 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   keywords, creator, producer, dates and custom entries to `/Info` and to the XMP metadata (created
   when missing); `PdfDocumentInfo.WriteOutline` replaces the bookmarks, and takes back what
   `ReadOutline` returns. Both work on a `PdfUpdate`, for example in `PdfEditableDocument.Apply`.
+- **Form fields.** `PdfFormDesigner.AddFields` creates text fields, check boxes, radio groups, combo
+  boxes, list boxes and signature fields, with appearance streams for each state, and creates the
+  form when the document has none. Fill them afterwards with `PdfFormFiller`.
 
 ## Changes in 1.0
 
