@@ -147,6 +147,11 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   renames it, sets whether it shows by default, and draws new content in it. On screen,
   `PdfVectorDocument.SetLayerVisible` and `ResetLayerVisibility` show or hide a layer without changing
   the file.
+- **XFA forms.** `PdfXfa.Read` (`PdfEngine.Vector.Forms`) returns a document's XFA packets, the
+  template's fields and the data's values, and tells static forms from dynamic ones.
+  `PdfXfa.ConvertToAcroForm` fills a static form's AcroForm fields from the XFA data (with
+  appearances) and removes `/XFA` and `/NeedsRendering`, so every reader shows the same form.
+  Dynamic forms are refused.
 
 ## Changes in 1.0
 
