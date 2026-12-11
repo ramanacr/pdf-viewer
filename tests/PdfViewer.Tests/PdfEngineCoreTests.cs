@@ -225,7 +225,7 @@ public class PdfEngineCoreTests
         TestPdfBuilder.CreateSimplePdf(b, 2, "OtherToken");
 
         using IPdfEngine engine = TestEngines.Create(engineName);
-        var comparer = new PdfViewer.Core.Comparison.PdfComparisonService(engine.Renderer, engine.TextService);
+        var comparer = new PdfEngine.Comparison.PdfComparisonService(engine.Renderer, engine.TextService);
 
         // Same file compared against itself: identical.
         await using (var d1 = await engine.OpenDocumentAsync(a))

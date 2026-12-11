@@ -2,7 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using PdfViewer.Core.Comparison;
+using PdfEngine.Comparison;
 using PdfViewer.ViewModels;
 
 namespace PdfViewer.Views.Dialogs;

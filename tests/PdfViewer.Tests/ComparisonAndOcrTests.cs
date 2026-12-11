@@ -2,7 +2,6 @@ using System.IO;
 using System.Threading.Tasks;
 using PdfEngine;
 using PdfEngine.Comparison;
-using PdfViewer.Core.Comparison;
 using PdfViewer.Core.Ocr;
 using Xunit;
 

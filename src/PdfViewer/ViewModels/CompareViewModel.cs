@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
-using PdfViewer.Core.Comparison;
+using PdfEngine.Comparison;
 using PdfViewer.Services;
 
 namespace PdfViewer.ViewModels;
@@ -165,7 +165,7 @@ public sealed partial class CompareViewModel : ObservableObject, IDisposable
     {
         // Both documents are opened and their text read by the engine; no PDFium.
         var text = new PdfEngine.Vector.Text.PdfVectorTextService();
-        var comparer = new PdfViewer.Core.Comparison.PdfComparisonService(PdfViewer.Services.VectorPdfRenderer.Shared, text);
+        var comparer = new PdfEngine.Comparison.PdfComparisonService(PdfViewer.Services.VectorPdfRenderer.Shared, text);
         IReadOnlyList<TextChange> changes;
         using (var a = await PdfEngine.Vector.Document.PdfVectorDocument.OpenAsync(_oldPath!, cancellationToken: ct, password: _oldPassword))
         using (var b = await PdfEngine.Vector.Document.PdfVectorDocument.OpenAsync(_newPath!, cancellationToken: ct, password: _newPassword))
