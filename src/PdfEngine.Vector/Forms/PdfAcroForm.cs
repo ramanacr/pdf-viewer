@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using PdfEngine.Geometry;
@@ -88,6 +88,10 @@ public sealed class PdfAcroForm
 
     public PdfFormField? this[string fullName] => Fields.FirstOrDefault(f => f.FullName == fullName);
 
+    /// <summary>A form with no fields, for drawing the appearances of new fields with these defaults.</summary>
+    internal static PdfAcroForm ForAppearances(PdfDictionary? defaultResources, string? defaultAppearance) =>
+        new(Array.Empty<PdfFormField>(), defaultResources, defaultAppearance, false, 0);
+
     /// <summary>The form, or null when the document has none (or no fields).</summary>
     public static PdfAcroForm? Read(PdfVectorDocument document)
     {
@@ -121,10 +125,14 @@ public sealed class PdfAcroForm
         foreach (var f in result)
             if (f.Scripts.ContainsKey("C") && !order.Contains(f.FullName)) order.Add(f.FullName);
 
-        return new PdfAcroForm(result,
-            r.Resolve(acro["DR"]) as PdfDictionary,
-            Text(r.Resolve(acro["DA"])),
-            r.Resolve(acro["NeedAppearances"]) is PdfBoolean { Value: true },
+        return new PdfAcroForm(result,
+
+            r.Resolve(acro["DR"]) as PdfDictionary,
+
+            Text(r.Resolve(acro["DA"])),
+
+            r.Resolve(acro["NeedAppearances"]) is PdfBoolean { Value: true },
+
             acroRef is PdfIndirectRef ai ? ai.ObjectNumber : -1) { CalculationOrder = order };
     }
 
