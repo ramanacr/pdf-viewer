@@ -1,0 +1,87 @@
+// Compile-time checks of the SDK's types (packages/pdfviewer-embed/*.d.ts): typical code from the
+// docs must compile, and misuse must not. Run by the npm workflow with tsc; nothing here runs.
+import PdfViewer, { View, PdfViewerError, version } from 'pdfviewer-embed';
+import type { Annotation, PreviewConfig, ViewerEvent, StoredAnnotation } from 'pdfviewer-embed';
+import { createEngine } from 'pdfviewer-embed/engine';
+import 'pdfviewer-embed/script';
+
+export async function docsExamples(): Promise<void> {
+    const view = new View({ divId: 'viewer', baseUrl: 'https://pdf.example.com/', isolation: 'require' });
+    const v: string = version;
+    const same: typeof View = PdfViewer.View;
+    const fromScript: typeof View = globalThis.PdfViewer.View;
+    void v; void same; void fromScript;
+
+    view.registerCallback(View.Enum.CallbackType.EVENT_LISTENER, (event: ViewerEvent) => {
+        if (event.type === 'PAGE_VIEW') {
+            const page: number = event.data.pageNumber;
+            void page;
+        } else if (event.type === 'APP_RENDERING_DONE') {
+            const ranged: boolean = event.data.ranged;
+            void ranged;
+        }
+    }, { listenOn: ['PAGE_VIEW', 'APP_RENDERING_DONE'] });
+
+    view.registerCallback('SAVE_API', async (metaData, content, options) => {
+        const bytes: number = content.byteLength;
+        const why: 'button' | 'shortcut' | 'autosave' | 'focus' = options.reason;
+        void bytes; void why;
+        return { code: View.Enum.ApiResponseCode.SUCCESS, data: { metaData } };
+    }, { autoSaveFrequency: 30, enableFocusPolling: true });
+
+    const config: PreviewConfig = { embedMode: 'SIZED_CONTAINER', enableAnnotationAPIs: true, enableSearchAPIs: true, theme: 'dark' };
+    const viewer = await view.previewFile(
+        { content: { location: { url: '/files/report.pdf', headers: [{ key: 'Authorization', value: 'Bearer x' }] } }, metaData: { fileName: 'report.pdf', id: 'r1' } },
+        config);
+    await view.previewFile({ content: { arrayBuffer: new Uint8Array(8) } });
+    await view.previewFile({ content: { promise: fetch('/a.pdf').then(r => r.blob()) } });
+
+    const apis = await viewer.getAPIs();
+    const meta = await apis.getPDFMetadata();
+    const pages: number = meta.numPages;
+    const level: 1 | 2 | 3 | null = meta.certificationLevel;
+    void pages; void level;
+    await apis.gotoLocation(2, 0, 100);
+    const zoom: number = await apis.getZoomAPIs().setZoomLevel(1.5);
+    void zoom;
+    const search = await apis.search('total');
+    await search.onResultsUpdate(r => { const n: number = r.totalResults; void n; });
+    await search.next();
+
+    const manager = await viewer.getAnnotationManager();
+    const highlight: Annotation = {
+        type: 'Annotation', motivation: 'highlighting', bodyValue: 'Check',
+        target: { selector: { node: { index: 0 }, subtype: 'highlight', quadPoints: [0, 10, 10, 10, 0, 0, 10, 0], strokeColor: '#FFD400' } },
+    };
+    const added: StoredAnnotation[] = await manager.addAnnotations([highlight]);
+    await manager.addAnnotations([{ type: 'Annotation', motivation: 'replying', bodyValue: 'Agreed.', target: added[0].id }]);
+    await manager.updateAnnotation({ ...added[0], bodyValue: 'Checked' });
+    await manager.deleteAnnotations({ pageRange: { startPage: 1, endPage: 2 } });
+    await manager.setConfig({ authorName: 'Ada', showCommentsPanel: true });
+    await manager.addCustomStamp({ data: new Blob([]), pageNumber: 1, boundingBox: [72, 72, 216, 144] });
+    const xfdf: string = await manager.exportXfdf();
+    await manager.importXfdf(xfdf);
+    manager.registerEventListener(e => { const id: string = e.data.id; void id; }, { listenOn: ['ANNOTATION_ADDED'] });
+
+    try {
+        await view.previewFile({ content: { location: { url: '/missing.pdf' } } });
+    } catch (e) {
+        if (e instanceof PdfViewerError && e.code === View.Enum.ErrorCode.FILE_NOT_FOUND) view.destroy();
+    }
+
+    const doc = await createEngine().open('/files/report.pdf');
+    void doc.pageCount;
+}
+
+export function misuse(view: View): void {
+    // @ts-expect-error divId is required
+    new View({});
+    // @ts-expect-error not an embed mode
+    void view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) } }, { embedMode: 'POPUP' });
+    // @ts-expect-error not an event
+    view.registerCallback('EVENT_LISTENER', () => { }, { listenOn: ['NO_SUCH_EVENT'] });
+    // @ts-expect-error not a callback type
+    view.registerCallback('STATUS_API', () => { });
+    // @ts-expect-error a file needs content
+    void view.previewFile({ metaData: { fileName: 'a.pdf' } });
+}
