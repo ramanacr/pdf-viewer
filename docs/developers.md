@@ -147,6 +147,11 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   renames it, sets whether it shows by default, and draws new content in it. On screen,
   `PdfVectorDocument.SetLayerVisible` and `ResetLayerVisibility` show or hide a layer without changing
   the file.
+- **XFA forms.** `PdfXfa.Read` (`PdfEngine.Vector.Forms`) returns a document's XFA packets, the
+  template's fields and the data's values, and tells static forms from dynamic ones.
+  `PdfXfa.ConvertToAcroForm` fills a static form's AcroForm fields from the XFA data (with
+  appearances) and removes `/XFA` and `/NeedsRendering`, so every reader shows the same form.
+  Dynamic forms are refused.
 - **PDF/A-4.** `PdfAValidator` and `PdfAConverter` take `PdfAFlavor.A4` and `PdfAFlavor.A4f`
   (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
   writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and

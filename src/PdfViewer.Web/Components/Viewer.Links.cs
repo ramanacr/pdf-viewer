@@ -134,6 +134,7 @@ public sealed partial class Viewer
         if (_doc == null) return;
         int page = Math.Clamp(location.Page, 1, _doc.PageCount);
         _currentPage = page;
+        _scrollToStart = false;
         if (location.X == null && location.Y == null)
         {
             CanvasInterop.ScrollToPage(page, 0, smooth: false);

@@ -1,0 +1,24 @@
+{
+  "protocol": "pdfviewer-embed",
+  "version": 1,
+  "toViewer": ["call", "open", "range"],
+  "toHost": ["close", "event", "fetchRange", "ready", "response", "save", "scroll", "search", "size"],
+  "methods": [
+    "addAnnotations", "addCustomStamp", "deleteAnnotations", "exportXfdf", "getAnnotationManager",
+    "getAnnotations", "getCurrentPage", "getPDFMetadata", "getSelectedContent", "getZoomLimits",
+    "gotoLocation", "importXfdf", "saveResult", "search", "searchClear", "searchNext",
+    "searchPrevious", "selectAnnotation", "setAnnotationConfig", "setSaveOptions", "setZoomLevel",
+    "unselectAnnotation", "updateAnnotation", "zoomIn", "zoomOut"
+  ],
+  "events": [
+    "ANNOTATION_ADDED", "ANNOTATION_CLICKED", "ANNOTATION_DELETED", "ANNOTATION_SELECTED",
+    "ANNOTATION_UNSELECTED", "ANNOTATION_UPDATED", "APP_RENDERING_DONE", "DOCUMENT_DOWNLOAD",
+    "DOCUMENT_OPEN", "DOCUMENT_PRINT", "PAGE_VIEW", "TEXT_COPY", "TEXT_SEARCH", "ZOOM_CHANGE"
+  ],
+  "errors": [
+    "CERTIFICATE_REQUIRED", "CLOSED", "ENCRYPTION_NOT_SUPPORTED", "INVALID_ARGUMENT", "NETWORK_ERROR",
+    "NOT_ALLOWED", "NOT_A_PDF", "NOT_ENABLED", "NO_DOCUMENT", "PASSWORD_REQUIRED", "SEARCH_ENDED",
+    "TOO_LARGE", "VIEWER_ERROR", "WRONG_PASSWORD"
+  ],
+  "features": ["range"]
+}
