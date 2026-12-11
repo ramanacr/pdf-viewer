@@ -6,7 +6,7 @@ What is planned next for PDF Viewer Native. Plans change; dates are not promised
 ## Next
 
 ### Android
-- Production release on Google Play after the closed test.
+- Version 0.6, with the fixes from the closed test, released to Google Play in stages.
 
 ### Engine (NuGet packages)
 - PdfEngine 1.0.0: the stable release after the 1.0.0-rc.1 feedback. From 1.0.0 on, package

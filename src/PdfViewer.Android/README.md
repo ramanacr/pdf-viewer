@@ -4,7 +4,7 @@ An Android app that runs **the project's own C# PDF engine, `PdfEngine.Vector`, 
 and draws pages with the same portable Skia renderer (`PdfEngine.Vector.Skia`) as the browser
 demo. One pure-C# engine runs on Windows, in the browser and on Android.
 
-Status: **version 0.5.1, in a Google Play closed test; the public release follows** (see docs/android-release.md). Phase 1 reads,
+Status: **version 0.5.1, [on Google Play](https://play.google.com/store/apps/details?id=io.github.ramanacr.pdfviewer)** (see docs/android-release.md). Phase 1 reads,
 phase 2 fills forms and annotates. Later changes add shapes, text boxes, stamps and **Save** into
 the opened file. The document tools (pages, forms, security and signatures, redaction, convert,
 create, read mode, read aloud, checks) bring it to the Windows app's features, except those listed
