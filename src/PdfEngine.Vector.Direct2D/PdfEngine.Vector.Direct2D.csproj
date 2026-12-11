@@ -2,6 +2,9 @@
 
   <PropertyGroup>
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <!-- The package build runs the engine tests once more against the engine's net8.0 assemblies. -->
+    <TargetFramework Condition="'$(EngineTestsNet8)' == 'true'">net8.0-windows10.0.19041.0</TargetFramework>
+    <LangVersion Condition="'$(EngineTestsNet8)' == 'true'">13.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PdfEngine.Vector.Direct2D</RootNamespace>

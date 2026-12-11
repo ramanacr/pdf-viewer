@@ -1,7 +1,7 @@
 # PdfEngine.Vector.Skia
 
 A portable renderer for the vector engine's display list (`IPdfDisplayList`), built on
-[SkiaSharp](https://github.com/mono/SkiaSharp) 3.116.1 (MIT). It targets plain `net9.0` (and `net10.0`
+[SkiaSharp](https://github.com/mono/SkiaSharp) 3.116.1 (MIT). It targets plain `net8.0` and `net9.0` (and `net10.0`
 when the .NET 10 SDK builds it) and draws on Skia's CPU raster canvas, so it has no dependency on
 Windows, Direct2D or a GPU. It draws the pages of the web demo (src/PdfViewer.Web) and of the
 Android app (src/PdfViewer.Android),
