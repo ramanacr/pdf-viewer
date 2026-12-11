@@ -137,6 +137,10 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   PdfEngine.Abstractions) compare two documents word by word, with each changed word's page and box,
   by page text and pixels, and as a picture that marks the pixels that differ. Give the service any
   engine's renderer and text service, for example `SkiaPdfRenderer` and `PdfVectorTextService`.
+- **PDF/A-4.** `PdfAValidator` and `PdfAConverter` take `PdfAFlavor.A4` and `PdfAFlavor.A4f`
+  (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
+  writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
+  `pdfaid:rev` 2020. PDF/A-4f keeps embedded files and associates them with the document.
 
 ## Changes in 1.0
 

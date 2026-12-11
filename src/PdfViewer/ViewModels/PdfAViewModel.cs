@@ -18,7 +18,7 @@ public sealed record PdfAIssueItem(string Rule, string Message, string? Location
 
 /// <summary>
 /// PDF/A for the open document: checks it against a chosen part and level (reporting every rule
-/// it breaks, by ISO 19005 clause), and converts it to PDF/A-1b, -2b or -3b as a new file, reporting
+/// it breaks, by ISO 19005 clause), and converts it to PDF/A-1b, -2b, -3b, -4 or -4f as a new file, reporting
 /// what was changed and anything that could not be fixed. For PDF/A-1b, transparency is flattened
 /// (the transparent areas are drawn as images, the rest stays vector) and the summary says where.
 /// </summary>
@@ -41,7 +41,7 @@ public sealed partial class PdfAViewModel : ObservableObject
     public string? Claimed { get; }
     public string ClaimText => Claimed == null ? "The document does not claim PDF/A conformance." : $"The document claims {Claimed} conformance.";
 
-    public IReadOnlyList<string> Flavours { get; } = new[] { "PDF/A-1b", "PDF/A-2b", "PDF/A-2u", "PDF/A-3b", "PDF/A-3u" };
+    public IReadOnlyList<string> Flavours { get; } = new[] { "PDF/A-1b", "PDF/A-2b", "PDF/A-2u", "PDF/A-3b", "PDF/A-3u", "PDF/A-4", "PDF/A-4f" };
 
     [ObservableProperty]
     private string _selectedFlavour;
@@ -62,7 +62,7 @@ public sealed partial class PdfAViewModel : ObservableObject
     [ObservableProperty]
     private string? _convertedPath;
 
-    public bool CanConvert => SelectedFlavour is "PDF/A-1b" or "PDF/A-2b" or "PDF/A-3b";
+    public bool CanConvert => SelectedFlavour is "PDF/A-1b" or "PDF/A-2b" or "PDF/A-3b" or "PDF/A-4" or "PDF/A-4f";
 
     partial void OnSelectedFlavourChanged(string value) => OnPropertyChanged(nameof(CanConvert));
 
@@ -97,7 +97,7 @@ public sealed partial class PdfAViewModel : ObservableObject
         }
     }
 
-    /// <summary>Converts to the selected PDF/A-1b, -2b or -3b and writes the result to <paramref name="outputPath"/> (never over the original).</summary>
+    /// <summary>Converts to the selected PDF/A-1b, -2b, -3b, -4 or -4f and writes the result to <paramref name="outputPath"/> (never over the original).</summary>
     public async Task<bool> ConvertAsync(string outputPath)
     {
         if (!CanConvert) return false;

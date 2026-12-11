@@ -46,6 +46,7 @@ internal sealed partial class PdfAChecker
         // Also on pages (PDF/A-2): their intents must use the same profile.
         var pdfa = intents.Where(i => i.GetName("S") == "GTS_PDFA1").ToList();
         if (pdfa.Count == 0) return;
+        if (_part == 4 && pdfa.Count > 1) Fail4("6.2.3", 4, $"The document has {pdfa.Count} PDF/A output intents; PDF/A-4 allows one.");
         var profiles = pdfa.Select(i => i["DestOutputProfile"]).ToList();
         var first = profiles[0];
         if (profiles.Skip(1).Any(p => !SameReference(p, first)))
@@ -377,7 +378,7 @@ internal sealed partial class PdfAChecker
             "DeviceRGB" => "DefaultRGB", "DeviceCMYK" => "DefaultCMYK", _ => "DefaultGray",
         });
         if (hasDefault) return;
-        string c2 = _colourClause ?? "6.2.4.3";
+        string c2 = _part == 4 ? "6.2.4.3" : _colourClause ?? "6.2.4.3";
         switch (space)
         {
             case "DeviceRGB" when _intentSpace != "RGB ":
@@ -561,6 +562,7 @@ internal sealed partial class PdfAChecker
         if (gs.ContainsKey("TR")) Fail("6.2.8", "6.2.5", 1, "A graphics state has a transfer function (/TR).", where);
         if (_r.Resolve(gs["TR2"]) is { } tr2 && !(tr2 is PdfName { Value: "Default" })) Fail("6.2.8", "6.2.5", 2, "A graphics state has a transfer function (/TR2) other than /Default.", where);
         if (_part >= 2 && gs.ContainsKey("HTP")) Fail(null, "6.2.5", 3, "A graphics state has a halftone phase (/HTP).", where);
+        if (_part == 4 && gs.ContainsKey("HTO")) Fail4("6.2.5", 3, "A graphics state has a halftone origin (/HTO).", where);
         if (_r.Resolve(gs["HT"]) is { } ht && ht is not PdfName)
         {
             var htDict = ht is PdfStream hs ? hs.Dictionary : ht as PdfDictionary;
