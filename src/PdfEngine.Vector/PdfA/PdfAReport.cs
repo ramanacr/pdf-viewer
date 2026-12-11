@@ -14,9 +14,12 @@ public enum PdfAConformance { B, U, A, F }
 /// <summary>A PDF/A part and level: PDF/A-1b, PDF/A-2b, PDF/A-2u, PDF/A-3b, PDF/A-4, PDF/A-4f and so on.</summary>
 public sealed record PdfAFlavor(int Part, PdfAConformance Level)
 {
+    public static readonly PdfAFlavor A1a = new(1, PdfAConformance.A);
     public static readonly PdfAFlavor A1b = new(1, PdfAConformance.B);
+    public static readonly PdfAFlavor A2a = new(2, PdfAConformance.A);
     public static readonly PdfAFlavor A2b = new(2, PdfAConformance.B);
     public static readonly PdfAFlavor A2u = new(2, PdfAConformance.U);
+    public static readonly PdfAFlavor A3a = new(3, PdfAConformance.A);
     public static readonly PdfAFlavor A3b = new(3, PdfAConformance.B);
     public static readonly PdfAFlavor A3u = new(3, PdfAConformance.U);
     /// <summary>PDF/A-4 (ISO 19005-4:2020), based on PDF 2.0.</summary>

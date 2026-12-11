@@ -10,7 +10,7 @@ using PdfEngine.Vector.Streams;
 namespace PdfEngine.Vector.PdfA;
 
 /// <summary>
-/// Checks a document against PDF/A-1, -2 or -3 (ISO 19005), level B or U, or against PDF/A-4 and
+/// Checks a document against PDF/A-1, -2 or -3 (ISO 19005), level B, U or A, or against PDF/A-4 and
 /// PDF/A-4f (ISO 19005-4:2020): the file's syntax,
 /// every object's limits, colour and output intents, fonts, images, transparency, annotations,
 /// forms, actions and the XMP metadata with its schemas. Each issue names its clause and test as
@@ -27,7 +27,6 @@ public static class PdfAValidator
     {
         var claimed = ClaimedFlavor(document);
         var target = flavor ?? claimed ?? PdfAFlavor.A2b;
-        if (target.Level == PdfAConformance.A) target = target with { Level = target.Part == 1 ? PdfAConformance.B : PdfAConformance.U };
         if (target.Part == 4 && target.Level != PdfAConformance.F) target = PdfAFlavor.A4;
         var checker = new PdfAChecker(document, file, target);
         checker.Run();
@@ -76,6 +75,7 @@ internal sealed partial class PdfAChecker
     private readonly int _part;
     private readonly PdfAConformance _level;
     private readonly bool _unicode;
+    private readonly bool _accessible;
     private readonly Dictionary<string, int> _perRule = new(StringComparer.Ordinal);
     private const int MaxPerRule = 25;
     /// <summary>Walk a page's content streams as one (for the font check PDF/UA runs); PDF/A validation walks them one by one.</summary>
@@ -94,7 +94,9 @@ internal sealed partial class PdfAChecker
         _decoder = new PdfStreamDecoder(null, _r.Resolve);
         _part = flavour.Part;
         _level = flavour.Level;
-        _unicode = flavour.Level == PdfAConformance.U;
+        // Level A includes level U (and, for PDF/A-1, a Unicode value for every glyph, 6.3.8).
+        _unicode = flavour.Level is PdfAConformance.U or PdfAConformance.A;
+        _accessible = flavour.Level == PdfAConformance.A;
         Trailer = doc.XrefTable.Trailer ?? new PdfDictionary(new Dictionary<string, PdfObject>());
         Catalog = _r.Resolve(Trailer["Root"]) as PdfDictionary;
     }
@@ -142,6 +144,7 @@ internal sealed partial class PdfAChecker
         Guard(CheckEmbeddedFiles);
         Guard(CheckPermissions);
         if (_part == 4) Guard(CheckDocument4);
+        if (_accessible) Guard(CheckLogicalStructure);
     }
 
     /// <summary>Walks the pages to learn which fonts show which codes, then checks just the fonts.</summary>
