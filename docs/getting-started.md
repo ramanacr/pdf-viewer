@@ -53,7 +53,7 @@ Read [Use the engine as a library](developers.md) and the [API reference]({{ '/a
 
 ## Android
 
-The Android app is a preview, in a Google Play closed test. It reads, fills forms, annotates
+The Android app (version 0.5.1) is in a Google Play closed test. The public release on Google Play follows. It reads, fills forms, annotates
 (markup, ink, notes, shapes, text boxes and stamps) and saves into the opened file or as a copy.
 A Tools sheet brings the Windows app's document tools: pages, forms, passwords, signing and redaction, export to Word, Excel, PowerPoint, text and
 images, PDF/A, PDFs from pictures or the camera, OCR on the device, editing text and pictures,

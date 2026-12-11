@@ -7,7 +7,7 @@ permalink: /features/
 
 This page lists what the Windows app (PDF Viewer Native) does, with its menus and keyboard
 shortcuts. For downloads and an overview, see the [README](https://github.com/ramanacr/pdf-viewer#readme).
-For the browser demo and the Android app (a preview), see their own READMEs
+For the browser demo and the Android app, see their own READMEs
 ([web](https://github.com/ramanacr/pdf-viewer/blob/main/src/PdfViewer.Web/README.md),
 [Android](https://github.com/ramanacr/pdf-viewer/blob/main/src/PdfViewer.Android/README.md)).
 

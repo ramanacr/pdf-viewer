@@ -22,7 +22,7 @@ The published app contains no PDFium.
 | **Windows app** | Released on the Microsoft Store | [Get it from Microsoft Store](https://apps.microsoft.com/detail/9N6QDM774R62) (Store ID 9N6QDM774R62). Microsoft signs the package, and the Store installs updates. See [Microsoft Store build](docs/microsoft-store.md). |
 | **Windows, without the Store** | Released (latest: [GitHub releases](https://github.com/ramanacr/pdf-viewer/releases/latest)) | For a machine without the Store: `PdfViewer.exe` (portable app) or `PdfViewerSetup.exe` (installer). Windows 10 version 2004 or later, or Windows 11, x64. Needs the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0). The files are signed with the project's self-signed certificate, so SmartScreen can show a warning. See the [code signing policy](CODE_SIGNING_POLICY.md). |
 | **Web demo** | Live | [ramanacr.github.io/pdf-viewer/demo/](https://ramanacr.github.io/pdf-viewer/demo/). Runs in the tab as WebAssembly; nothing is uploaded. |
-| **Android** | Preview, in a Google Play closed test | Build from source, or take the APK artifact of the `android.yml` workflow. See [its README](src/PdfViewer.Android/README.md). |
+| **Android** | Version 0.5.1, in a Google Play closed test; the public release on Google Play follows | Build from source, or take the APK artifact of the `android.yml` workflow. See [its README](src/PdfViewer.Android/README.md). |
 | **NuGet packages** | Stable (`1.0.0`) | `dotnet add package PdfEngine.Vector.Skia`. `net9.0` and `net10.0`. See [Use the engine as a library](docs/developers.md); coming from a preview, see [Changes in 1.0](docs/developers.md#changes-in-10). |
 | **Web embed SDK** | Preview (npm [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)) | `npm install pdfviewer-embed`. An API like the Adobe PDF Embed API. See [Web embed SDK](https://ramanacr.github.io/pdf-viewer/sdk/). |
 
@@ -85,7 +85,7 @@ shortcuts are in [docs/features.md](docs/features.md).
   dark theme. Fonts that a PDF does not embed come from self-hosted Liberation and Noto fonts,
   with Arabic and Indic shaping. There are no cookies, no analytics and no third-party requests.
   See [its README](src/PdfViewer.Web/README.md) for features and limits.
-- **Android app** (`src/PdfViewer.Android`, preview): .NET for Android with the same engine and
+- **Android app** (`src/PdfViewer.Android`): .NET for Android with the same engine and
   Skia renderer, and the Windows app's features in a phone's form: continuous, single-page and
   facing layouts, rotate view, windows for several documents, read mode and read aloud; forms,
   every annotation tool with shape styles, handles and measurements; editing page text and
