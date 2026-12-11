@@ -137,6 +137,11 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   PdfEngine.Abstractions) compare two documents word by word, with each changed word's page and box,
   by page text and pixels, and as a picture that marks the pixels that differ. Give the service any
   engine's renderer and text service, for example `SkiaPdfRenderer` and `PdfVectorTextService`.
+- **Layers.** `PdfLayers` (`PdfEngine.Vector.Services`) reads the layers (optional content groups)
+  with their default visibility, lock and the layer panel's order, and in a `PdfUpdate` adds a layer,
+  renames it, sets whether it shows by default, and draws new content in it. On screen,
+  `PdfVectorDocument.SetLayerVisible` and `ResetLayerVisibility` show or hide a layer without changing
+  the file.
 
 ## Changes in 1.0
 
