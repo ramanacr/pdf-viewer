@@ -1,0 +1,4 @@
+0.5.1, the first public release. Thank you to everyone who tested the preview!
+• The app is now called PDF Viewer on your phone, without "(preview)".
+• Everything else is as in 0.5: read, fill in, annotate and edit PDFs.
+Still no permissions.

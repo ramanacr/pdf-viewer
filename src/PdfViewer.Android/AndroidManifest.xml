@@ -15,7 +15,7 @@
     </intent>
   </queries>
   <application
-      android:label="PDF Viewer (preview)"
+      android:label="PDF Viewer"
       android:icon="@mipmap/ic_launcher"
       android:theme="@style/AppTheme"
       android:allowBackup="false"

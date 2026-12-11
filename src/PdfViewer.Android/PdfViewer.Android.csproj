@@ -22,7 +22,7 @@
     <RootNamespace>PdfViewer.Android</RootNamespace>
     <AssemblyName>PdfViewer.Android</AssemblyName>
     <ApplicationId>io.github.ramanacr.pdfviewer</ApplicationId>
-    <ApplicationTitle>PDF Viewer (preview)</ApplicationTitle>
+    <ApplicationTitle>PDF Viewer</ApplicationTitle>
     <!-- The Play release workflow sets the version code (-p:ApplicationVersion) from its tag. -->
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
