@@ -5,7 +5,8 @@
 
     Version: the engine packages have their own version, independent of the app's v* tags.
     A local "dotnet pack" gives 0.0.0-dev. .github/workflows/packages.yml passes
-    -p:PdfEngineVersion: 0.1.0 from the tag engine-v0.1.0, or 0.0.0-ci.<run> on other builds.
+    -p:PdfEngineVersion: 0.1.0 from the tag engine-v0.1.0, or <next patch>-ci.<run> on other builds
+    (1.0.1-ci.<run> after engine-v1.0.0).
   -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true'">
     <PackageVersion Condition="'$(PdfEngineVersion)' != ''">$(PdfEngineVersion)</PackageVersion>

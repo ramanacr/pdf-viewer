@@ -4,7 +4,8 @@ The engine packages have their own version, separate from the PDF Viewer applica
 
 - A tag `engine-vX.Y.Z` builds and publishes version `X.Y.Z` of all three packages (for example
   `engine-v0.1.0` gives `0.1.0`). Pre-release versions such as `0.1.0-preview.1` are allowed.
-- Builds of `main` and of pull requests make `0.0.0-ci.<run number>`. These stay a build artifact.
+- Builds of `main` and of pull requests make a pre-release of the next patch version, for example
+  `1.0.1-ci.<run number>` after `engine-v1.0.0`. These stay a build artifact.
 - A local `dotnet pack` makes `0.0.0-dev`.
 - The application's `v*` tags do not change the package version.
 

@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Package version (e.g. 0.1.0-preview.1). Empty: 0.0.0-ci.<run number>."
+        description: "Package version (e.g. 0.1.0-preview.1). Empty: <next patch>-ci.<run number>, e.g. 1.0.1-ci.42."
         required: false
         default: ""
       publish:
@@ -83,7 +83,17 @@ jobs:
       run: |
         if ($env:GITHUB_REF -like 'refs/tags/engine-v*') { $version = $env:GITHUB_REF_NAME.Substring('engine-v'.Length) }
         elseif ("$env:INPUT_VERSION".Trim()) { $version = "$env:INPUT_VERSION".Trim() }
-        else { $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER" }
+        else {
+          # A CI build is a pre-release of the next patch after the last stable tag (1.0.1-ci.<run>
+          # after engine-v1.0.0), so its assembly version is not lower than the API baseline's.
+          # Package validation fails (CP0003) on 0.0.0-ci.<run> once a 1.0.0 baseline exists.
+          $last = git tag --list 'engine-v*' |
+              Where-Object { $_ -match '^engine-v[0-9]+\.[0-9]+\.[0-9]+$' } |
+              ForEach-Object { [version]$_.Substring('engine-v'.Length) } |
+              Sort-Object | Select-Object -Last 1
+          if ($last) { $version = "$($last.Major).$($last.Minor).$($last.Build + 1)-ci.$env:GITHUB_RUN_NUMBER" }
+          else { $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER" }
+        }
         # SemVer 2.0: major.minor.patch with an optional pre-release label.
         if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') { throw "'$version' is not a package version (e.g. 0.1.0 or 0.1.0-preview.1)." }
         "version=$version" >> $env:GITHUB_OUTPUT
