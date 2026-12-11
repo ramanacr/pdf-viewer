@@ -124,6 +124,9 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   as SVG sized in points: paths, text as glyph outlines, gradients, and images as embedded PNG. A
   page with transparency groups, soft masks, blend modes or regions the renderer cannot draw is
   written as one embedded picture instead (`SkiaSvgContent.Raster`), so it looks the same.
+- **Form fields.** `PdfFormDesigner.AddFields` creates text fields, check boxes, radio groups, combo
+  boxes, list boxes and signature fields, with appearance streams for each state, and creates the
+  form when the document has none. Fill them afterwards with `PdfFormFiller`.
 
 ## Changes in 1.0
 
