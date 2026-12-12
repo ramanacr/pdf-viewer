@@ -47,7 +47,10 @@ export type EventType =
     | 'PDF_VIEWER_CLOSE'
     | 'HYPERLINK_OPEN'
     | 'BOOKMARK_ITEM_CLICK'
-    | FilePreviewEventType;
+    // The file preview events (FilePreviewEventType), written out for the enum check.
+    | 'PREVIEW_PAGE_CLICK'
+    | 'PAGES_IN_VIEW_CHANGE'
+    | 'CURRENT_ACTIVE_PAGE';
 
 /** Heard only by a listener registered with `enableFilePreviewEvents: true`. */
 export type FilePreviewEventType =
