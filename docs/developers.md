@@ -157,6 +157,10 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   converts the document to PDF/A-3b and adds the Factur-X metadata with its PDF/A extension schema.
   `PdfFacturX.Read` returns the invoice XML, its profile and metadata. The profile is read from the
   XML's guideline ID; the XML is not validated against the schema or the EN 16931 rules.
+- **Export to HTML and EPUB.** `HtmlExporter.ExportHtmlAsync` and `ExportEpubAsync`
+  (`PdfEngine.Vector.Export`) write reflowable XHTML from the same reading as the export to Word:
+  headings, paragraphs, lists, tables, images and web links. The HTML is one file with its images
+  inside; the EPUB 3 book has a chapter for each top-level heading and a navigation document.
 - **PDF/A-4.** `PdfAValidator` and `PdfAConverter` take `PdfAFlavor.A4` and `PdfAFlavor.A4f`
   (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
   writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
