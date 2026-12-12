@@ -171,6 +171,12 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
   writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
   `pdfaid:rev` 2020. PDF/A-4f keeps embedded files and associates them with the document.
+- **PDF/X-4.** `PdfXConverter.Convert` (`PdfEngine.Vector.PrintProduction`) writes PDF/X-4
+  (ISO 15930-7) for a CMYK printing condition whose ICC profile the caller gives
+  (`PdfXConversionOptions.OutputProfile`): a PDF 1.6 file with a GTS_PDFX output intent, a TrimBox
+  (and optional BleedBox) on every page, embedded fonts, RGB colour managed through sRGB, printable
+  annotations drawn into the page, and the `pdfxid` identification in the XMP metadata.
+  `PdfXValidator.Validate` checks the main PDF/X-4 requirements; it is not a complete validator.
 - **HTML and Word to PDF.** `PdfHtmlConverter` and `PdfDocxConverter` (`PdfEngine.Vector.Create`)
   convert HTML and .docx files to PDF through the flow layout; `ToFlowDocument` returns the
   `PdfFlowDocument` to change before it is written. HTML: headings, paragraphs, inline formatting,

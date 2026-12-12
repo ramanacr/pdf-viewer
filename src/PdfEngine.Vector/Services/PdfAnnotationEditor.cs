@@ -385,7 +385,10 @@ public sealed class PdfAnnotationEditor
     /// appearance the generator can draw stay as they are; pop-ups go with their parents.
     /// <paramref name="widgetsOnly"/> flattens form field widgets and nothing else (a form flatten).
     /// </summary>
-    public int FlattenPage(int pageNumber, bool widgetsOnly = false)
+    public int FlattenPage(int pageNumber, bool widgetsOnly = false) => FlattenPage(pageNumber, widgetsOnly, null);
+
+    /// <summary>As <see cref="FlattenPage(int, bool)"/>, flattening only the annotations <paramref name="include"/> accepts.</summary>
+    internal int FlattenPage(int pageNumber, bool widgetsOnly, Func<PdfDictionary, bool>? include)
     {
         var page = State(pageNumber);
         var resources = _update.Resolve(PageAttribute(page, "Resources")) as PdfDictionary;
@@ -408,6 +411,7 @@ public sealed class PdfAnnotationEditor
             string? subtype = d.GetName("Subtype");
             if (subtype is "Popup" or "Link") continue;
             if (widgetsOnly && subtype != "Widget") continue;
+            if (include != null && !include(d)) continue;
             long flags = d.GetInteger("F") ?? 0;
             if ((flags & (2 | 32)) != 0) continue; // Hidden, NoView
             if (PdfDocumentInfo.ReadRect(d["Rect"], _update.Resolver) is not { IsEmpty: false } rect) continue;
