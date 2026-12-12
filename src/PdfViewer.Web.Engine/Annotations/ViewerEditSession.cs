@@ -57,6 +57,15 @@ public readonly record struct ViewerApplyResult(bool Written, string? Refused, s
 /// <summary>A save in flight: the bytes to write and the id that ends it (<see cref="ViewerEditSession.EndSave"/>).</summary>
 public sealed record ViewerSave(int Id, byte[] Bytes);
 
+/// <summary>A field that took no value from the host page, and why.</summary>
+public readonly record struct ViewerFieldRefusal(string Name, string Reason);
+
+/// <summary>
+/// What <see cref="ViewerEditSession.SetFieldValues"/> did: the fields whose value changed, the
+/// names the form has no fillable field for, and the values refused.
+/// </summary>
+public sealed record ViewerFieldUpdate(IReadOnlyList<string> Changed, IReadOnlyList<string> Unknown, IReadOnlyList<ViewerFieldRefusal> Refused);
+
 /// <summary>
 /// The reader's edits of one document, shared by the web viewer (and its embed SDK) and the Android
 /// app: its annotations in a <see cref="ViewerAnnotationStore"/> with undo and redo, the form
@@ -75,6 +84,9 @@ public sealed class ViewerEditSession
 {
     /// <summary>Longest value taken for a field without a /MaxLen.</summary>
     public const int MaxFieldValueLength = 10000;
+
+    /// <summary>Most fields one call from the host page (setFieldValues, importFormData) sets.</summary>
+    public const int MaxFieldChanges = 10000;
 
     /// <summary>A note's icon, in points of the shown page.</summary>
     public const double NoteSize = 20;
@@ -303,6 +315,101 @@ public sealed class ViewerEditSession
         _lastField = widget.Name;
         _edits.Edit();
         return true;
+    }
+
+    /// <summary>
+    /// Sets several fields at once for the host page (setFieldValues, importFormData), each value
+    /// checked as when the reader sets it (<see cref="Normalize"/>); a name given twice takes its
+    /// last value. With <paramref name="strict"/>, a name the form has no fillable field for, or a
+    /// value refused, refuses the whole call (<see cref="ViewerAnnotationException"/>, nothing
+    /// changes); without it, those are left out and reported. Then <see cref="ApplyAsync"/> writes
+    /// the values, and the engine runs the form's calculations and validations.
+    /// </summary>
+    public ViewerFieldUpdate SetFieldValues(IReadOnlyList<(string Name, IReadOnlyList<string> Values)> values, bool strict)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (!CanFillForms) throw new ViewerAnnotationException(Restriction("This document does not allow form filling."));
+        if (values.Count > MaxFieldChanges) throw new ViewerAnnotationException($"At most {MaxFieldChanges} fields can be set at once.");
+        var byName = Widgets.ToLookup(w => w.Name, StringComparer.Ordinal);
+        var last = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var (name, v) in values)
+        {
+            if (!last.ContainsKey(name)) order.Add(name);
+            last[name] = v;
+        }
+        var taken = new List<(string Name, IReadOnlyList<string> Values)>();
+        var unknown = new List<string>();
+        var refused = new List<ViewerFieldRefusal>();
+        foreach (string name in order)
+        {
+            var v = last[name];
+            if (!byName.Contains(name))
+            {
+                unknown.Add(name);
+                continue;
+            }
+            // A check box or radio button's widgets each have their own state: the one named is checked against.
+            var widget = byName[name].FirstOrDefault(w => w.OnState != null && v.Count == 1 && w.OnState == v[0]) ?? byName[name].First();
+            if (Normalize(widget, v, out var why) is { } t) taken.Add((name, t));
+            else refused.Add(new ViewerFieldRefusal(name, why ?? "That value is not accepted."));
+        }
+        if (strict && unknown.Count > 0)
+            throw new ViewerAnnotationException($"The form has no fillable field named \"{Summary(unknown[0])}\".");
+        if (strict && refused.Count > 0)
+            throw new ViewerAnnotationException($"{Summary(refused[0].Name)}: {refused[0].Reason}");
+        var changed = new List<string>();
+        foreach (var (name, t) in taken)
+        {
+            if ((ValueOf(name) ?? byName[name].First().Values).SequenceEqual(t, StringComparer.Ordinal)) continue;
+            _values[name] = t;
+            changed.Add(name);
+        }
+        if (changed.Count > 0)
+        {
+            // Only one field changed: a value the engine cannot write is that field's, and is undone alone.
+            _lastField = changed.Count == 1 ? changed[0] : null;
+            _edits.Edit();
+        }
+        return new ViewerFieldUpdate(changed, unknown, refused);
+    }
+
+    /// <summary>
+    /// A form reset (resetForm): every fillable field, or those of <paramref name="names"/>, that is
+    /// not read-only goes back to its default (/DV), or empty / off when it has none, as a
+    /// reset-form action does without its script. Refused when a name is not a fillable field.
+    /// Returns the fields whose value changed; then <see cref="ApplyAsync"/> writes them.
+    /// </summary>
+    public IReadOnlyList<string> ResetFields(IReadOnlyCollection<string>? names = null)
+    {
+        if (!CanFillForms) throw new ViewerAnnotationException(Restriction("This document does not allow form filling."));
+        var groups = Widgets.GroupBy(w => w.Name, StringComparer.Ordinal).ToList();
+        if (names != null && names.FirstOrDefault(n => !groups.Any(g => g.Key == n)) is { } missing)
+            throw new ViewerAnnotationException($"The form has no fillable field named \"{Summary(missing)}\".");
+        var changed = new List<string>();
+        foreach (var g in groups)
+        {
+            if (names != null && !names.Contains(g.Key)) continue;
+            var w = g.First();
+            if (w.ReadOnly) continue;
+            string dv = w.DefaultValue;
+            IReadOnlyList<string> target = w.Kind switch
+            {
+                ViewerFormKind.CheckBox or ViewerFormKind.Radio =>
+                    [g.Any(x => x.OnState == dv) ? dv : w.Kind == ViewerFormKind.CheckBox && dv.Length > 0 && dv != "Off" ? w.OnState ?? "Yes" : "Off"],
+                ViewerFormKind.ListBox => dv.Length > 0 ? [dv] : [],
+                _ => [dv],
+            };
+            if ((ValueOf(g.Key) ?? w.Values).SequenceEqual(target, StringComparer.Ordinal)) continue;
+            _values[g.Key] = target;
+            changed.Add(g.Key);
+        }
+        if (changed.Count > 0)
+        {
+            _lastField = changed.Count == 1 ? changed[0] : null;
+            _edits.Edit();
+        }
+        return changed;
     }
 
     // ------------------------------------------------------------------ annotations

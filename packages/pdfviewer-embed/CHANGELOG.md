@@ -9,6 +9,16 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
+## Unreleased
+
+### Added
+- `getFormAPIs()` on the APIs: `getFields()`, `setFieldValues(values)` (all or none, each value
+  checked as the reader's), `resetForm(names?)`, `exportFormData('xfdf' | 'fdf' | 'json')` and
+  `importFormData(data)` (XFDF, FDF or JSON; what the form lacks or refuses is skipped and listed).
+- The `FORM_FIELD_VALUE_CHANGED` event: the reader changed a field.
+- Viewer: the form methods and the event (protocol 1, additive), and form data bytes beside an
+  `importFormData` call.
+
 ## 0.6.0 (2026-12-12)
 
 ### Added

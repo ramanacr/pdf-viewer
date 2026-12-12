@@ -230,6 +230,45 @@ public class EmbedSdkTests
         Assert.Equal("Grace", Call("fileModified", "[{ \"name\": \" Grace \" }]").ModifiedBy);
         Assert.Null(Call("fileModified", "[{}]").ModifiedBy);
         Assert.Null(Call("fileModified").ModifiedBy);
+
+        // 0.7: the form APIs.
+        Assert.Equal(EmbedMethod.GetFormFields, Call("getFormFields").Method);
+        var set = Call("setFormFieldValues", "[{ \"person.name\": \"Ada\", \"fruit\": [\"Apple\", \"Cherry\"] }]").FieldValues!;
+        Assert.Equal(["person.name", "fruit"], set.Select(v => v.Name));
+        Assert.Equal(["Apple", "Cherry"], set[1].Values);
+        Assert.Null(Call("resetForm").FieldNames);
+        Assert.Equal(["zip"], Call("resetForm", "[[\"zip\"]]").FieldNames);
+        Assert.Equal(EmbedFormJson.Format.Xfdf, Call("exportFormData").FormFormat);
+        Assert.Equal(EmbedFormJson.Format.Fdf, Call("exportFormData", "[\"fdf\"]").FormFormat);
+        Assert.Equal(EmbedFormJson.Format.Json, Call("exportFormData", "[\"json\"]").FormFormat);
+        Assert.Equal(EmbedMethod.ImportFormData, Call("importFormData").Method);
+    }
+
+    [Fact]
+    public void FormData_IsToldApart_AndJsonIsChecked()
+    {
+        static byte[] B(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+        Assert.Equal(EmbedFormJson.Format.Fdf, EmbedFormJson.Detect(B("%FDF-1.2\n")));
+        Assert.Equal(EmbedFormJson.Format.Xfdf, EmbedFormJson.Detect(B("\uFEFF  <?xml version=\"1.0\"?><xfdf/>")));
+        Assert.Equal(EmbedFormJson.Format.Json, EmbedFormJson.Detect(B("\n{ }")));
+        Assert.Throws<FormatException>(() => EmbedFormJson.Detect(B("name=Ada")));
+
+        var read = EmbedFormJson.Read(B("{ \"a\": \"1\", \"b\": [\"x\", \"y\"] }"));
+        Assert.Equal([("a", "1"), ("b", "x,y")], read.Select(v => (v.Name, string.Join(',', v.Values))));
+        Assert.Contains("\"a\"", Assert.Throws<FormatException>(() => EmbedFormJson.Read(B("{ \"a\": true }"))).Message);
+        Assert.Throws<FormatException>(() => EmbedFormJson.Read(B("[\"a\"]")));
+        Assert.Throws<FormatException>(() => EmbedFormJson.Read(B("{ \"a\": ")));
+        Assert.Throws<FormatException>(() => EmbedFormJson.Read([]));
+        Assert.Throws<FormatException>(() => EmbedFormJson.Read(B("<not xfdf")));
+
+        // What exportFormData('json') writes, importFormData reads back.
+        var fields = new List<PdfViewer.Web.Engine.ViewerFieldInfo>
+        {
+            new("name", PdfViewer.Web.Engine.ViewerFieldType.Text, ["Ada"], "", [], [], false, false, false, false, 0, false, false, null, [1]),
+            new("fruit", PdfViewer.Web.Engine.ViewerFieldType.ListBox, ["Apple", "Cherry"], "", [], [], false, false, false, false, 0, true, false, null, [1]),
+        };
+        var back = EmbedFormJson.Read(B(EmbedFormJson.Data(fields)));
+        Assert.Equal([("name", "Ada"), ("fruit", "Apple,Cherry")], back.Select(v => (v.Name, string.Join(',', v.Values))));
     }
 
     [Theory]
@@ -257,6 +296,15 @@ public class EmbedSdkTests
     [InlineData("startAnnotationMode", "[\"customstamp\"]")]
     [InlineData("startAnnotationMode", "[\"ink\", { \"defaultColor\": \"red\" }]")]
     [InlineData("startAnnotationMode", "[\"ink\", 3]")]
+    [InlineData("setFormFieldValues", "[]")]
+    [InlineData("setFormFieldValues", "[[\"zip\"]]")]
+    [InlineData("setFormFieldValues", "[{ \"agree\": true }]")]
+    [InlineData("setFormFieldValues", "[{ \"fruit\": [\"Apple\", 2] }]")]
+    [InlineData("setFormFieldValues", "[{ \"\": \"x\" }]")]
+    [InlineData("resetForm", "[\"zip\"]")]
+    [InlineData("resetForm", "[[\"\"]]")]
+    [InlineData("exportFormData", "[\"pdf\"]")]
+    [InlineData("exportFormData", "[3]")]
     public void Calls_WithBadArguments_AreRefusedWithTheirRequestId(string method, string args)
     {
         var ex = Refused($"\"type\":\"call\",\"requestId\":11,\"method\":\"{method}\",\"args\":{args}");

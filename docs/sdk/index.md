@@ -417,6 +417,7 @@ view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER,
 | `PDF_VIEWER_CLOSE` | `{}` | The viewer is removed: `destroy()`, the light box closed, or another embed mode replacing it. |
 | `HYPERLINK_OPEN` | `type: 'external'`, `pageNumber`, `x`, `y`, `url` | The reader clicks a web or email link; the viewer then asks before it opens it. `x` and `y` are the link's top-left corner in points from the top-left of the page, as `gotoLocation` takes them. |
 | `BOOKMARK_ITEM_CLICK` | `title`, `fileName` | The reader chooses an entry in the outline panel (not `openBookmark`). |
+| `FORM_FIELD_VALUE_CHANGED` | `name`, `value` (an array for a list box) | The reader changed a form field, once the value is written (a value the field's validation refuses fires nothing). Not for the [form APIs](#form-apis)' own changes, nor for calculated fields. |
 
 In a normal open the order is `PDF_VIEWER_OPEN`, `PDF_VIEWER_READY` (for a new frame),
 `APP_RENDERING_START`, `DOCUMENT_OPEN`, `APP_RENDERING_DONE`.
@@ -458,6 +459,7 @@ Every method returns a Promise.
 | `clearPageSelection(pageNumber)` | Clears the selection when it is on that page. |
 | `getBookmarkAPIs()` | `{ getBookmarks(), openBookmark(id) }`; see [Bookmarks and attachments](#bookmarks-and-attachments). |
 | `getAttachmentAPIs()` | `{ getAttachments(), getAttachmentBuffer(name) }`; see [Bookmarks and attachments](#bookmarks-and-attachments). |
+| `getFormAPIs()` | `{ getFields(), setFieldValues(values), resetForm(names), exportFormData(format), importFormData(data) }`; see [form APIs](#form-apis). |
 | `getZoomAPIs()` | `{ zoomIn(), zoomOut(), setZoomLevel(level), getZoomLimits() }`. The first three resolve with the new zoom; the limits are `{ minZoom: 0.1, maxZoom: 8 }`. |
 | `search(term)` | Needs `enableSearchAPIs: true`. Resolves with a search object: `onResultsUpdate(callback)`, `next()`, `previous()`, `clear()`. Works in documents that forbid copying too (see [Copy protection](#copy-protection)). |
 
@@ -900,8 +902,28 @@ box take only their options (export value or display text), a text field takes a
 characters, and at most 10 000 fields change at once. A refused value is not kept, and the viewer
 shows why. The web viewer and the Android app check values with the same code (`ViewerEditSession`).
 
-**There is no API to set form values from your page in this version:** form fields take the
-reader's input only. The saved file (SAVE_API) has the values; read them on your server.
+### Form APIs
+
+```js
+const forms = (await viewer.getAPIs()).getFormAPIs();
+const fields = await forms.getFields();
+await forms.setFieldValues({ 'person.name': 'Ada Lovelace', country: 'IN', fruit: ['Apple', 'Cherry'] });
+const json = await forms.exportFormData('json');   // '{ "person.name": "Ada Lovelace", … }'
+```
+
+| Method | Result |
+| --- | --- |
+| `getFields()` | The fields (not push buttons or signatures): `{ name, type, value, defaultValue, readOnly, required, pages }`, and by type `options: [{ value, label }]` (combo and list boxes), `states` (a check box or radio button's on states), `multiline`, `password`, `maxLength`, `multiSelect`, `editable`, `tooltip`. `type` is `text`, `checkbox`, `radio`, `combobox` or `listbox`; `value` is an array for a list box, and `Off` for a check box or radio button that is not on. Names and texts are the document's. |
+| `setFieldValues(values)` | Sets fields by full name: a string, or an array of strings for a list box; a check box or radio button takes one of its `states` or `Off`, a combo or list box an option's `value`. All or none: a field the form does not have (or that is hidden), a read-only field, or a value the field does not take rejects with `INVALID_ARGUMENT` naming the field, and nothing changes. A text longer than the field's `maxLength` is cut, as when the reader types it. Resolves with `{ changed }` once the values are written and the form's calculations run. A value the field's own validation (`AFRange_Validate`, …) refuses goes back and rejects the call. |
+| `resetForm(names?)` | Every field, or those named, that is not read-only goes back to its default (`defaultValue`, or empty / off), as a reset button does. Resolves with `{ changed }`. |
+| `exportFormData(format?)` | The values of every field: `'xfdf'` (the default; ISO 19444-1) or `'json'` as a string, `'fdf'` as an `ArrayBuffer`. The JSON is one object, each field's name to its value, as `setFieldValues` takes it. XFDF and FDF are as the Windows viewer exports them, and Acrobat imports them. |
+| `importFormData(data)` | XFDF, FDF or JSON (told apart by how the data starts), as a string, `ArrayBuffer`, typed array or `Blob`, at most 16 MB. Fields the form does not have and values a field does not take are skipped: resolves with `{ changed, unknownFields, refusedFields }`. Data that is not one of the three rejects with `INVALID_ARGUMENT`. |
+
+Reading works in every embed mode. Changes need form filling: they reject with `NOT_ALLOWED`
+when `enableFormFilling` is off (the default in sized container and in line), the file was opened
+with `hasReadOnlyAccess`, or the document forbids it (its permissions or a
+[signature](#signed-and-certified-files)). At most 10 000 fields change in one call. The changes
+are the reader's to save, as their own are: SAVE_API, or Download with `downloadWithAnnotations`.
 
 ### Signed and certified files
 
@@ -1256,9 +1278,9 @@ Names as Adobe documents them; undocumented ones are left out.
   text selection.
 
 ### 0.7: forms and their data
-- Read and set field values from your page, and reset the form.
-- An event when the reader changes a field.
-- Form data in and out as XFDF, FDF and JSON.
+- Read and set field values from your page, and reset the form (done: `getFormAPIs`).
+- An event when the reader changes a field (done: `FORM_FIELD_VALUE_CHANGED`).
+- Form data in and out as XFDF, FDF and JSON (done).
 
 ### 0.8: the web viewer's tools in your page
 - Edit text: the web viewer's text editor, turned on by a configuration key, with an event for

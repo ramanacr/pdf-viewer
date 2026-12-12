@@ -58,6 +58,8 @@ public static class EmbedEvents
     public const string HyperlinkOpen = "HYPERLINK_OPEN";
     /// <summary>The reader chose an entry of the outline panel: { title, fileName }.</summary>
     public const string BookmarkItemClick = "BOOKMARK_ITEM_CLICK";
+    /// <summary>The reader changed a form field, and the value was written: { name, value } (an array for a list box).</summary>
+    public const string FormFieldValueChanged = "FORM_FIELD_VALUE_CHANGED";
 
     // For the annotation manager's listeners (annotationManager.registerEventListener).
     public const string AnnotationAdded = "ANNOTATION_ADDED";
@@ -193,6 +195,7 @@ public enum EmbedMethod
     SetSaveOptions, SaveResult, AddCustomStamp,
     GetPageZoom, EnableTextSelection, ClearPageSelection, GetBookmarks, OpenBookmark, GetAttachments, GetAttachmentBuffer,
     StartAnnotationMode, EndAnnotationMode, RemoveAnnotationsFromPdf, FileModified,
+    GetFormFields, SetFormFieldValues, ResetForm, ExportFormData, ImportFormData,
 }
 
 /// <summary>
@@ -265,6 +268,15 @@ public sealed record EmbedCall(int RequestId, int Document, EmbedMethod Method) 
 
     /// <summary>getAttachmentBuffer: the attachment's name.</summary>
     public string? AttachmentName { get; init; }
+
+    /// <summary>setFormFieldValues: each field's name with its value(s), in the host page's order.</summary>
+    public IReadOnlyList<(string Name, IReadOnlyList<string> Values)>? FieldValues { get; init; }
+
+    /// <summary>resetForm: the fields to reset; null resets every field.</summary>
+    public IReadOnlyList<string>? FieldNames { get; init; }
+
+    /// <summary>exportFormData: the format of the form data.</summary>
+    public EmbedFormJson.Format FormFormat { get; init; }
 }
 
 /// <summary>
@@ -478,6 +490,11 @@ public static class EmbedProtocol
         ["endAnnotationMode"] = EmbedMethod.EndAnnotationMode,
         ["removeAnnotationsFromPDF"] = EmbedMethod.RemoveAnnotationsFromPdf,
         ["fileModified"] = EmbedMethod.FileModified,
+        ["getFormFields"] = EmbedMethod.GetFormFields,
+        ["setFormFieldValues"] = EmbedMethod.SetFormFieldValues,
+        ["resetForm"] = EmbedMethod.ResetForm,
+        ["exportFormData"] = EmbedMethod.ExportFormData,
+        ["importFormData"] = EmbedMethod.ImportFormData,
     };
 
     /// <summary>
@@ -544,6 +561,9 @@ public static class EmbedProtocol
             EmbedMethod.GetAttachmentBuffer => call with { AttachmentName = AttachmentName(Arg(0)) },
             EmbedMethod.StartAnnotationMode => call with { AnnotationMode = Mode(Arg(0)), ModeColor = ModeColor(Arg(1)) },
             EmbedMethod.FileModified => call with { ModifiedBy = ModifiedBy(Arg(0)) },
+            EmbedMethod.SetFormFieldValues => call with { FieldValues = FieldValues(Arg(0)) },
+            EmbedMethod.ResetForm => call with { FieldNames = FieldNames(Arg(0)) },
+            EmbedMethod.ExportFormData => call with { FormFormat = FormFormat(Arg(0)) },
             _ => call,
         };
 
@@ -561,6 +581,40 @@ public static class EmbedProtocol
                 ? hex.ToUpperInvariant()
                 : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "startAnnotationMode: defaultColor must be \"#RRGGBB\".", requestId);
         }
+
+        IReadOnlyList<(string, IReadOnlyList<string>)> FieldValues(JsonElement e)
+        {
+            if (e.ValueKind != JsonValueKind.Object)
+                throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "setFieldValues: give an object, each field's name to its value.", requestId);
+            try
+            {
+                return EmbedFormJson.ReadValues(e, "setFieldValues");
+            }
+            catch (FormatException ex)
+            {
+                throw new EmbedProtocolException(EmbedErrors.InvalidArgument, ex.Message, requestId);
+            }
+        }
+
+        IReadOnlyList<string>? FieldNames(JsonElement e)
+        {
+            if (e.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return null;
+            if (e.ValueKind == JsonValueKind.Array && e.GetArrayLength() <= Annotations.ViewerEditSession.MaxFieldChanges
+                && e.EnumerateArray().All(n => n.ValueKind == JsonValueKind.String && n.GetString()!.Length is > 0 and <= EmbedFormJson.MaxNameLength))
+                return e.EnumerateArray().Select(n => n.GetString()!).ToList();
+            throw new EmbedProtocolException(EmbedErrors.InvalidArgument, $"resetForm: give an array of field names (each 1 to {EmbedFormJson.MaxNameLength} characters), or nothing to reset every field.", requestId);
+        }
+
+        EmbedFormJson.Format FormFormat(JsonElement e) =>
+            e.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? EmbedFormJson.Format.Xfdf
+            : e.ValueKind == JsonValueKind.String && e.GetString() switch
+            {
+                "xfdf" => (EmbedFormJson.Format?)EmbedFormJson.Format.Xfdf,
+                "fdf" => EmbedFormJson.Format.Fdf,
+                "json" => EmbedFormJson.Format.Json,
+                _ => null,
+            } is { } f ? f
+            : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "exportFormData: the format must be \"xfdf\", \"fdf\" or \"json\".", requestId);
 
         string? ModifiedBy(JsonElement e)
         {

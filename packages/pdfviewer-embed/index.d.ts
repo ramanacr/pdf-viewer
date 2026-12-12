@@ -49,6 +49,7 @@ export type EventType =
     | 'PDF_VIEWER_CLOSE'
     | 'HYPERLINK_OPEN'
     | 'BOOKMARK_ITEM_CLICK'
+    | 'FORM_FIELD_VALUE_CHANGED'
     // The file preview events (FilePreviewEventType), written out for the enum check.
     | 'PREVIEW_PAGE_CLICK'
     | 'PAGES_IN_VIEW_CHANGE'
@@ -206,6 +207,8 @@ export interface EventDataMap {
     /** x and y: the link's top-left corner, in points from the top-left of the page as shown (as gotoLocation takes them). */
     HYPERLINK_OPEN: { type: 'external'; pageNumber: number; x: number; y: number; url: string };
     BOOKMARK_ITEM_CLICK: { title: string; fileName: string };
+    /** The reader changed a field and the value was written; value is an array for a list box. */
+    FORM_FIELD_VALUE_CHANGED: { name: string; value: string | string[] };
     PREVIEW_PAGE_CLICK: { pageNumber: number };
     PAGES_IN_VIEW_CHANGE: { startPage: PageInView; endPage: PageInView };
     CURRENT_ACTIVE_PAGE: { pageNumber: number };
@@ -345,6 +348,57 @@ export interface AttachmentAPIs {
     getAttachmentBuffer(name: string): Promise<{ buffer: Int8Array }>;
 }
 
+export type FormFieldType = 'text' | 'checkbox' | 'radio' | 'combobox' | 'listbox';
+
+/** A form field (pushbuttons and signature fields are not listed). Names and texts are the document's. */
+export interface FormField {
+    /** The full name, as setFieldValues and the form data name it ("person.name"). */
+    name: string;
+    type: FormFieldType;
+    /** A list box's selections; a check box or radio button's state ("Off" when not on); else the text. */
+    value: string | string[];
+    defaultValue: string;
+    readOnly: boolean;
+    required: boolean;
+    /** The pages of its widgets, from 1. */
+    pages: number[];
+    /** A combo box or list box: value is what setFieldValues takes, label what the reader sees. */
+    options?: { value: string; label: string }[];
+    /** A check box or radio button: its "on" states (each radio button has its own). */
+    states?: string[];
+    multiline?: boolean;
+    password?: boolean;
+    maxLength?: number;
+    multiSelect?: boolean;
+    editable?: boolean;
+    tooltip?: string;
+}
+
+/** Each field's full name to its value: a string, or an array of strings for a list box. */
+export type FormValues = Record<string, string | string[]>;
+
+export type FormDataFormat = 'xfdf' | 'fdf' | 'json';
+
+export interface FormAPIs {
+    getFields(): Promise<FormField[]>;
+    /**
+     * Sets fields as the reader would (all or none): an unknown or read-only field, or a value the
+     * field does not take, rejects with INVALID_ARGUMENT. Resolves once the values (and the
+     * calculations they cause) are written, with the fields that changed.
+     */
+    setFieldValues(values: FormValues): Promise<{ changed: string[] }>;
+    /** Back to the defaults: every field, or those named. */
+    resetForm(fieldNames?: string[]): Promise<{ changed: string[] }>;
+    /** XFDF (the default) and JSON as a string; FDF as an ArrayBuffer. */
+    exportFormData(format?: 'xfdf' | 'json'): Promise<string>;
+    exportFormData(format: 'fdf'): Promise<ArrayBuffer>;
+    /**
+     * XFDF, FDF or JSON (told apart by their start). Fields the form does not have, and values a
+     * field does not take, are skipped and listed.
+     */
+    importFormData(data: string | ArrayBuffer | ArrayBufferView | Blob): Promise<{ changed: string[]; unknownFields: string[]; refusedFields: string[] }>;
+}
+
 export interface ViewerAPIs {
     getPDFMetadata(): Promise<PDFMetadata>;
     getCurrentPage(): Promise<number>;
@@ -360,6 +414,7 @@ export interface ViewerAPIs {
     clearPageSelection(pageNumber: number): Promise<void>;
     getBookmarkAPIs(): BookmarkAPIs;
     getAttachmentAPIs(): AttachmentAPIs;
+    getFormAPIs(): FormAPIs;
     /** Needs enableSearchAPIs: true. */
     search(term: string): Promise<SearchObject>;
 }

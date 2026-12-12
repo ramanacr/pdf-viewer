@@ -16,6 +16,9 @@ public sealed record ViewerFormWidget(
     IReadOnlyList<(string Export, string Display)> Options, string? OnState, bool IsOn, bool ReadOnly,
     bool Multiline, bool Password, int MaxLength, bool MultiSelect, bool Editable, string Tooltip)
 {
+    /// <summary>The field's default value (/DV), what a form reset sets; empty when it has none.</summary>
+    public string DefaultValue { get; init; } = "";
+
     /// <summary>The value a click on a check box or radio button sets.</summary>
     public string ToggleValue => Kind == ViewerFormKind.Radio ? OnState ?? "Off" : IsOn ? "Off" : OnState ?? "Yes";
 
@@ -56,7 +59,8 @@ public sealed record ViewerFormWidget(
                 result.Add(new ViewerFormWidget(field.FullName, kind.Value, w.PageNumber, rect, field.Value,
                     field.Kind == PdfFormFieldKind.ListBox ? field.Values : [field.Value], field.Options, w.OnState,
                     !string.Equals(state, "Off", StringComparison.Ordinal), field.IsReadOnly, field.IsMultiline, field.IsPassword,
-                    field.MaxLength, field.IsMultiSelect, field.IsEditableCombo, field.Tooltip ?? ""));
+                    field.MaxLength, field.IsMultiSelect, field.IsEditableCombo, field.Tooltip ?? "")
+                { DefaultValue = field.DefaultValue });
             }
         }
         return result;

@@ -517,3 +517,80 @@ test('0.6 callbacks: the user profile names the author, STATUS_API tells the rea
         assert.deepEqual(errors, []);
     });
 });
+
+test('0.7 forms: the page reads and sets fields, resets them, and moves form data out and in; the reader\'s changes are heard', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: sampleFormPdf() }, metaData: { fileName: 'order.pdf' } },
+                { embedMode: 'FULL_WINDOW' });
+            window.forms = (await viewer.getAPIs()).getFormAPIs();
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+        `);
+        const fields = await run(page, 'return forms.getFields();');
+        assert.deepEqual(fields.map(f => f.name), ['name', 'email', 'subscribe', 'plan', 'country', 'qty', 'price', 'total']);
+        const byName = Object.fromEntries(fields.map(f => [f.name, f]));
+        assert.deepEqual([byName.plan.type, byName.plan.value, byName.plan.states], ['radio', 'Basic', ['Basic', 'Pro']]);
+        assert.deepEqual(byName.country.options.map(o => o.value), ['FR', 'IN', 'US']);
+        assert.equal(byName.subscribe.value, 'Off');
+        assert.equal(byName.name.tooltip, 'Your name');
+
+        // Values set from the page are written, and the total is calculated from them.
+        const set = await run(page, `return forms.setFieldValues({ qty: '3', price: '2.5', plan: 'Pro', country: 'US', subscribe: 'Yes' });`);
+        assert.deepEqual(set.changed.sort(), ['country', 'plan', 'price', 'qty', 'subscribe']);
+        const after = Object.fromEntries((await run(page, 'return forms.getFields();')).map(f => [f.name, f.value]));
+        assert.equal(Number(after.total), 7.5);
+        assert.deepEqual([after.plan, after.country, after.subscribe], ['Pro', 'US', 'Yes']);
+
+        // All or none: a value a field does not take, or a field the form does not have, changes nothing.
+        const refused = await run(page, `
+            const codes = [];
+            for (const values of [{ name: 'Ada', country: 'DE' }, { name: 'Ada', nope: 'x' }])
+                codes.push(await forms.setFieldValues(values).then(() => 'resolved', e => e.code));
+            return { codes, name: (await forms.getFields()).find(f => f.name === 'name').value };
+        `);
+        assert.deepEqual(refused, { codes: ['INVALID_ARGUMENT', 'INVALID_ARGUMENT'], name: '' });
+
+        // The form data out, as JSON, XFDF and FDF.
+        const out = await run(page, `
+            const json = JSON.parse(await forms.exportFormData('json'));
+            const xfdf = await forms.exportFormData();
+            const fdf = await forms.exportFormData('fdf');
+            return { country: json.country, plan: json.plan, xfdf: xfdf.includes('<xfdf') && xfdf.includes('order.pdf'),
+                     fdf: new TextDecoder().decode(new Uint8Array(fdf, 0, 4)), bad: await forms.exportFormData('pdf').then(() => 'resolved', e => e.code) };
+        `);
+        assert.deepEqual(out, { country: 'US', plan: 'Pro', xfdf: true, fdf: '%FDF', bad: 'INVALID_ARGUMENT' });
+
+        // Back to the defaults, then form data in: what the form lacks or refuses is skipped and listed.
+        const reset = await run(page, `return forms.resetForm(['plan', 'subscribe']);`);
+        assert.deepEqual(reset.changed.sort(), ['plan', 'subscribe']);
+        const imported = await run(page, `return forms.importFormData(JSON.stringify({ name: 'Grace', nope: 'x', country: 'DE' }));`);
+        assert.deepEqual(imported, { changed: ['name'], unknownFields: ['nope'], refusedFields: ['country'] });
+        const fdfBack = await run(page, `
+            const fdf = await forms.exportFormData('fdf');
+            await forms.setFieldValues({ name: 'Someone else' });
+            await forms.importFormData(new Blob([fdf]));
+            return (await forms.getFields()).find(f => f.name === 'name').value;
+        `);
+        assert.equal(fdfBack, 'Grace');
+        assert.ok(!(await run(page, 'return events.map(e => e.type);')).includes('FORM_FIELD_VALUE_CHANGED'), 'the page\'s own calls fire no field events');
+
+        // The reader types into a field: the page hears of it.
+        const frame = page.frameLocator('#viewer iframe');
+        const email = frame.getByLabel('E-mail address');
+        await email.fill('lin@example.com');
+        await email.press('Tab');
+        await page.waitForFunction(() => window.events.some(e => e.type === 'FORM_FIELD_VALUE_CHANGED'), null, { timeout: 10_000 });
+        const heard = await run(page, `return events.filter(e => e.type === 'FORM_FIELD_VALUE_CHANGED').map(e => e.data);`);
+        assert.deepEqual(heard, [{ name: 'email', value: 'lin@example.com' }]);
+
+        // Opened read-only, the form cannot be changed from the page either.
+        const readOnly = await run(page, `
+            const ro = await view.previewFile({ content: { arrayBuffer: sampleFormPdf() }, metaData: { hasReadOnlyAccess: true } }, { embedMode: 'FULL_WINDOW' });
+            const f = (await ro.getAPIs()).getFormAPIs();
+            return { set: await f.setFieldValues({ name: 'x' }).then(() => 'resolved', e => e.code), count: (await f.getFields()).length };
+        `);
+        assert.deepEqual(readOnly, { set: 'NOT_ALLOWED', count: 8 });
+        assert.deepEqual(errors, []);
+    });
+});
