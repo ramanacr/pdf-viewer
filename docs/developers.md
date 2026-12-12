@@ -161,6 +161,12 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   (`PdfEngine.Vector.Export`) write reflowable XHTML from the same reading as the export to Word:
   headings, paragraphs, lists, tables, images and web links. The HTML is one file with its images
   inside; the EPUB 3 book has a chapter for each top-level heading and a navigation document.
+- **Flow layout and tables.** `PdfFlowDocument` (`PdfEngine.Vector.Create`) lays out paragraphs
+  (styled runs; left, centre, right or justified; indents and spacing), headings (written to the
+  outline), bulleted and numbered lists, tables (fixed and shared column widths, column spans, fills,
+  borders, header rows repeated on each page), images, rules and page breaks onto pages, with a header
+  and footer that can show `{page}` and `{pages}`. Text is set in the standard PDF fonts or in
+  installed fonts embedded as subsets with a ToUnicode map.
 - **PDF/A-4.** `PdfAValidator` and `PdfAConverter` take `PdfAFlavor.A4` and `PdfAFlavor.A4f`
   (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
   writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
@@ -171,6 +177,17 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   (and optional BleedBox) on every page, embedded fonts, RGB colour managed through sRGB, printable
   annotations drawn into the page, and the `pdfxid` identification in the XMP metadata.
   `PdfXValidator.Validate` checks the main PDF/X-4 requirements; it is not a complete validator.
+- **HTML and Word to PDF.** `PdfHtmlConverter` and `PdfDocxConverter` (`PdfEngine.Vector.Create`)
+  convert HTML and .docx files to PDF through the flow layout; `ToFlowDocument` returns the
+  `PdfFlowDocument` to change before it is written. HTML: headings, paragraphs, inline formatting,
+  nested lists, tables with column spans and repeated `<thead>` rows, preformatted text, quotes,
+  images from `data:` URLs or a resolver you give, inline styles and simple `<style>` rules. Nothing
+  is fetched from the network, scripts and form controls are ignored, and links stay text. Word:
+  styles with their `basedOn` chains, Heading 1–6 as outline headings, numbered and bulleted lists,
+  tables (grid widths, spans, merged cells, header rows), images, page size and margins, and the
+  default header and footer with `PAGE` and `NUMPAGES`. The package is read with size and ZIP-bomb
+  limits and its XML with DTDs prohibited; bad input throws `FormatException`. Superscript and
+  subscript are set smaller but on the line.
 
 ## Changes in 1.0
 

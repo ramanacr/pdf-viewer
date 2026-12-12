@@ -9,7 +9,7 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
-## Unreleased (0.5.0)
+## 0.5.0 (2026-12-11)
 
 ### Added
 - TypeScript types for the whole `View` API (`index.d.ts`, and `script.d.ts` for the global
