@@ -152,13 +152,25 @@ function pagesInView() {
     if (inline) {
         for (const n of visible) { const r = ratios.get(n) ?? 0; if (r > 0) shown.push([n, r]); }
     } else {
+        // From the current page outwards, by the layout as it is now (see currentPage).
         const view = scroller.getBoundingClientRect();
-        for (const n of visible) {
+        const shownPart = n => {
             const r = document.getElementById(`page-${n}`)?.getBoundingClientRect();
-            if (!r || r.height <= 0) continue;
+            if (!r || r.height <= 0) return 0;
             const h = Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top);
             const w = Math.min(r.right, view.right) - Math.max(r.left, view.left);
-            if (h > 0 && w > 0) shown.push([n, h / r.height]);
+            return h > 0 && w > 0 ? h / r.height : 0;
+        };
+        const current = currentPage();
+        let part = shownPart(current);
+        if (part > 0) shown.push([current, part]);
+        // Two columns put a page beside the current one, so a page out of view ends the walk only after its neighbour.
+        for (const step of [-1, 1]) {
+            let misses = 0;
+            for (let n = current + step; misses < 2 && document.getElementById(`page-${n}`); n += step) {
+                part = shownPart(n);
+                if (part > 0) { shown.push([n, part]); misses = 0; } else misses++;
+            }
         }
     }
     if (shown.length === 0) return [];
@@ -178,7 +190,12 @@ function currentPage() {
         }
         return best;
     }
-    const middle = scroller.getBoundingClientRect().top + scroller.clientHeight / 2;
+    // The page under the middle of the view, from the layout as it is now: the observer's set of
+    // pages can still hold the ones before a jump (gotoLocation, a bookmark) for a frame or two.
+    const view = scroller.getBoundingClientRect();
+    const middle = view.top + scroller.clientHeight / 2;
+    const under = document.elementFromPoint(view.left + scroller.clientWidth / 2, middle)?.closest?.('.page[data-page]');
+    if (under && scroller.contains(under)) return Number(under.dataset.page);
     let best = 1, bestDistance = Infinity;
     for (const n of visible) {
         const el = document.getElementById(`page-${n}`);
