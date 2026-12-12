@@ -171,6 +171,17 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
   writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
   `pdfaid:rev` 2020. PDF/A-4f keeps embedded files and associates them with the document.
+- **HTML and Word to PDF.** `PdfHtmlConverter` and `PdfDocxConverter` (`PdfEngine.Vector.Create`)
+  convert HTML and .docx files to PDF through the flow layout; `ToFlowDocument` returns the
+  `PdfFlowDocument` to change before it is written. HTML: headings, paragraphs, inline formatting,
+  nested lists, tables with column spans and repeated `<thead>` rows, preformatted text, quotes,
+  images from `data:` URLs or a resolver you give, inline styles and simple `<style>` rules. Nothing
+  is fetched from the network, scripts and form controls are ignored, and links stay text. Word:
+  styles with their `basedOn` chains, Heading 1–6 as outline headings, numbered and bulleted lists,
+  tables (grid widths, spans, merged cells, header rows), images, page size and margins, and the
+  default header and footer with `PAGE` and `NUMPAGES`. The package is read with size and ZIP-bomb
+  limits and its XML with DTDs prohibited; bad input throws `FormatException`. Superscript and
+  subscript are set smaller but on the line.
 
 ## Changes in 1.0
 
