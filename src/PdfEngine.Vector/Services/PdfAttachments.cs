@@ -189,7 +189,7 @@ public static class PdfAttachments
     }
 
     /// <summary>Replaces the /EmbeddedFiles tree with one sorted leaf (7.9.6 keys in byte order); empty removes it.</summary>
-    private static void WriteEmbeddedFiles(PdfUpdate update, List<(string Key, PdfObject? Value)> entries)
+    internal static void WriteEmbeddedFiles(PdfUpdate update, List<(string Key, PdfObject? Value)> entries)
     {
         var catalog = update.Catalog;
         var namesValue = catalog["Names"];
