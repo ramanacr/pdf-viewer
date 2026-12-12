@@ -195,11 +195,11 @@ public static class PdfAConverter
         void Kind(bool found, string what) { if (found && !kinds.Contains(what)) kinds.Add(what); }
         foreach (var issue in source.Issues)
         {
-            Kind(issue.RuleId == "6.4-1", "soft masks");
-            Kind(issue.RuleId == "6.4-2", "constant alpha below 1");
+            Kind(issue.RuleId is "6.4-1" or "6.4-2", "soft masks");
+            Kind(issue.RuleId is "6.4-5" or "6.4-6", "constant alpha below 1");
             Kind(issue.RuleId == "6.4-3", "transparency groups");
             Kind(issue.RuleId == "6.4-4", "blend modes other than Normal");
-            Kind(issue.RuleId == "6.5.3-3", "translucent annotations");
+            Kind(issue.RuleId == "6.5.3-1", "translucent annotations");
         }
         var r = doc.Resolver;
         foreach (var (number, entry) in doc.XrefTable.Entries)

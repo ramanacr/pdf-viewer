@@ -50,25 +50,25 @@ internal sealed partial class PdfAChecker
         var profiles = pdfa.Select(i => i["DestOutputProfile"]).ToList();
         var first = profiles[0];
         if (profiles.Skip(1).Any(p => !SameReference(p, first)))
-            Fail("6.2.2", "6.2.3", 1, "The PDF/A output intents do not share one destination profile.");
+            Fail("6.2.2", "6.2.3", 2, "The PDF/A output intents do not share one destination profile.");
         if (_r.Resolve(first) is not PdfStream profile)
         {
-            Fail("6.2.2", "6.2.3", 2, "The PDF/A output intent has no destination output profile.");
+            Fail("6.2.2", "6.2.3", 1, "The PDF/A output intent has no destination output profile.");
             return;
         }
         var data = Decode(profile);
         var header = data == null ? null : IccHeader.Read(data);
         if (header == null)
         {
-            Fail("6.2.2", "6.2.3", 2, "The output intent's profile is not a valid ICC profile.");
+            Fail("6.2.2", "6.2.3", 1, "The output intent's profile is not a valid ICC profile.");
             return;
         }
         if (header.Class is not ("prtr" or "mntr") || header.Space is not ("RGB " or "CMYK" or "GRAY"))
-            Fail("6.2.2", "6.2.3", 3, $"The output intent's profile is a {header.Class.Trim()} profile for {header.Space.Trim()}, not a printer or monitor profile for RGB, CMYK or gray.");
+            Fail("6.2.2", "6.2.3", 1, $"The output intent's profile is a {header.Class.Trim()} profile for {header.Space.Trim()}, not a printer or monitor profile for RGB, CMYK or gray.");
         if (header.Major > (_part == 1 ? 2 : 4))
-            Fail("6.2.2", "6.2.3", 3, $"The output intent's profile is ICC version {header.Major}, later than this part allows.");
+            Fail("6.2.2", "6.2.3", 1, $"The output intent's profile is ICC version {header.Major}, later than this part allows.");
         if (_part == 1 && pdfa[0].ContainsKey("DestOutputProfileRef")) Fail("6.2.2", 1, "The output intent refers to an external profile.");
-        if (_part >= 2 && pdfa.Any(i => i.ContainsKey("DestOutputProfileRef"))) Fail(null, "6.2.3", 4, "The output intent refers to an external profile (DestOutputProfileRef).");
+        if (_part >= 2 && pdfa.Any(i => i.ContainsKey("DestOutputProfileRef"))) Fail(null, "6.2.3", 3, "The output intent refers to an external profile (DestOutputProfileRef).");
         _intentSpace = header.Space;
         _intentProfile = data;
     }
@@ -109,7 +109,7 @@ internal sealed partial class PdfAChecker
                 if (_part >= 2 && (w < 3 || h < 3 || w > 14400 || h > 14400))
                     Fail(null, "6.1.13", 11, $"The {box} is {w:0.#} x {h:0.#}, outside 3 to 14,400 units.", where);
             if (dict.ContainsKey("AA")) Fail("6.6.2", "6.5.2", 2, "A page has additional actions (/AA).", where);
-            if (_part >= 2 && dict.ContainsKey("PresSteps")) Fail(null, "6.10", 1, "A page has presentation steps.", where);
+            if (_part >= 2 && dict.ContainsKey("PresSteps")) Fail(null, "6.10", 2, "A page has presentation steps.", where);
             var group = _r.Resolve(dict["Group"]) as PdfDictionary;
             if (group?.GetName("S") == "Transparency")
             {
@@ -129,7 +129,7 @@ internal sealed partial class PdfAChecker
                 foreach (var content in page.Contents)
                     if (Decode(content) is { } data) CheckContent(data, page.Resources, usage, where, 0);
             if (_part >= 2 && usage.Transparency && _intentSpace == null && group?["CS"] == null)
-                Fail(null, "6.2.10", 1, "A page uses transparency but has neither a PDF/A output intent nor a group colour space.", where);
+                Fail(null, "6.2.10", 2, "A page uses transparency but has neither a PDF/A output intent nor a group colour space.", where);
         }
     }
 
@@ -382,13 +382,13 @@ internal sealed partial class PdfAChecker
         switch (space)
         {
             case "DeviceRGB" when _intentSpace != "RGB ":
-                Fail("6.2.3.3", c2, 2, "DeviceRGB is used without an RGB output intent.", where);
+                Fail("6.2.3.3", 1, c2, 2, "DeviceRGB is used without an RGB output intent.", where);
                 break;
             case "DeviceCMYK" when _intentSpace != "CMYK":
-                Fail("6.2.3.3", c2, 3, "DeviceCMYK is used without a CMYK output intent.", where);
+                Fail("6.2.3.3", 2, c2, 3, "DeviceCMYK is used without a CMYK output intent.", where);
                 break;
             case "DeviceGray" when _intentSpace == null:
-                Fail("6.2.3.3", c2, 4, "DeviceGray is used without an output intent.", where);
+                Fail("6.2.3.3", 3, c2, 4, "DeviceGray is used without an output intent.", where);
                 break;
         }
     }
@@ -427,9 +427,9 @@ internal sealed partial class PdfAChecker
                 long nValue = icc.Dictionary.GetInteger("N") ?? 0;
 
                 if (nValue != header.Channels && header.Channels > 0)
-                    Fail("6.2.3.2", "6.2.4.2", 1, $"An ICCBased colour space says /N {nValue}, but its profile has {header.Channels} components.", where);
+                    Fail("6.2.3.2", 2, "6.2.4.2", 1, $"An ICCBased colour space says /N {nValue}, but its profile has {header.Channels} components.", where);
                 if (header.Major > (_part == 1 ? 2 : 4))
-                    Fail("6.2.3.2", "6.2.4.2", 2, $"An ICCBased profile is ICC version {header.Major}, later than this part allows.", where);
+                    Fail("6.2.3.2", "6.2.4.2", 1, $"An ICCBased profile is ICC version {header.Major}, later than this part allows.", where);
                 break;
             case "Indexed" or "I":
                 if (a.Count > 1) InClause("6.2.4.5", () => CheckColourSpace(a[1], where, usage, depth + 1, resources));
@@ -472,7 +472,7 @@ internal sealed partial class PdfAChecker
                             if (spot.Value is "None" or "Cyan" or "Magenta" or "Yellow" or "Black" || process.Contains(spot.Value)) continue;
                             if (colorants == null || !colorants.ContainsKey(spot.Value))
                             {
-                                Fail(null, "6.2.4.4", 3, $"The DeviceN colorant /{spot.Value} is not in its Colorants dictionary.", where);
+                                Fail(null, "6.2.4.4", 1, $"The DeviceN colorant /{spot.Value} is not in its Colorants dictionary.", where);
                                 break;
                             }
                         }
@@ -553,12 +553,13 @@ internal sealed partial class PdfAChecker
         if (_part == 1)
         {
             if (softMask) Fail("6.4", 1, "A graphics state uses a soft mask.", where);
-            if (ca < 1 - 1e-6 || CA < 1 - 1e-6) Fail("6.4", 2, "A graphics state sets a constant alpha below 1.", where);
+            if (CA < 1 - 1e-6) Fail("6.4", 5, "A graphics state sets a stroking constant alpha (/CA) below 1.", where);
+            if (ca < 1 - 1e-6) Fail("6.4", 6, "A graphics state sets a non-stroking constant alpha (/ca) below 1.", where);
             if (bm != null && bm is not ("Normal" or "Compatible")) Fail("6.4", 4, $"A graphics state uses the blend mode /{bm}.", where);
         }
         else if (bm != null && bm is not ("Normal" or "Compatible" or "Multiply" or "Screen" or "Overlay" or "Darken" or "Lighten" or "ColorDodge" or "ColorBurn"
                      or "HardLight" or "SoftLight" or "Difference" or "Exclusion" or "Hue" or "Saturation" or "Color" or "Luminosity"))
-            Fail(null, "6.2.10", 2, $"A graphics state uses the non-standard blend mode /{bm}.", where);
+            Fail(null, "6.2.10", 1, $"A graphics state uses the non-standard blend mode /{bm}.", where);
         if (gs.ContainsKey("TR")) Fail("6.2.8", "6.2.5", 1, "A graphics state has a transfer function (/TR).", where);
         if (_r.Resolve(gs["TR2"]) is { } tr2 && !(tr2 is PdfName { Value: "Default" })) Fail("6.2.8", "6.2.5", 2, "A graphics state has a transfer function (/TR2) other than /Default.", where);
         if (_part >= 2 && gs.ContainsKey("HTP")) Fail(null, "6.2.5", 3, "A graphics state has a halftone phase (/HTP).", where);
@@ -580,7 +581,7 @@ internal sealed partial class PdfAChecker
                     if (cd == null) continue;
                     bool primary = colorant is "Cyan" or "Magenta" or "Yellow" or "Black" or "Red" or "Green" or "Blue" or "Gray" or "Default";
                     if (primary && cd.ContainsKey("TransferFunction")) Fail(null, "6.2.5", 6, $"The halftone for the primary colorant /{colorant} has a transfer function.", where);
-                    else if (!primary && !cd.ContainsKey("TransferFunction")) Fail(null, "6.2.5", 7, $"The halftone for the colorant /{colorant} has no transfer function.", where);
+                    else if (!primary && !cd.ContainsKey("TransferFunction")) Fail(null, "6.2.5", 6, $"The halftone for the colorant /{colorant} has no transfer function.", where);
                 }
         }
         if (_r.Resolve(gs["RI"]) is PdfName ri && !Intents.Contains(ri.Value)) Fail("6.2.9", "6.2.6", 1, $"The rendering intent /{ri.Value} is not a standard one.", where);
@@ -602,14 +603,19 @@ internal sealed partial class PdfAChecker
             if (_part >= 2 && imageFilters.Contains("JPXDecode")) CheckJpxData(x, d, where);
             return;
         }
-        if (subtype == "PS" || d.GetName("Subtype2") == "PS" || d.ContainsKey("PS"))
+        if (subtype == "PS")
         {
-            Fail("6.2.7", "6.2.9.3", 1, "A PostScript XObject is used.", where);
+            Fail("6.2.7", "6.2.9", 3, "A PostScript XObject is used.", where);
+            return;
+        }
+        if (subtype == "Form" && (d.GetName("Subtype2") == "PS" || d.ContainsKey("PS")))
+        {
+            if (_part != 4) Fail("6.2.5", "6.2.9", 1, "A form XObject is a PostScript XObject (/Subtype2 /PS or /PS).", where);
             return;
         }
         if (subtype != "Form") return;
-        if (d.ContainsKey("Ref")) Fail("6.2.6", "6.2.9.2", 1, "A reference XObject is used.", where);
-        if (d.ContainsKey("OPI")) Fail("6.2.5", "6.2.9.1", 1, "A form XObject has OPI information.", where);
+        if (d.ContainsKey("Ref")) Fail("6.2.6", 1, "6.2.9", 2, "A reference XObject is used.", where);
+        if (d.ContainsKey("OPI")) Fail("6.2.4", 2, "6.2.9", 1, "A form XObject has OPI information.", where);
         var group = _r.Resolve(d["Group"]) as PdfDictionary;
         if (group?.GetName("S") == "Transparency")
         {
@@ -625,16 +631,16 @@ internal sealed partial class PdfAChecker
 
     private void CheckImage(PdfDictionary d, string where, Usage usage, List<string> filters, PdfDictionary? resources)
     {
-        if (d.ContainsKey("Alternates")) Fail("6.2.4", "6.2.8.1", 1, "An image has alternates.", where);
-        if (d.ContainsKey("OPI")) Fail("6.2.4", "6.2.8.1", 2, "An image has OPI information.", where);
-        if (_r.Resolve(d["Interpolate"]) is PdfBoolean { Value: true }) Fail("6.2.4", "6.2.8.1", 3, "An image asks to be interpolated.", where);
+        if (d.ContainsKey("Alternates")) Fail("6.2.4", "6.2.8", 1, "An image has alternates.", where);
+        if (d.ContainsKey("OPI")) Fail("6.2.4", "6.2.8", 2, "An image has OPI information.", where);
+        if (_r.Resolve(d["Interpolate"]) is PdfBoolean { Value: true }) Fail("6.2.4", "6.2.8", 3, "An image asks to be interpolated.", where);
         if (_r.Resolve(d["Intent"]) is PdfName intent && !Intents.Contains(intent.Value)) Fail("6.2.9", "6.2.6", 1, $"An image's rendering intent /{intent.Value} is not a standard one.", where);
-        if (_part == 1 && d.ContainsKey("SMask") && _r.Resolve(d["SMask"]) is PdfStream) Fail("6.4", 1, "An image has a soft mask.", where);
+        if (_part == 1 && d.ContainsKey("SMask") && _r.Resolve(d["SMask"]) is PdfStream) Fail("6.4", 2, "An image has a soft mask.", where);
         bool jpx = filters.Contains("JPXDecode");
-        if (jpx && _part == 1) Fail("6.1.10", 2, "An image uses JPEG 2000 (JPXDecode), which PDF/A-1 does not allow.", where);
+        if (jpx && _part == 1) Fail("6.1.10", 1, "An image uses JPEG 2000 (JPXDecode), which PDF/A-1 does not allow.", where);
         long bpc = d.GetInteger("BitsPerComponent") ?? (jpx ? 8 : 0);
         bool mask = _r.Resolve(d["ImageMask"]) is PdfBoolean { Value: true };
-        if (!mask && !jpx && bpc is not (1 or 2 or 4 or 8 or 16)) Fail("6.2.4", "6.2.8.1", 4, $"An image has {bpc} bits per component.", where);
+        if (!mask && !jpx && bpc is not (1 or 2 or 4 or 8 or 16)) Fail("6.2.4", "6.2.8", 4, $"An image has {bpc} bits per component.", where);
         if (d["ColorSpace"] is { } cs) CheckColourSpace(cs, where, usage, 0, resources);
         else if (jpx && _part >= 2) CheckJpx(d, where);
     }
@@ -732,13 +738,13 @@ internal sealed partial class PdfAChecker
         else if (f is PdfArray fa) filters.AddRange(fa.OfType<PdfName>().Select(n => n.Value));
         foreach (var name in filters)
         {
-            if (name is "LZW" or "LZWDecode") Fail("6.1.10", "6.1.10", 1, "An inline image uses the LZW filter.", where);
-            else if (name == "Crypt") Fail(null, "6.1.10", 2, "An inline image uses a Crypt filter.", where);
+            if (name is "LZW" or "LZWDecode") Fail("6.1.10", 2, "6.1.10", 1, "An inline image uses the LZW filter.", where);
+            else if (name == "Crypt") Fail(null, "6.1.10", 1, "An inline image uses a Crypt filter.", where);
             else if (name is not ("AHx" or "A85" or "Fl" or "RL" or "CCF" or "DCT" or "ASCIIHexDecode" or "ASCII85Decode" or "FlateDecode" or "RunLengthDecode" or "CCITTFaxDecode" or "DCTDecode"))
-                Fail(null, "6.1.10", 3, $"An inline image uses the filter /{name}.", where);
+                Fail(null, "6.1.10", 1, $"An inline image uses the filter /{name}.", where);
         }
         if ((entries.TryGetValue("I", out var interp) || entries.TryGetValue("Interpolate", out interp)) && interp is PdfBoolean { Value: true })
-            Fail("6.2.4", "6.2.8.1", 3, "An inline image asks to be interpolated.", where);
+            Fail("6.2.4", "6.2.8", 3, "An inline image asks to be interpolated.", where);
         if ((entries.TryGetValue("Intent", out var intent)) && intent is PdfName iname && !Intents.Contains(iname.Value))
             Fail("6.2.9", "6.2.6", 1, $"An inline image's rendering intent /{iname.Value} is not a standard one.", where);
         if (entries.TryGetValue("CS", out var cs) || entries.TryGetValue("ColorSpace", out cs))

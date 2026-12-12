@@ -45,7 +45,7 @@ internal sealed partial class PdfAChecker
                 if (last == null) Fail("6.3.2", "6.2.11.2", 5, $"{Cap(label)} has no /LastChar.", where);
                 if (widths == null) Fail("6.3.2", "6.2.11.2", 6, $"{Cap(label)} has no /Widths.", where);
                 else if (first != null && last != null && widths.Count != last - first + 1)
-                    Fail("6.3.2", "6.2.11.2", 7, $"{Cap(label)} has {widths.Count} widths for codes {first} to {last}.", where);
+                    Fail("6.3.2", "6.2.11.2", 6, $"{Cap(label)} has {widths.Count} widths for codes {first} to {last}.", where);
             }
         }
 
@@ -87,7 +87,8 @@ internal sealed partial class PdfAChecker
             ("CIDFontType2", "FontFile3") => _part >= 2 && programType == "OpenType",
             _ => false,
         };
-        if (!kindOk) Fail("6.3.4", "6.2.11.4.1", 2, $"{Cap(label)} embeds a {program.Value.Item1}{(programType != null ? "/" + programType : "")} program, which does not suit a {realSubtype} font.", where);
+        if (!kindOk && program.Value.Item1 == "FontFile3") Fail("6.3.2", "6.2.11.2", 7, $"{Cap(label)} embeds a FontFile3{(programType != null ? "/" + programType : "")} program, which does not suit a {realSubtype} font.", where);
+        else if (!kindOk) Fail("6.3.4", "6.2.11.4.1", 1, $"{Cap(label)} embeds a {program.Value.Item1}{(programType != null ? "/" + programType : "")} program, which does not suit a {realSubtype} font.", where);
 
         PdfFont? pdfFont = null;
         PreparedFontProgram? prepared = null;
@@ -122,17 +123,17 @@ internal sealed partial class PdfAChecker
                 var enc = _r.Resolve(font["Encoding"]);
                 string? name = enc is PdfName en ? en.Value : (enc as PdfDictionary)?.GetName("BaseEncoding");
                 if (name is not ("MacRomanEncoding" or "WinAnsiEncoding"))
-                    Fail("6.3.7", "6.2.11.6", 1, $"{Cap(label)} is a non-symbolic TrueType font without the MacRoman or WinAnsi encoding.", where);
+                    Fail("6.3.7", 1, "6.2.11.6", 2, $"{Cap(label)} is a non-symbolic TrueType font without the MacRoman or WinAnsi encoding.", where);
                 if (enc is PdfDictionary ed && _r.Resolve(ed["Differences"]) is PdfArray diffs && diffs.OfType<PdfName>().Any(n => GlyphList.ToUnicode(n.Value) == null && n.Value != ".notdef"))
-                    Fail("6.3.7", "6.2.11.6", 1, $"{Cap(label)}'s encoding differences use glyph names outside the Adobe Glyph List.", where);
+                    Fail("6.3.7", 1, "6.2.11.6", 2, $"{Cap(label)}'s encoding differences use glyph names outside the Adobe Glyph List.", where);
                 if (cmap != null && !cmap.Has(3, 1) && !cmap.Has(1, 0))
-                    Fail("6.3.7", "6.2.11.6", 2, $"{Cap(label)} is a non-symbolic TrueType font whose cmap has neither a (3,1) nor a (1,0) subtable.", where);
+                    Fail("6.3.7", 1, "6.2.11.6", 1, $"{Cap(label)} is a non-symbolic TrueType font whose cmap has neither a (3,1) nor a (1,0) subtable.", where);
             }
             else
             {
-                if (font.ContainsKey("Encoding")) Fail("6.3.7", "6.2.11.6", 3, $"{Cap(label)} is a symbolic TrueType font with an /Encoding.", where);
+                if (font.ContainsKey("Encoding")) Fail("6.3.7", 2, "6.2.11.6", 3, $"{Cap(label)} is a symbolic TrueType font with an /Encoding.", where);
                 if (cmap != null && cmap.Subtables.Count != 1 && !cmap.Has(3, 0))
-                    Fail("6.3.7", "6.2.11.6", 4, $"{Cap(label)} is a symbolic TrueType font whose cmap has {cmap.Subtables.Count} subtables and no (3,0) subtable.", where);
+                    Fail("6.3.7", 3, "6.2.11.6", 4, $"{Cap(label)} is a symbolic TrueType font whose cmap has {cmap.Subtables.Count} subtables and no (3,0) subtable.", where);
             }
         }
 

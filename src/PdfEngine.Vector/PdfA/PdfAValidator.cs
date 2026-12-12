@@ -111,6 +111,16 @@ internal sealed partial class PdfAChecker
         else Fail(p2, test, message, where);
     }
 
+    /// <summary>
+    /// Records an issue under a rule whose test number differs between the parts: <paramref name="p1"/>-<paramref name="test1"/> for PDF/A-1,
+    /// <paramref name="p2"/>-<paramref name="test2"/> for -2 and -3 (and, through <see cref="Part4Rules"/>, -4). Pass null for a part without the rule.
+    /// </summary>
+    private void Fail(string? p1, int test1, string? p2, int test2, string message, string? where = null)
+    {
+        if (_part == 1) Record(p1, test1, message, where);
+        else Fail(p2, test2, message, where);
+    }
+
     /// <summary>Records an issue under a PDF/A-1, -2 or -3 clause; for PDF/A-4, under the PDF/A-4 rule that has the PDF/A-2 rule's requirement, if any.</summary>
     private void Fail(string? clause, int test, string message, string? where = null)
     {
@@ -198,7 +208,7 @@ internal sealed partial class PdfAChecker
         if (xmp.Error != null)
         {
             if (_part == 4) Fail4("6.7.2.1", 4, xmp.Error);
-            else Fail("6.7.9", "6.6.2.1", 1, xmp.Error);
+            else Fail("6.7.9", 1, "6.6.2.1", 4, xmp.Error);
             return;
         }
         if (_part == 4)
@@ -210,8 +220,10 @@ internal sealed partial class PdfAChecker
         }
         else
         {
-            if (xmp.PacketHeader is { } header && (header.Contains("bytes=", StringComparison.Ordinal) || header.Contains("encoding=", StringComparison.Ordinal)))
-                Fail("6.7.5", "6.6.2.1", 2, "The XMP packet header has a bytes or encoding attribute.");
+            if (xmp.PacketHeader is { } header && header.Contains("bytes=", StringComparison.Ordinal))
+                Fail("6.7.5", 1, "6.6.2.1", 2, "The XMP packet header has a bytes attribute.");
+            if (xmp.PacketHeader is { } header2 && header2.Contains("encoding=", StringComparison.Ordinal))
+                Fail("6.7.5", 2, "6.6.2.1", 3, "The XMP packet header has an encoding attribute.");
             CheckPdfaId(xmp);
             var extensions = CheckExtensionSchemas(xmp);
             CheckProperties(xmp, extensions);
@@ -225,7 +237,7 @@ internal sealed partial class PdfAChecker
             if (Decode(s) is { } d && XmpPacket.Parse(d).Error is { } err)
             {
                 if (_part == 4) Fail4("6.7.2.1", 4, err, Ref(number));
-                else Fail("6.7.9", "6.6.2.1", 1, err, Ref(number));
+                else Fail("6.7.9", 1, "6.6.2.1", 4, err, Ref(number));
             }
         }
     }
@@ -240,12 +252,14 @@ internal sealed partial class PdfAChecker
             return;
         }
         if (partProp.Value.Text.Trim() != _part.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            Fail("6.7.11", "6.6.4", 1, $"The metadata claims PDF/A part {partProp.Value.Text}, not {_part}.");
+            Fail("6.7.11", "6.6.4", 2, $"The metadata claims PDF/A part {partProp.Value.Text}, not {_part}.");
         string level = conf?.Value.Text.Trim() ?? string.Empty;
         bool ok = _part == 1 ? level is "A" or "B" : level is "A" or "B" or "U";
-        if (!ok) Fail("6.7.11", "6.6.4", 1, $"The metadata's conformance level (pdfaid:conformance) is \"{level}\".");
-        if (partProp.Prefix != "pdfaid" || (conf != null && conf.Prefix != "pdfaid"))
-            Fail("6.7.11", "6.6.4", 1, "The PDF/A identification does not use the pdfaid prefix.");
+        if (!ok) Fail("6.7.11", "6.6.4", 3, $"The metadata's conformance level (pdfaid:conformance) is \"{level}\".");
+        if (partProp.Prefix != "pdfaid")
+            Fail("6.7.11", "6.6.4", 4, "pdfaid:part does not use the pdfaid prefix.");
+        if (conf != null && conf.Prefix != "pdfaid")
+            Fail("6.7.11", "6.6.4", 5, "pdfaid:conformance does not use the pdfaid prefix.");
         if (xmp.Get(XmpSchemas.PdfaId, "amd") is { } amd && amd.Value.Kind != XmpKind.Simple)
             Fail("6.7.11", "6.6.4", 1, "pdfaid:amd is not text.");
     }
@@ -260,76 +274,82 @@ internal sealed partial class PdfAChecker
         var result = new Dictionary<string, ExtensionSchema>(StringComparer.Ordinal);
         var container = xmp.Get(XmpSchemas.PdfaExtension, "schemas");
         if (container == null) return result;
-        string c1 = "6.7.8", c2 = "6.6.2.3.3";
         // The container schemas are written with their own prefixes.
-        foreach (var (ns, prefix, test) in new[] { (XmpSchemas.PdfaExtension, "pdfaExtension", 1), (XmpSchemas.PdfaSchema, "pdfaSchema", 6), (XmpSchemas.PdfaProperty, "pdfaProperty", 5),
-                     (XmpSchemas.PdfaType, "pdfaType", 7), (XmpSchemas.PdfaField, "pdfaField", 4) })
+        foreach (var (ns, prefix, test) in new[] { (XmpSchemas.PdfaExtension, "pdfaExtension", 2), (XmpSchemas.PdfaSchema, "pdfaSchema", 3), (XmpSchemas.PdfaProperty, "pdfaProperty", 8),
+                     (XmpSchemas.PdfaType, "pdfaType", 12), (XmpSchemas.PdfaField, "pdfaField", 17) })
             if (xmp.PrefixUris.Any(p => p.Value == ns && p.Key != prefix))
-                Fail(c1, c2, test, $"The namespace {ns} is given the prefix \"{xmp.PrefixUris.First(p => p.Value == ns && p.Key != prefix).Key}\" instead of \"{prefix}\".");
-        if (container.Value.Kind != XmpKind.Bag) { Fail(c1, c2, 1, "pdfaExtension:schemas is not a Bag."); return result; }
+                FailExtension(test, $"The namespace {ns} is given the prefix \"{xmp.PrefixUris.First(p => p.Value == ns && p.Key != prefix).Key}\" instead of \"{prefix}\".");
+        if (container.Value.Kind != XmpKind.Bag) { FailExtension(2, "pdfaExtension:schemas is not a Bag."); return result; }
         foreach (var schema in container.Value.Items)
         {
-            if (schema.Kind != XmpKind.Struct) { Fail(c1, c2, 1, "An extension schema is not a structure."); continue; }
+            if (schema.Kind != XmpKind.Struct) { FailExtension(2, "An extension schema is not a structure."); continue; }
             string? ns = null;
             var props = new Dictionary<string, string>(StringComparer.Ordinal);
             var types = new Dictionary<string, XmpSchemas.StructType>(StringComparer.Ordinal);
             bool hasSchema = false, hasPrefix = false;
             foreach (var f in schema.Fields)
             {
-                if (f.Namespace != XmpSchemas.PdfaSchema) { Fail(c1, c2, 1, $"An extension schema has the unknown field {f.Prefix}:{f.Name}."); continue; }
+                if (f.Namespace != XmpSchemas.PdfaSchema) { FailExtension(2, $"An extension schema has the unknown field {f.Prefix}:{f.Name}."); continue; }
                 switch (f.Name)
                 {
-                    case "schema": hasSchema = f.Value.Kind == XmpKind.Simple; if (!hasSchema) Fail(c1, c2, 1, "pdfaSchema:schema is not text."); break;
-                    case "namespaceURI": if (f.Value.Kind == XmpKind.Simple) ns = f.Value.Text; else Fail(c1, c2, 1, "pdfaSchema:namespaceURI is not text."); break;
-                    case "prefix": hasPrefix = f.Value.Kind == XmpKind.Simple; if (!hasPrefix) Fail(c1, c2, 1, "pdfaSchema:prefix is not text."); break;
+                    case "schema": hasSchema = f.Value.Kind == XmpKind.Simple; if (!hasSchema) FailExtension(3, "pdfaSchema:schema is not text."); break;
+                    case "namespaceURI": if (f.Value.Kind == XmpKind.Simple) ns = f.Value.Text; else FailExtension(4, "pdfaSchema:namespaceURI is not text."); break;
+                    case "prefix": hasPrefix = f.Value.Kind == XmpKind.Simple; if (!hasPrefix) FailExtension(5, "pdfaSchema:prefix is not text."); break;
                     case "property":
-                        if (f.Value.Kind != XmpKind.Seq) { Fail(c1, c2, 2, "pdfaSchema:property is not a Seq."); break; }
-                        foreach (var p in f.Value.Items) ReadExtensionProperty(p, props, c1, c2);
+                        if (f.Value.Kind != XmpKind.Seq) { FailExtension(6, "pdfaSchema:property is not a Seq."); break; }
+                        foreach (var p in f.Value.Items) ReadExtensionProperty(p, props);
                         break;
                     case "valueType":
-                        if (f.Value.Kind != XmpKind.Seq) { Fail(c1, c2, 3, "pdfaSchema:valueType is not a Seq."); break; }
-                        foreach (var t in f.Value.Items) ReadExtensionType(t, types, c1, c2);
+                        if (f.Value.Kind != XmpKind.Seq) { FailExtension(7, "pdfaSchema:valueType is not a Seq."); break; }
+                        foreach (var t in f.Value.Items) ReadExtensionType(t, types);
                         break;
-                    default: Fail(c1, c2, 1, $"An extension schema has the unknown field pdfaSchema:{f.Name}."); break;
+                    default: FailExtension(2, $"An extension schema has the unknown field pdfaSchema:{f.Name}."); break;
                 }
             }
-            if (!hasSchema || ns == null || !hasPrefix) Fail(c1, c2, 1, "An extension schema lacks its schema, namespaceURI or prefix.");
+            if (!hasSchema) FailExtension(3, "An extension schema lacks its pdfaSchema:schema.");
+            if (ns == null) FailExtension(4, "An extension schema lacks its pdfaSchema:namespaceURI.");
+            if (!hasPrefix) FailExtension(5, "An extension schema lacks its pdfaSchema:prefix.");
             if (ns != null) result[ns] = new ExtensionSchema(ns, props, types);
         }
         return result;
     }
 
-    private void ReadExtensionProperty(XmpValue p, Dictionary<string, string> props, string c1, string c2)
+    /// <summary>Records an extension schema issue: PDF/A-1 6.7.8-<paramref name="test1"/>, PDF/A-2 and -3 6.6.2.3.3-(<paramref name="test1"/> - 1).</summary>
+    private void FailExtension(int test1, string message) => Fail("6.7.8", test1, "6.6.2.3.3", test1 - 1, message);
+
+    private void ReadExtensionProperty(XmpValue p, Dictionary<string, string> props)
     {
-        if (p.Kind != XmpKind.Struct) { Fail(c1, c2, 2, "An extension property is not a structure."); return; }
+        if (p.Kind != XmpKind.Struct) { FailExtension(6, "An extension property is not a structure."); return; }
         string? name = null, type = null, category = null, description = null;
         foreach (var f in p.Fields)
         {
-            if (f.Namespace != XmpSchemas.PdfaProperty || f.Value.Kind != XmpKind.Simple) { Fail(c1, c2, 2, $"An extension property has the field {f.Prefix}:{f.Name}, which it may not have."); continue; }
+            if (f.Namespace != XmpSchemas.PdfaProperty || f.Value.Kind != XmpKind.Simple) { FailExtension(8, $"An extension property has the field {f.Prefix}:{f.Name}, which it may not have."); continue; }
             switch (f.Name)
             {
                 case "name": name = f.Value.Text; break;
                 case "valueType": type = f.Value.Text; break;
                 case "category": category = f.Value.Text; break;
                 case "description": description = f.Value.Text; break;
-                default: Fail(c1, c2, 2, $"An extension property has the unknown field pdfaProperty:{f.Name}."); break;
+                default: FailExtension(8, $"An extension property has the unknown field pdfaProperty:{f.Name}."); break;
             }
         }
-        if (name == null || type == null || category == null || description == null)
-            Fail(c1, c2, 2, "An extension property lacks its name, valueType, category or description.");
-        else if (category is not ("internal" or "external"))
-            Fail(c1, c2, 2, $"An extension property's category is \"{category}\", not internal or external.");
+        if (name == null) FailExtension(8, "An extension property lacks its pdfaProperty:name.");
+        if (type == null) FailExtension(9, "An extension property lacks its pdfaProperty:valueType.");
+        if (category == null) FailExtension(10, "An extension property lacks its pdfaProperty:category.");
+        if (description == null) FailExtension(11, "An extension property lacks its pdfaProperty:description.");
+        if (category != null && category is not ("internal" or "external"))
+            FailExtension(10, $"An extension property's category is \"{category}\", not internal or external.");
         if (name != null && type != null) props[name] = type;
     }
 
-    private void ReadExtensionType(XmpValue t, Dictionary<string, XmpSchemas.StructType> types, string c1, string c2)
+    private void ReadExtensionType(XmpValue t, Dictionary<string, XmpSchemas.StructType> types)
     {
-        if (t.Kind != XmpKind.Struct) { Fail(c1, c2, 3, "An extension value type is not a structure."); return; }
+        if (t.Kind != XmpKind.Struct) { FailExtension(7, "An extension value type is not a structure."); return; }
         string? name = null, ns = null, prefix = null, description = null;
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var f in t.Fields)
         {
-            if (f.Namespace != XmpSchemas.PdfaType) { Fail(c1, c2, 3, $"An extension value type has the field {f.Prefix}:{f.Name}, which it may not have."); continue; }
+            if (f.Namespace != XmpSchemas.PdfaType) { FailExtension(12, $"An extension value type has the field {f.Prefix}:{f.Name}, which it may not have."); continue; }
             switch (f.Name)
             {
                 case "type": name = f.Value.Text; break;
@@ -337,37 +357,40 @@ internal sealed partial class PdfAChecker
                 case "prefix": prefix = f.Value.Text; break;
                 case "description": description = f.Value.Text; break;
                 case "field":
-                    if (f.Value.Kind != XmpKind.Seq) { Fail(c1, c2, 4, "pdfaType:field is not a Seq."); break; }
+                    if (f.Value.Kind != XmpKind.Seq) { FailExtension(16, "pdfaType:field is not a Seq."); break; }
                     foreach (var fd in f.Value.Items)
                     {
-                        if (fd.Kind != XmpKind.Struct) { Fail(c1, c2, 4, "An extension field is not a structure."); continue; }
+                        if (fd.Kind != XmpKind.Struct) { FailExtension(16, "An extension field is not a structure."); continue; }
                         string? fn = null, ft = null, fdesc = null;
                         foreach (var x in fd.Fields)
                         {
-                            if (x.Namespace != XmpSchemas.PdfaField || x.Value.Kind != XmpKind.Simple) { Fail(c1, c2, 4, $"An extension field has the field {x.Prefix}:{x.Name}, which it may not have."); continue; }
+                            if (x.Namespace != XmpSchemas.PdfaField || x.Value.Kind != XmpKind.Simple) { FailExtension(17, $"An extension field has the field {x.Prefix}:{x.Name}, which it may not have."); continue; }
                             switch (x.Name)
                             {
                                 case "name": fn = x.Value.Text; break;
                                 case "valueType": ft = x.Value.Text; break;
                                 case "description": fdesc = x.Value.Text; break;
-                                default: Fail(c1, c2, 4, $"An extension field has the unknown field pdfaField:{x.Name}."); break;
+                                default: FailExtension(17, $"An extension field has the unknown field pdfaField:{x.Name}."); break;
                             }
                         }
-                        if (fn == null || ft == null || fdesc == null) Fail(c1, c2, 4, "An extension field lacks its name, valueType or description.");
-                        else fields[fn] = ft;
+                        if (fn == null) FailExtension(17, "An extension field lacks its pdfaField:name.");
+                        if (ft == null) FailExtension(18, "An extension field lacks its pdfaField:valueType.");
+                        if (fdesc == null) FailExtension(19, "An extension field lacks its pdfaField:description.");
+                        if (fn != null && ft != null && fdesc != null) fields[fn] = ft;
                     }
                     break;
-                default: Fail(c1, c2, 3, $"An extension value type has the unknown field pdfaType:{f.Name}."); break;
+                default: FailExtension(12, $"An extension value type has the unknown field pdfaType:{f.Name}."); break;
             }
         }
-        if (name == null || ns == null || prefix == null || description == null)
-            Fail(c1, c2, 3, "An extension value type lacks its type, namespaceURI, prefix or description.");
-        else types[name] = new XmpSchemas.StructType(name, ns, fields);
+        if (name == null) FailExtension(12, "An extension value type lacks its pdfaType:type.");
+        if (ns == null) FailExtension(13, "An extension value type lacks its pdfaType:namespaceURI.");
+        if (prefix == null) FailExtension(14, "An extension value type lacks its pdfaType:prefix.");
+        if (description == null) FailExtension(15, "An extension value type lacks its pdfaType:description.");
+        if (name != null && ns != null && prefix != null && description != null) types[name] = new XmpSchemas.StructType(name, ns, fields);
     }
 
     private void CheckProperties(XmpPacket xmp, Dictionary<string, ExtensionSchema> extensions)
     {
-        string c1 = "6.7.2", c2 = "6.6.2.3.1";
         XmpSchemas.StructType? Struct(string name)
         {
             if (XmpSchemas.Predefined(name) is { } s) return s;
@@ -384,17 +407,17 @@ internal sealed partial class PdfAChecker
             }
             if (prop.Namespace == XmpSchemas.XmpDM && _part == 1 && !extensions.ContainsKey(prop.Namespace))
             {
-                Fail("6.7.8", 1, $"{prop.Prefix}:{prop.Name} belongs to a schema PDF/A-1 does not predefine, and no extension schema describes it.");
+                Fail("6.7.9", 2, $"{prop.Prefix}:{prop.Name} belongs to a schema PDF/A-1 does not predefine, and no extension schema describes it.");
                 continue;
             }
             if (_part == 1 && prop.Namespace == XmpSchemas.PdfaId && prop.Name is "corr" or "rev" && !extensions.ContainsKey(prop.Namespace))
             {
-                Fail("6.7.11", 2, $"pdfaid:{prop.Name} is not defined for PDF/A-1, and no extension schema describes it.");
+                Fail("6.7.9", 2, $"pdfaid:{prop.Name} is not defined for PDF/A-1, and no extension schema describes it.");
                 continue;
             }
             if (_part == 1 && XmpSchemas.NotIn2004(prop.Namespace, prop.Name) && !extensions.ContainsKey(prop.Namespace))
             {
-                Fail(c1, 1, $"{prop.Prefix}:{prop.Name} is not defined in XMP 2004, which PDF/A-1 uses, and no extension schema describes it.");
+                Fail("6.7.9", 2, $"{prop.Prefix}:{prop.Name} is not defined in XMP 2004, which PDF/A-1 uses, and no extension schema describes it.");
                 continue;
             }
             if (XmpSchemas.Schemas.TryGetValue(prop.Namespace, out var schema))
@@ -405,29 +428,29 @@ internal sealed partial class PdfAChecker
                         type = extType;
                     else
                     {
-                        Fail(c1, c2, 1, $"{prop.Prefix}:{prop.Name} is not a property of its predefined schema, and no extension schema describes it.");
+                        Fail("6.7.9", 2, "6.6.2.3.1", 1, $"{prop.Prefix}:{prop.Name} is not a property of its predefined schema, and no extension schema describes it.");
                         continue;
                     }
                 }
                 if (_part == 1 && XmpSchemas.Types2004.TryGetValue((prop.Namespace, prop.Name), out var old2004)) type = old2004;
                 if (XmpSchemas.Check(prop.Value, type, Struct) is { } why)
-                    Fail(c1, c2, 1, $"{prop.Prefix}:{prop.Name} {why}.");
+                    Fail("6.7.9", 3, "6.6.2.3.1", 2, $"{prop.Prefix}:{prop.Name} {why}.");
                 if (_part == 1 && XmpSchemas.Prefixes.TryGetValue(prop.Namespace, out var preferred) && prop.Prefix != preferred)
-                    Fail(c1, 1, $"{prop.Prefix}:{prop.Name} uses the prefix \"{prop.Prefix}\" instead of \"{preferred}\".");
+                    Fail("6.7.9", 2, $"{prop.Prefix}:{prop.Name} uses the prefix \"{prop.Prefix}\" instead of \"{preferred}\".");
                 continue;
             }
             if (extensions.TryGetValue(prop.Namespace, out var extension))
             {
                 if (!extension.Properties.TryGetValue(prop.Name, out var type))
                 {
-                    Fail("6.7.8", "6.6.2.3.2", 1, $"{prop.Prefix}:{prop.Name} is not defined by the extension schema of its namespace.");
+                    Fail("6.7.9", 2, "6.6.2.3.1", 1, $"{prop.Prefix}:{prop.Name} is not defined by the extension schema of its namespace.");
                     continue;
                 }
                 if (XmpSchemas.Check(prop.Value, type, Struct) is { } why)
-                    Fail("6.7.8", "6.6.2.3.2", 1, $"{prop.Prefix}:{prop.Name} {why}.");
+                    Fail("6.7.9", 3, "6.6.2.3.1", 2, $"{prop.Prefix}:{prop.Name} {why}.");
                 continue;
             }
-            Fail("6.7.8", "6.6.2.3.2", 1, $"{prop.Prefix}:{prop.Name} belongs to a schema that is neither predefined nor described by an extension schema.");
+            Fail("6.7.9", 2, "6.6.2.3.1", 1, $"{prop.Prefix}:{prop.Name} belongs to a schema that is neither predefined nor described by an extension schema.");
         }
         _ = extensionContainerSeen;
     }
@@ -448,8 +471,9 @@ internal sealed partial class PdfAChecker
         {
             string? value = Text(key);
             if (value == null) return;
-            if (xmpValue == null) Fail("6.7.3", 1, $"The document information entry /{key} has no equivalent {property} in the metadata.");
-            else if (value != xmpValue) Fail("6.7.3", 1, $"The document information entry /{key} differs from {property} in the metadata.");
+            int test = InfoTest(key);
+            if (xmpValue == null) Fail("6.7.3", test, $"The document information entry /{key} has no equivalent {property} in the metadata.");
+            else if (value != xmpValue) Fail("6.7.3", test, $"The document information entry /{key} differs from {property} in the metadata.");
         }
         Same("Title", LangDefault(XmpSchemas.Dc, "title"), "dc:title");
         Same("Author", xmp.Get(XmpSchemas.Dc, "creator")?.Value is { Kind: XmpKind.Seq } creators && creators.Items.Count == 1 ? creators.Items[0].Text : null, "dc:creator");
@@ -462,10 +486,16 @@ internal sealed partial class PdfAChecker
             string? pdfDate = Text(key);
             if (pdfDate == null) continue;
             string? xmpDate = xmp.Simple(XmpSchemas.Xmp, prop);
-            if (xmpDate == null) { Fail("6.7.3", 1, $"The document information entry /{key} has no equivalent xmp:{prop} in the metadata."); continue; }
-            if (!SameInstant(pdfDate, xmpDate)) Fail("6.7.3", 1, $"The document information entry /{key} differs from xmp:{prop} in the metadata.");
+            if (xmpDate == null) { Fail("6.7.3", InfoTest(key), $"The document information entry /{key} has no equivalent xmp:{prop} in the metadata."); continue; }
+            if (!SameInstant(pdfDate, xmpDate)) Fail("6.7.3", InfoTest(key), $"The document information entry /{key} differs from xmp:{prop} in the metadata.");
         }
     }
+
+    /// <summary>The veraPDF test number of PDF/A-1 6.7.3 for a document information entry.</summary>
+    private static int InfoTest(string key) => key switch
+    {
+        "CreationDate" => 1, "Title" => 2, "Author" => 3, "Subject" => 4, "Keywords" => 5, "Creator" => 6, "Producer" => 7, _ => 8,
+    };
 
     internal static bool SameInstant(string pdfDate, string xmpDate)
     {

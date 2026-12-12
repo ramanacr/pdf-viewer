@@ -171,6 +171,13 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
   writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
   `pdfaid:rev` 2020. PDF/A-4f keeps embedded files and associates them with the document.
+- **PDF/A rule numbers.** `PdfAIssue.RuleId` now uses the clause and test number of the veraPDF
+  validation profiles for every part, so a report compares rule by rule with veraPDF. Some IDs
+  changed. For example, PDF/A-2 blend modes are `6.2.10-1` and page transparency `6.2.10-2`;
+  annotation appearances are `6.3.3-2` to `6.3.3-4` (PDF/A-1: `6.5.3-4` to `6.5.3-6`); TrueType
+  encodings are `6.2.11.6-2` and the cmap `6.2.11.6-1`; image and form XObject rules are `6.2.8-n`
+  and `6.2.9-n`. Several combined issues are now split, one for each veraPDF test. PDF/A-2 and -3
+  no longer report `/C` or `/IC` annotation colours, which only PDF/A-1 restricts.
 - **PDF/X-4.** `PdfXConverter.Convert` (`PdfEngine.Vector.PrintProduction`) writes PDF/X-4
   (ISO 15930-7) for a CMYK printing condition whose ICC profile the caller gives
   (`PdfXConversionOptions.OutputProfile`): a PDF 1.6 file with a GTS_PDFX output intent, a TrimBox
