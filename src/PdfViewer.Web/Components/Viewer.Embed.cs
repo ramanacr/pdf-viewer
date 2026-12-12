@@ -117,6 +117,7 @@ public sealed partial class Viewer
         _fileId = open.FileId;
         _openReadOnly = open.ReadOnly;
         _save = open.Save;
+        if (open.UserName is { } user) _authorName = user;
         ApplyConfig();
         if (open.Range is { } range)
         {
@@ -164,7 +165,8 @@ public sealed partial class Viewer
     private static bool IsViewCall(EmbedMethod method) => method is EmbedMethod.GetCurrentPage or EmbedMethod.GotoLocation
         or EmbedMethod.ZoomIn or EmbedMethod.ZoomOut or EmbedMethod.SetZoomLevel or EmbedMethod.GetZoomLimits
         or EmbedMethod.GetSelectedContent or EmbedMethod.SetSaveOptions or EmbedMethod.SaveResult
-        or EmbedMethod.GetPageZoom or EmbedMethod.EnableTextSelection or EmbedMethod.ClearPageSelection;
+        or EmbedMethod.GetPageZoom or EmbedMethod.EnableTextSelection or EmbedMethod.ClearPageSelection
+        or EmbedMethod.FileModified;
 
     /// <summary>The document of open request <paramref name="request"/> is open: the host's previewFile promise resolves.</summary>
     private void EmbedOpened(int request)
@@ -451,6 +453,15 @@ public sealed partial class Viewer
                 GoToPage(target);
                 return EmbedProtocol.Ok(id, w => w.WriteBooleanValue(true));
             }
+
+            case EmbedMethod.FileModified:
+                // The host's STATUS_API: someone changed the file since it was opened here.
+                _noticeIsFonts = false;
+                _noticeDismissed = false;
+                _notice = call.ModifiedBy is { } by
+                    ? $"{by} changed this file after you opened it. Saving now may overwrite their changes."
+                    : "This file was changed after you opened it. Saving now may overwrite those changes.";
+                return EmbedProtocol.Ok(id, null);
 
             case EmbedMethod.GetAttachments:
                 return EmbedProtocol.Ok(id, EmbedProtocol.Attachments(await doc.GetAttachmentsAsync()));

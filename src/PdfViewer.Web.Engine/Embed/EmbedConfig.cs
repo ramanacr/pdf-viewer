@@ -53,6 +53,9 @@ public sealed record EmbedConfig
     public EmbedViewMode ViewMode { get; init; } = EmbedViewMode.FitWidth;
     public bool FocusOnRendering { get; init; }
 
+    /// <summary>With SAVE_API: the Save button shows, disabled, before there is anything to save (Adobe's showDisabledSaveButton). Otherwise it shows once there is.</summary>
+    public bool ShowDisabledSaveButton { get; init; }
+
     /// <summary>The light box's exit button says "Return" instead of "Close".</summary>
     public bool ExitReturns { get; init; }
 
@@ -73,6 +76,12 @@ public sealed record EmbedConfig
 
     internal static readonly string[] ModeNames = ["FULL_WINDOW", "SIZED_CONTAINER", "IN_LINE", "LIGHT_BOX"];
     internal static readonly string[] ViewModeNames = ["FIT_WIDTH", "FIT_PAGE", "TWO_COLUMN", "TWO_COLUMN_FIT_PAGE"];
+
+    /// <summary>
+    /// defaultViewMode also takes Adobe's mobile modes: CONTINUOUS scrolls the pages one under the
+    /// other at the width of the view (FIT_WIDTH); SINGLE_PAGE shows a whole page at a time (FIT_PAGE).
+    /// </summary>
+    internal static readonly string[] ViewModeAliases = ["CONTINUOUS", "SINGLE_PAGE"];
 
     /// <summary>The mode from its SDK name ("SIZED_CONTAINER"), or null.</summary>
     public static EmbedMode? ParseMode(string? name)
@@ -97,7 +106,12 @@ public sealed record EmbedConfig
         if (Text(config, "embedMode", ModeNames) is { } m && ParseMode(m) != frameMode)
             throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "config.embedMode differs from the frame's mode.");
         bool sized = frameMode is EmbedMode.SizedContainer or EmbedMode.InLine;
-        var viewMode = Text(config, "defaultViewMode", ViewModeNames) is { } v ? (EmbedViewMode)Array.IndexOf(ViewModeNames, v) : EmbedViewMode.FitWidth;
+        var viewMode = Text(config, "defaultViewMode", [.. ViewModeNames, .. ViewModeAliases]) switch
+        {
+            null or "CONTINUOUS" => EmbedViewMode.FitWidth,
+            "SINGLE_PAGE" => EmbedViewMode.FitPage,
+            string v => (EmbedViewMode)Array.IndexOf(ViewModeNames, v),
+        };
         // In line, the host page scrolls: there is no view height to fit a page to.
         if (frameMode == EmbedMode.InLine) viewMode = viewMode is EmbedViewMode.TwoColumn or EmbedViewMode.TwoColumnFitPage ? EmbedViewMode.TwoColumn : EmbedViewMode.FitWidth;
 
@@ -121,6 +135,7 @@ public sealed record EmbedConfig
             DownloadWithAnnotations = Flag(config, "downloadWithAnnotations", false),
             PrintWithAnnotations = Flag(config, "printWithAnnotations", false),
             Theme = Text(config, "theme", ["system", "light", "dark"]) ?? "system",
+            ShowDisabledSaveButton = Flag(config, "showDisabledSaveButton", false),
         };
     }
 

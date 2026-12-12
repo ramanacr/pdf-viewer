@@ -160,6 +160,17 @@ public class EmbedSdkTests
         var inlineTwo = Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"defaultViewMode\":\"TWO_COLUMN_FIT_PAGE\"}", EmbedMode.InLine)).Config;
         Assert.Equal(EmbedViewMode.TwoColumn, inlineTwo.ViewMode);
 
+        // Adobe's mobile view modes: CONTINUOUS is fit width, SINGLE_PAGE fit page.
+        Assert.Equal(EmbedViewMode.FitWidth, Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"defaultViewMode\":\"CONTINUOUS\"}")).Config.ViewMode);
+        Assert.Equal(EmbedViewMode.FitPage, Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"defaultViewMode\":\"SINGLE_PAGE\"}")).Config.ViewMode);
+        Assert.False(full.ShowDisabledSaveButton);
+        Assert.True(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"showDisabledSaveButton\":true}")).Config.ShowDisabledSaveButton);
+
+        // GET_USER_PROFILE_API's name, trimmed; one with control characters is left out.
+        Assert.Equal("Ada Lovelace", Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"userName\":\" Ada Lovelace \"")).UserName);
+        Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"userName\":\"a\\u0007b\"")).UserName);
+        Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1")).UserName);
+
         var box = Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"exitPDFViewerType\":\"RETURN\"}", EmbedMode.LightBox)).Config;
         Assert.True(box.ExitReturns);
         Assert.True(box.HasSidePanel);
@@ -168,7 +179,7 @@ public class EmbedSdkTests
     [Theory]
     [InlineData("{\"showDownloadPDF\":\"no\"}", "showDownloadPDF")]
     [InlineData("{\"showPrintPDF\":1}", "showPrintPDF")]
-    [InlineData("{\"defaultViewMode\":\"CONTINUOUS\"}", "defaultViewMode")]
+    [InlineData("{\"defaultViewMode\":\"ONE_COLUMN\"}", "defaultViewMode")]
     [InlineData("{\"theme\":\"blue\"}", "theme")]
     [InlineData("{\"exitPDFViewerType\":\"EXIT\"}", "exitPDFViewerType")]
     [InlineData("{\"embedMode\":\"LIGHT_BOX\"}", "embedMode")]
@@ -205,6 +216,20 @@ public class EmbedSdkTests
         Assert.Equal("annual report", Call("search", "[\"  annual report \"]").Term);
         Assert.Equal(5, Call("searchNext", "[5]").SearchId);
         Assert.Equal(EmbedMethod.SearchClear, Call("searchClear", "[5]").Method);
+
+        // 0.6: Adobe's page zoom, text selection, bookmark, attachment and annotation mode calls.
+        Assert.Equal(2, Call("getPageZoom", "[2]").Page);
+        Assert.False(Call("enableTextSelection", "[false]").Enabled);
+        Assert.Equal(4, Call("openBookmark", "[4]").BookmarkId);
+        Assert.Equal("sales.csv", Call("getAttachmentBuffer", "[\"sales.csv\"]").AttachmentName);
+        var mode = Call("startAnnotationMode", "[\"highlight\", { \"defaultColor\": \"#ffcc00\", \"strokeWidth\": 2 }]");
+        Assert.Equal(("highlight", "#FFCC00"), (mode.AnnotationMode, mode.ModeColor));
+        Assert.Equal(("square", (string?)null), (Call("startAnnotationMode", "[\"shape\"]").AnnotationMode, Call("startAnnotationMode", "[\"shape\"]").ModeColor));
+        Assert.Equal(EmbedMethod.EndAnnotationMode, Call("endAnnotationMode").Method);
+        Assert.Equal(EmbedMethod.RemoveAnnotationsFromPdf, Call("removeAnnotationsFromPDF").Method);
+        Assert.Equal("Grace", Call("fileModified", "[{ \"name\": \" Grace \" }]").ModifiedBy);
+        Assert.Null(Call("fileModified", "[{}]").ModifiedBy);
+        Assert.Null(Call("fileModified").ModifiedBy);
     }
 
     [Theory]
@@ -224,6 +249,14 @@ public class EmbedSdkTests
     [InlineData("search", "[42]")]
     [InlineData("searchNext", "[]")]
     [InlineData("searchPrevious", "[0]")]
+    [InlineData("enableTextSelection", "[\"yes\"]")]
+    [InlineData("openBookmark", "[\"Chapter 1\"]")]
+    [InlineData("getAttachmentBuffer", "[\"\"]")]
+    [InlineData("startAnnotationMode", "[]")]
+    [InlineData("startAnnotationMode", "[\"eraser\"]")]
+    [InlineData("startAnnotationMode", "[\"customstamp\"]")]
+    [InlineData("startAnnotationMode", "[\"ink\", { \"defaultColor\": \"red\" }]")]
+    [InlineData("startAnnotationMode", "[\"ink\", 3]")]
     public void Calls_WithBadArguments_AreRefusedWithTheirRequestId(string method, string args)
     {
         var ex = Refused($"\"type\":\"call\",\"requestId\":11,\"method\":\"{method}\",\"args\":{args}");

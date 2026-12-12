@@ -7,9 +7,11 @@
 // ---------------------------------------------------------------------------------------------
 
 export type EmbedMode = 'FULL_WINDOW' | 'SIZED_CONTAINER' | 'IN_LINE' | 'LIGHT_BOX';
-export type ViewMode = 'FIT_PAGE' | 'FIT_WIDTH' | 'TWO_COLUMN' | 'TWO_COLUMN_FIT_PAGE';
-export type CallbackType = 'EVENT_LISTENER' | 'SAVE_API';
-export type ApiResponseCode = 'SUCCESS' | 'FAIL';
+/** CONTINUOUS (Adobe's mobile mode) is FIT_WIDTH here; SINGLE_PAGE is FIT_PAGE. */
+export type ViewMode = 'FIT_PAGE' | 'FIT_WIDTH' | 'TWO_COLUMN' | 'TWO_COLUMN_FIT_PAGE' | 'CONTINUOUS' | 'SINGLE_PAGE';
+export type CallbackType = 'EVENT_LISTENER' | 'SAVE_API' | 'GET_USER_PROFILE_API' | 'STATUS_API';
+/** FILE_MODIFIED is STATUS_API's answer when someone else changed the file. */
+export type ApiResponseCode = 'SUCCESS' | 'FAIL' | 'FILE_MODIFIED';
 
 export type ErrorCode =
     | 'INVALID_ARGUMENT'
@@ -175,6 +177,8 @@ export interface PreviewConfig {
     downloadWithAnnotations?: boolean;
     printWithAnnotations?: boolean;
     focusOnRendering?: boolean;
+    /** With SAVE_API: show the Save button, disabled, before there is anything to save. Default false: it shows once there is. */
+    showDisabledSaveButton?: boolean;
     exitPDFViewerType?: 'CLOSE' | 'RETURN';
     enableSearchAPIs?: boolean;
     theme?: 'system' | 'light' | 'dark';
@@ -491,6 +495,17 @@ export type AnnotationMode =
     | 'highlight' | 'underline' | 'strikeout' | 'note' | 'freetext' | 'callout' | 'ink'
     | 'square' | 'circle' | 'line' | 'arrow' | 'polygon' | 'polyline' | 'stamp' | 'customstamp';
 
+/** The modes startAnnotationMode takes: the tools except a custom stamp, and Adobe's 'shape'. */
+export type StartableAnnotationMode = Exclude<AnnotationMode, 'customstamp'> | 'shape';
+
+export interface AnnotationModeOptions {
+    /** The tool's colour, "#RRGGBB". Other Adobe options (cursor, fontSize, strokeWidth) are accepted and not used yet. */
+    defaultColor?: string;
+    cursor?: string;
+    fontSize?: number;
+    strokeWidth?: number;
+}
+
 /** An annotation manager event; narrow it by `type` to get its data. */
 export type AnnotationEvent =
     | {
@@ -515,9 +530,36 @@ export interface AnnotationManager {
     addCustomStamp(options: CustomStampOptions): Promise<StoredAnnotation>;
     /** The annotations as an XFDF document. */
     exportXfdf(): Promise<string>;
+    /** Removes every annotation, those the file came with too. Fires no events. */
+    removeAnnotationsFromPDF(): Promise<void>;
+    /** Picks the tool for the reader, as the toolbar does ('shape' is the rectangle). Fires ANNOTATION_MODE_STARTED. */
+    startAnnotationMode(mode: StartableAnnotationMode, options?: AnnotationModeOptions): Promise<void>;
+    /** Back to the select tool. Fires ANNOTATION_MODE_ENDED when a tool was on. */
+    endAnnotationMode(): Promise<void>;
     /** Resolves with the annotations added. */
     importXfdf(xml: string): Promise<StoredAnnotation[]>;
     registerEventListener(handler: (event: AnnotationEvent) => void, options?: ListenOptions<AnnotationEventType>): void;
+}
+
+// ---------------------------------------------------------------------------------------------
+// User profile and file status
+// ---------------------------------------------------------------------------------------------
+
+export interface UserProfileResult {
+    code: 'SUCCESS' | 'FAIL';
+    data?: { userProfile: { name?: string; firstName?: string; lastName?: string; email?: string } };
+}
+
+export interface StatusResult {
+    code: 'SUCCESS' | 'FAIL' | 'FILE_MODIFIED';
+    data?: { modifiedBy?: { name?: string; email?: string } };
+}
+
+export interface StatusOptions {
+    /** Seconds between asks, 1 to 86400. Default 10. */
+    filePollFrequency?: number;
+    /** Keep asking after FILE_MODIFIED. Default false. */
+    keepPolling?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -532,6 +574,10 @@ export declare class View {
 
     registerCallback(type: 'EVENT_LISTENER', handler: (event: ViewerEvent) => void, options?: EventListenerOptions): void;
     registerCallback(type: 'SAVE_API', handler: SaveHandler, options?: SaveOptions): void;
+    /** The reader's name becomes the author of the annotations they make in the next file opened. */
+    registerCallback(type: 'GET_USER_PROFILE_API', handler: () => Promise<UserProfileResult> | UserProfileResult): void;
+    /** Asked every filePollFrequency seconds while a file is open; FILE_MODIFIED tells the reader. */
+    registerCallback(type: 'STATUS_API', handler: (metaData: SaveMetaData) => Promise<StatusResult> | StatusResult, options?: StatusOptions): void;
 
     /** Resolves when the document is open; rejects with a PdfViewerError. */
     previewFile(file: PreviewFile, config?: PreviewConfig): Promise<Viewer>;

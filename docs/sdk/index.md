@@ -203,7 +203,7 @@ same View.
 | Key | Values | Default | Notes |
 | --- | --- | --- | --- |
 | `embedMode` | `FULL_WINDOW`, `SIZED_CONTAINER`, `IN_LINE`, `LIGHT_BOX` | `FULL_WINDOW` | See [embed modes](#embed-modes). |
-| `defaultViewMode` | `FIT_WIDTH`, `FIT_PAGE`, `TWO_COLUMN`, `TWO_COLUMN_FIT_PAGE` | `FIT_WIDTH` | In line, fit page is fit width. |
+| `defaultViewMode` | `FIT_WIDTH`, `FIT_PAGE`, `TWO_COLUMN`, `TWO_COLUMN_FIT_PAGE`, `CONTINUOUS`, `SINGLE_PAGE` | `FIT_WIDTH` | In line, fit page is fit width. `CONTINUOUS` is `FIT_WIDTH` and `SINGLE_PAGE` is `FIT_PAGE` (pages still scroll). |
 | `showDownloadPDF` | `true`, `false` | `true` | Download saves the bytes you gave, or the annotated document with `downloadWithAnnotations`. |
 | `showPrintPDF` | `true`, `false` | `true` | See [printing](#printing). Disabled when the document forbids printing. |
 | `showZoomControl` | `true`, `false` | `true` | |
@@ -220,6 +220,7 @@ same View.
 | `exitPDFViewerType` | `CLOSE`, `RETURN` | `CLOSE` | The light box's button says "Close" or "Return". |
 | `enableSearchAPIs` | `true`, `false` | `false` | Needed for `search()`. |
 | `theme` | `system`, `light`, `dark` | `system` | The viewer's colours; pages keep theirs. |
+| `showDisabledSaveButton` | `true`, `false` | `false` | With a [`SAVE_API`](#saving-save_api) callback: show the Save button, disabled, before there are changes. |
 
 An unknown key is ignored. A known key with a wrong value rejects the Promise with
 `INVALID_ARGUMENT` and a message that names the key.
@@ -494,8 +495,9 @@ const { buffer } = await attachments.getAttachmentBuffer('sales.csv');   // an I
 
 ### Error codes
 
-Other enums: `PdfViewer.View.Enum.CallbackType` (`EVENT_LISTENER`, `SAVE_API`),
-`AnnotationEvents`, `ApiResponseCode` (`SUCCESS`, `FAIL`).
+Other enums: `PdfViewer.View.Enum.CallbackType` (`EVENT_LISTENER`, `SAVE_API`,
+`GET_USER_PROFILE_API`, `STATUS_API`), `AnnotationEvents`, `ApiResponseCode` (`SUCCESS`, `FAIL`,
+`FILE_MODIFIED`).
 
 `PdfViewer.View.Enum.ErrorCode`: `INVALID_ARGUMENT`, `FILE_NOT_FOUND` (HTTP 404 or 410),
 `HTTP_ERROR` (another HTTP error; `detail.status`), `NETWORK_ERROR` (the network failed or CORS
@@ -577,6 +579,9 @@ method returns a Promise.
 | `exportXfdf()` | The annotations as an XFDF document (ISO 19444-1), a string. |
 | `addCustomStamp(options)` | Adds a custom stamp made from a PNG or JPEG picture or from a page of a PDF; resolves with the annotation. See [custom stamps](#custom-stamps). |
 | `importXfdf(xml)` | Adds the annotations of an XFDF document (the supported types; others are skipped) as one undo step; resolves with the ones added. Long texts are cut to the limits below. An annotation that is not valid here (more than 1000 quadrilaterals, off the document's pages, outside a page's media box) is skipped, with its replies, and the viewer's status line counts the skipped ones. A reply deeper than 64 levels is skipped the same way. The import is rejected as a whole with `INVALID_ARGUMENT` (a message that starts with `importXfdf: `) when the text is not XFDF, when it has more than 1000 annotations to add, or when they would take the document past its limits (10 000 annotations, or the total of points below); then nothing is added. *Changed in this version:* before, one annotation that was not valid (off the pages, for example) rejected the whole import; now it is skipped and the others are added, as in the Android app. |
+| `removeAnnotationsFromPDF()` | Deletes every annotation the manager lists, as one undo step. Fires no events. |
+| `startAnnotationMode(mode, { defaultColor })` | Picks a tool, as if the reader had: `highlight`, `underline`, `strikeout`, `note`, `freetext`, `callout`, `ink`, `square`, `circle`, `line`, `arrow`, `polygon`, `polyline`, `stamp`, or `shape` (a rectangle, as `square`). `defaultColor` (`#RRGGBB`) is the tool's colour. `ANNOTATION_MODE_STARTED` fires. Rejects with `INVALID_ARGUMENT` for another mode, and with `NOT_ALLOWED` when annotations cannot be changed or for a text markup tool while text selection is off. Adobe's `cursor`, `fontSize` and `strokeWidth` options are accepted and not used yet. |
+| `endAnnotationMode()` | Back to the select tool; `ANNOTATION_MODE_ENDED` fires. |
 | `registerEventListener(handler, { listenOn })` | See [annotation events](#annotation-events). |
 
 A filter is `{ annotationIds: ['id1', …], pageRange: { startPage, endPage } }` (pages from 1),
@@ -834,8 +839,48 @@ focus (the reader goes back to your page) with changes not saved.
   keeps the changes as unsaved and does not call your callback: it never posts a file without
   the changes it shows.
 
+*Changed in 0.6:* the Save button shows once there are changes to save (Adobe's default); before,
+it was always shown. `showDisabledSaveButton: true` in the [config](#config) shows it, disabled,
+before then.
+
 Without a `SAVE_API` callback, `Ctrl`+`S` downloads the annotated document (when
 `showDownloadPDF` is on). Nothing is sent anywhere but to your callback.
+
+## The user profile (GET_USER_PROFILE_API)
+
+```js
+view.registerCallback(PdfViewer.View.Enum.CallbackType.GET_USER_PROFILE_API, () =>
+  Promise.resolve({
+    code: PdfViewer.View.Enum.ApiResponseCode.SUCCESS,
+    data: { userProfile: { name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' } },
+  }));
+```
+
+Register it before `previewFile`. The SDK asks it once for each file it opens, and the name
+(`name`, else `firstName` and `lastName`) becomes the author of the reader's annotations and
+replies. The viewer gets the name only: the email and other fields stay in your page. A callback
+that fails, throws or takes more than 10 seconds leaves the author as `Guest`, and the file opens
+anyway. The annotation manager's `setConfig({ authorName })` still changes it afterwards.
+
+## File status (STATUS_API)
+
+```js
+view.registerCallback(PdfViewer.View.Enum.CallbackType.STATUS_API,
+  async (metaData) => {
+    const file = await (await fetch('/api/files/' + metaData.id + '/status')).json();   // your server
+    return file.changedBy
+      ? { code: PdfViewer.View.Enum.ApiResponseCode.FILE_MODIFIED, data: { modifiedBy: { name: file.changedBy } } }
+      : { code: PdfViewer.View.Enum.ApiResponseCode.SUCCESS };
+  },
+  { filePollFrequency: 10, keepPolling: false });
+```
+
+While a file is open, the SDK calls it every `filePollFrequency` seconds (1 to 86400, default
+10), one call at a time, with the `metaData` you gave `previewFile`. Answer `FILE_MODIFIED` when
+someone else changed the file: the viewer shows a banner, "Grace changed this file after you
+opened it. Saving now may overwrite their changes." (`modifiedBy.name`, when you give one), and
+the polling stops unless `keepPolling` is `true`. Any other answer, or a failure, keeps polling.
+It stops when the file is closed or another one is opened.
 
 ## Forms
 
@@ -1203,10 +1248,12 @@ Names as Adobe documents them; undocumented ones are left out.
   `PAGES_IN_VIEW_CHANGE`, `CURRENT_ACTIVE_PAGE`, `PDF_VIEWER_OPEN`, `PDF_VIEWER_CLOSE` and
   `PDF_VIEWER_READY`, `APP_RENDERING_START`, `ANNOTATION_MODE_STARTED`, `ANNOTATION_MODE_ENDED`
   and `ANNOTATION_COUNT`; the `enableFilePreviewEvents` option.
-- Callbacks: `GET_USER_PROFILE_API` and `STATUS_API`.
-- Annotation manager: `removeAnnotationsFromPDF`, `startAnnotationMode` and
-  `endAnnotationMode`; `setConfig` with the tools to show and their default colours.
-- Configuration: `showDisabledSaveButton`, and the `CONTINUOUS` and `SINGLE_PAGE` view modes.
+- Callbacks (done): `GET_USER_PROFILE_API` and `STATUS_API`.
+- Annotation manager (done): `removeAnnotationsFromPDF`, `startAnnotationMode` with a default
+  colour, and `endAnnotationMode`. Choosing which tools the toolbar shows moves to 0.8.
+- Configuration (done): `showDisabledSaveButton`, and the `CONTINUOUS` and `SINGLE_PAGE` view
+  modes. `showToolsOnTextSelection` is accepted and does nothing: the viewer has no pop-up on a
+  text selection.
 
 ### 0.7: forms and their data
 - Read and set field values from your page, and reset the form.
@@ -1217,6 +1264,7 @@ Names as Adobe documents them; undocumented ones are left out.
 - Edit text: the web viewer's text editor, turned on by a configuration key, with an event for
   each edit.
 - `undo()` and `redo()`, and `print()` and `download()` as methods.
+- The annotation toolbar's tools chosen from your page.
 - The theme and night pages changed after the file is open; the side panel opened, closed or set
   to bookmarks or thumbnails; search with match case.
 - The password of an encrypted file given by your page, instead of asking the reader.

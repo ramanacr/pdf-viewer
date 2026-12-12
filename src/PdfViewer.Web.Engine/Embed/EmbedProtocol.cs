@@ -167,6 +167,9 @@ public sealed record EmbedOpen(int RequestId, string FileName, string? FileId, b
 
     /// <summary>The file is read by ranges: its length, and where the bytes that came with the message start.</summary>
     public EmbedRangeOpen? Range { get; init; }
+
+    /// <summary>The reader's name from the host's GET_USER_PROFILE_API, for the annotations they make; null when none.</summary>
+    public string? UserName { get; init; }
 }
 
 /// <summary>A file read by ranges: its <see cref="Length"/>, and the offset of the bytes that came with the open message.</summary>
@@ -189,6 +192,7 @@ public enum EmbedMethod
     SelectAnnotation, UnselectAnnotation, SetAnnotationConfig, ExportXfdf, ImportXfdf,
     SetSaveOptions, SaveResult, AddCustomStamp,
     GetPageZoom, EnableTextSelection, ClearPageSelection, GetBookmarks, OpenBookmark, GetAttachments, GetAttachmentBuffer,
+    StartAnnotationMode, EndAnnotationMode, RemoveAnnotationsFromPdf, FileModified,
 }
 
 /// <summary>
@@ -248,6 +252,13 @@ public sealed record EmbedCall(int RequestId, int Document, EmbedMethod Method) 
 
     /// <summary>enableTextSelection.</summary>
     public bool Enabled { get; init; }
+
+    /// <summary>startAnnotationMode: the tool (one of <see cref="EmbedProtocol.AnnotationModes"/>) and its colour ("#RRGGBB"), or null to keep the tool's own.</summary>
+    public string? AnnotationMode { get; init; }
+    public string? ModeColor { get; init; }
+
+    /// <summary>fileModified (the host's STATUS_API said FILE_MODIFIED): who changed the file, or null.</summary>
+    public string? ModifiedBy { get; init; }
 
     /// <summary>openBookmark: the bookmark's id (its place in the outline, depth first, from 1).</summary>
     public int BookmarkId { get; init; }
@@ -382,7 +393,9 @@ public static class EmbedProtocol
             string locale = OptionalString(root, "locale", 64) ?? "en-US";
             var config = EmbedConfig.FromJson(root.TryGetProperty("config", out var c) ? c : default, frameMode);
             var save = EmbedAnnotationJson.ParseSaveOptions(root.TryGetProperty("save", out var sv) ? sv : default, requestId);
-            return new EmbedOpen(requestId, fileName, fileId, readOnly, locale, config) { Save = save, Range = ParseRangeOpen(root, requestId) };
+            // The name GET_USER_PROFILE_API gave: the author of the reader's annotations (the SDK caps its length). One with control characters is left out.
+            string? userName = OptionalString(root, "userName", Annotations.ViewerAnnotationStore.MaxAuthorLength)?.Trim() is { Length: > 0 } u && !u.Any(char.IsControl) ? u : null;
+            return new EmbedOpen(requestId, fileName, fileId, readOnly, locale, config) { Save = save, Range = ParseRangeOpen(root, requestId), UserName = userName };
         }
         catch (EmbedProtocolException ex) when (ex.RequestId == 0)
         {
@@ -461,7 +474,18 @@ public static class EmbedProtocol
         ["openBookmark"] = EmbedMethod.OpenBookmark,
         ["getAttachments"] = EmbedMethod.GetAttachments,
         ["getAttachmentBuffer"] = EmbedMethod.GetAttachmentBuffer,
+        ["startAnnotationMode"] = EmbedMethod.StartAnnotationMode,
+        ["endAnnotationMode"] = EmbedMethod.EndAnnotationMode,
+        ["removeAnnotationsFromPDF"] = EmbedMethod.RemoveAnnotationsFromPdf,
+        ["fileModified"] = EmbedMethod.FileModified,
     };
+
+    /// <summary>
+    /// The tools startAnnotationMode takes, by the names ANNOTATION_MODE_STARTED reports ("shape" is
+    /// Adobe's name, the rectangle). A custom stamp needs its picture, so it is not among them.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AnnotationModes =
+        ["highlight", "underline", "strikeout", "note", "freetext", "callout", "ink", "square", "circle", "line", "arrow", "polygon", "polyline", "stamp", "shape"];
 
     private static EmbedCall ParseCall(JsonElement root, int requestId)
     {
@@ -518,8 +542,32 @@ public static class EmbedProtocol
                 : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "enableTextSelection: give true or false.", requestId),
             EmbedMethod.OpenBookmark => call with { BookmarkId = Integer(Arg(0), "the bookmark id", 1, int.MaxValue) },
             EmbedMethod.GetAttachmentBuffer => call with { AttachmentName = AttachmentName(Arg(0)) },
+            EmbedMethod.StartAnnotationMode => call with { AnnotationMode = Mode(Arg(0)), ModeColor = ModeColor(Arg(1)) },
+            EmbedMethod.FileModified => call with { ModifiedBy = ModifiedBy(Arg(0)) },
             _ => call,
         };
+
+        string Mode(JsonElement e) =>
+            e.ValueKind == JsonValueKind.String && e.GetString() is { } s && AnnotationModes.Contains(s)
+                ? (s == "shape" ? "square" : s)
+                : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, $"startAnnotationMode: the mode must be one of {string.Join(", ", AnnotationModes)}.", requestId);
+
+        string? ModeColor(JsonElement e)
+        {
+            if (e.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return null;
+            if (e.ValueKind != JsonValueKind.Object) throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "startAnnotationMode: the options must be an object.", requestId);
+            if (!e.TryGetProperty("defaultColor", out var c) || c.ValueKind == JsonValueKind.Null) return null;
+            return c.ValueKind == JsonValueKind.String && c.GetString() is { Length: 7 } hex && hex[0] == '#' && hex.Skip(1).All(char.IsAsciiHexDigit)
+                ? hex.ToUpperInvariant()
+                : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "startAnnotationMode: defaultColor must be \"#RRGGBB\".", requestId);
+        }
+
+        string? ModifiedBy(JsonElement e)
+        {
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String) return null;
+            string name = n.GetString()!.Trim();
+            return name.Length is > 0 and <= 256 && !name.Any(char.IsControl) ? name : null;
+        }
 
         string AttachmentName(JsonElement e) =>
             e.ValueKind == JsonValueKind.String && e.GetString() is { Length: > 0 and <= 1024 } s

@@ -455,3 +455,65 @@ test('0.6 events: viewer life, file preview events, links, bookmarks and annotat
         assert.deepEqual(errors, []);
     });
 });
+
+test('0.6 callbacks: the user profile names the author, STATUS_API tells the reader, and the page drives annotation mode', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.heard = [];
+            window.view = makeView({});
+            const Enum = PdfViewer.View.Enum;
+            view.registerCallback(Enum.CallbackType.GET_USER_PROFILE_API, async () => ({
+                code: Enum.ApiResponseCode.SUCCESS, data: { userProfile: { name: 'Ada Lovelace', email: 'ada@example.com' } },
+            }));
+            window.statusMeta = [];
+            view.registerCallback(Enum.CallbackType.STATUS_API, async (metaData) => (statusMeta.push(metaData), {
+                code: Enum.ApiResponseCode.FILE_MODIFIED, data: { modifiedBy: { name: 'Grace' } },
+            }), { filePollFrequency: 1 });
+            view.registerCallback(Enum.CallbackType.SAVE_API, async (metaData) => ({ code: Enum.ApiResponseCode.SUCCESS, data: { metaData } }));
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() } },
+                { embedMode: 'FULL_WINDOW', enableAnnotationAPIs: true, defaultViewMode: 'SINGLE_PAGE' });
+            window.manager = await viewer.getAnnotationManager();
+            manager.registerEventListener(e => heard.push(e));
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+        `);
+        const frame = page.frameLocator('#viewer iframe');
+        const save = frame.getByRole('button', { name: 'Save', exact: true });
+        assert.equal(await save.count(), 0, 'no Save button before there is something to save');
+
+        const bad = await run(page, `return manager.startAnnotationMode('eraser').then(() => 'resolved', e => e.code);`);
+        assert.equal(bad, 'INVALID_ARGUMENT');
+        await run(page, `await manager.startAnnotationMode('shape', { defaultColor: '#FF0000' });`);
+        const box = await frame.locator('#page-1').boundingBox();
+        await page.mouse.move(box.x + 100, box.y + 100);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 200, box.y + 160, { steps: 5 });
+        await page.mouse.up();
+        await page.waitForFunction(() => window.heard.some(e => e.type === 'ANNOTATION_ADDED'), null, { timeout: 10_000 });
+        await save.waitFor({ timeout: 10_000 });
+        await run(page, `await manager.endAnnotationMode();`);
+        await page.waitForFunction(() => window.heard.some(e => e.type === 'ANNOTATION_MODE_ENDED'), null, { timeout: 10_000 });
+
+        // STATUS_API said FILE_MODIFIED: the reader is told who changed the file.
+        await frame.getByText('Grace changed this file after you opened it', { exact: false }).waitFor({ timeout: 10_000 });
+        // It was asked about this file, and only once: FILE_MODIFIED stops the polling without keepPolling.
+        await new Promise(r => setTimeout(r, 1500));
+        assert.deepEqual(await run(page, 'return statusMeta;'), [{ fileName: 'document.pdf' }]);
+
+        const after = await run(page, `
+            const heardBefore = heard.length;
+            await manager.removeAnnotationsFromPDF();
+            return { left: (await manager.getAnnotations()).length, newEvents: heard.slice(heardBefore).map(e => e.type) };
+        `);
+        assert.equal(after.left, 0);
+        assert.ok(!after.newEvents.includes('ANNOTATION_DELETED'), 'removeAnnotationsFromPDF fires no ANNOTATION_DELETED');
+
+        const heard = await page.evaluate(() => window.heard);
+        const added = heard.find(e => e.type === 'ANNOTATION_ADDED').data;
+        assert.equal(added.creator.name, 'Ada Lovelace');
+        assert.equal(added.target.selector.subtype, 'square');
+        assert.equal(String(added.target.selector.strokeColor).toUpperCase(), '#FF0000');
+        assert.deepEqual(heard.filter(e => e.type.startsWith('ANNOTATION_MODE')).map(e => [e.type, e.data.mode]),
+            [['ANNOTATION_MODE_STARTED', 'square'], ['ANNOTATION_MODE_ENDED', 'square']]);
+        assert.deepEqual(errors, []);
+    });
+});

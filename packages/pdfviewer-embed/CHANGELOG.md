@@ -24,12 +24,23 @@ which side they are on.
   `PREVIEW_PAGE_CLICK`, `PAGES_IN_VIEW_CHANGE` and `CURRENT_ACTIVE_PAGE`.
 - Annotation manager events: `ANNOTATION_MODE_STARTED`, `ANNOTATION_MODE_ENDED` and
   `ANNOTATION_COUNT`.
+- Callbacks: `GET_USER_PROFILE_API` (the reader's name becomes the author of their annotations;
+  only the name reaches the viewer) and `STATUS_API` (polls your page while a file is open;
+  `ApiResponseCode.FILE_MODIFIED` shows a banner naming who changed the file).
+- Annotation manager: `removeAnnotationsFromPDF()`, `startAnnotationMode(mode, { defaultColor })`
+  and `endAnnotationMode()`.
+- Config: `showDisabledSaveButton`, and the `CONTINUOUS` and `SINGLE_PAGE` view modes (fit width
+  and fit page). `showToolsOnTextSelection` is accepted and ignored.
 - Viewer: the methods and events above (protocol 1, additive), reading attachments in the web
-  viewer, and the outline panel reporting which entry was chosen.
+  viewer, the outline panel reporting which entry was chosen, the author name sent with a file,
+  and the file-changed banner.
 
 ### Changed
 - Types: `AnnotationEvent` is a union narrowed by `type`. Code that reads `event.data.id`
   without checking the type first no longer compiles; check `event.type` first.
+- Viewer: with a `SAVE_API` callback, the Save button shows once there are changes to save, as
+  in Adobe's viewer; before, it was always shown. `showDisabledSaveButton: true` shows it
+  disabled until then.
 - A new annotation manager hears one `ANNOTATION_COUNT` event. Its own calls still fire no
   events.
 - Docs and types: `gotoLocation` no longer claims Adobe counts from the bottom-left (Adobe does
