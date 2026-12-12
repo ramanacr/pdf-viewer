@@ -1180,6 +1180,8 @@ doc.pageCount;                                     // 12
 doc.pageSize(0);                                   // { width: 595.28, height: 841.89 }, in points
 await doc.renderPage(0, canvas, 1.5 * devicePixelRatio, { signal });
 const text = await doc.textContent(0);             // the page's text, in reading order
+const lines = await doc.textItems(0);              // [{ text, x, y, width, height, angle }]
+const hits = await doc.search('total');            // [{ pageIndex, rects, before, match, after }]
 doc.dispose();
 engine.dispose();
 ```
@@ -1203,7 +1205,10 @@ The engine runs in a dedicated Web Worker (the viewer's render worker), so drawi
 | `pages` | Each page as `{ width, height, rotation }`: the size as shown, in PDF points (1/72 inch) with the page's `/Rotate` applied, and the `/Rotate` in degrees. |
 | `pageSize(index)` | `{ width, height }` of page `index` (0-based), as in `pages`. |
 | `renderPage(index, canvas, scale, { signal })` | Draws page `index` into an `HTMLCanvasElement` or `OffscreenCanvas` at `scale` pixels per point (multiply by `devicePixelRatio` for a sharp page). The canvas is resized to the page's pixels; set its CSS size yourself. Resolves to `{ width, height, scale }`: a page larger than 4096 × 4096 pixels is drawn at a lower scale. |
-| `textContent(index, { signal })` | The plain text of page `index`, in reading order, for a hidden text layer or a search. |
+| `textContent(index, { signal })` | The plain text of page `index`, in reading order. |
+| `textItems(index, { signal })` | The lines of text of page `index`, in reading order: `[{ text, x, y, width, height, angle }]`. The box holds the line's characters, in points from the top-left of the page as shown (the same space as `pageSize`); multiply by your scale to place a text layer or a highlight over the canvas. `angle` is the direction of the text in degrees, clockwise: 0 for left to right, 90 for top to bottom. |
+| `searchPage(index, term, options)` | The matches of `term` on page `index`: `[{ pageIndex, rects, before, match, after }]`. `rects` are the boxes of the match (`{ x, y, width, height }`, as `textItems`), more than one when it runs over lines; `before` and `after` are the text around it on the page, for a results list. Options: `matchCase`, `wholeWord`, `signal`. The viewer's search rules apply. |
+| `search(term, options)` | Every match in the document, page by page, as `searchPage` gives them. Also `onProgress(pagesSearched, pageCount)`, called after each page. An aborted `signal` stops it between pages. A term is 1 to 1000 characters. |
 | `dispose()` | Closes the document and frees its memory. |
 
 Several calls can be made at once (a render for each visible page, say); the engine runs them one at a time, in the order they were made. With a `signal`, a call that has not started is dropped when it aborts, so pages that scroll out of view cost nothing; a call in progress rejects at once with an `AbortError` and its result is thrown away.
@@ -1254,7 +1259,6 @@ providers: [{ provide: STAR_DOCUMENT_RENDERER, useFactory: () => new PdfEngineRe
 ### Not yet
 
 - Range loading: a URL is fetched whole before the first page is drawn (the viewer reads large files by ranges; see [Large files](#large-files)).
-- Text runs with their positions (`textContent` gives plain text).
 
 ## Versions and compatibility
 
@@ -1328,7 +1332,8 @@ Names as Adobe documents them; undocumented ones are left out.
   `openSidePanel`, `closeSidePanel`, `search(term, { matchCase })`).
 - The password of an encrypted file given by your page, instead of asking the reader (done:
   `metaData.password`).
-- Headless engine: loading by ranges, text with its positions on the page, and search.
+- Headless engine: loading by ranges, text with its positions on the page, and search (done:
+  `textItems`, `searchPage`, `search`).
 
 ### 0.9: before 1.0
 - The browser tests on Firefox and Safari as well as Chromium.

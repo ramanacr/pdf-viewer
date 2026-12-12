@@ -7,6 +7,8 @@
 //   doc.pageCount; doc.pageSize(0);                              // { width, height } in points
 //   await doc.renderPage(0, canvas, 1.5 * devicePixelRatio, { signal });
 //   const text = await doc.textContent(0);
+//   const lines = await doc.textItems(0);                        // [{ text, x, y, width, height, angle }]
+//   const hits = await doc.search('total', { matchCase: true }); // [{ pageIndex, rects, before, match, after }]
 //   doc.dispose(); engine.dispose();
 //
 // The engine runs in a dedicated Web Worker (js/render-worker.js, a .NET runtime started from the
@@ -18,7 +20,8 @@
 const VERSION = '0.7.0';
 const MAX_FILE_BYTES = 512 * 1024 * 1024;
 const START_TIMEOUT_MS = 60000;
-const CALL_TIMEOUT_MS = { docOpen: 60000, docRender: 60000, docText: 60000, docClose: 10000 };
+const CALL_TIMEOUT_MS = { docOpen: 60000, docRender: 60000, docText: 60000, docTextItems: 60000, docSearch: 60000, docClose: 10000 };
+const MAX_QUERY_LENGTH = 1000;
 const FONT_PATH = /^\/(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*\/)*$/;
 
 /** Error codes, the same names as the embed SDK's PdfViewer.View.Enum.ErrorCode. */
@@ -422,6 +425,57 @@ class PdfDocument {
         return await this._engine._call({ op: 'docText', handle: this._handle, page: page + 1 }, [], signal);
     }
 
+    /**
+     * The lines of text of page `index` with their places: [{ text, x, y, width, height, angle }].
+     * The box holds the line's characters, in points from the top-left of the page as shown (as
+     * pageSize gives it); angle is the direction of the text in degrees (0: left to right).
+     */
+    async textItems(index, options = {}) {
+        const page = this._index(index);
+        const signal = checkSignal(options && options.signal);
+        this._alive();
+        return await this._engine._call({ op: 'docTextItems', handle: this._handle, page: page + 1 }, [], signal);
+    }
+
+    /**
+     * The matches of `term` on page `index`: [{ pageIndex, rects, before, match, after }], each
+     * rect { x, y, width, height } in points from the top-left of the page as shown. Options:
+     * matchCase, wholeWord, signal.
+     */
+    async searchPage(index, term, options = {}) {
+        const page = this._index(index);
+        const query = searchTerm(term);
+        const { matchCase, wholeWord, signal } = searchOptions(options);
+        this._alive();
+        const hits = await this._engine._call({ op: 'docSearch', handle: this._handle, page: page + 1, query, matchCase, wholeWord }, [], signal);
+        return hits.map(h => ({
+            pageIndex: page,
+            rects: h.rects.map(([x, y, width, height]) => ({ x, y, width, height })),
+            before: h.before, match: h.match, after: h.after,
+        }));
+    }
+
+    /**
+     * Every match of `term` in the document, page by page: the same results as searchPage, in page
+     * order. Options: matchCase, wholeWord, signal, and onProgress(pagesSearched, pageCount),
+     * called after each page. An aborted signal stops between pages and rejects with an AbortError.
+     */
+    async search(term, options = {}) {
+        searchTerm(term);
+        const { signal } = searchOptions(options);
+        const onProgress = options && options.onProgress;
+        if (onProgress !== undefined && onProgress !== null && typeof onProgress !== 'function') {
+            throw fail(ErrorCode.INVALID_ARGUMENT, 'onProgress must be a function.');
+        }
+        const all = [];
+        for (let i = 0; i < this.pageCount; i++) {
+            if (signal && signal.aborted) throw abortError(signal);
+            all.push(...await this.searchPage(i, term, options));
+            if (onProgress) onProgress(i + 1, this.pageCount);
+        }
+        return all;
+    }
+
     /** Closes the document and frees its memory in the engine. Calls in progress reject with CLOSED. */
     dispose() {
         if (this._closed) return;
@@ -440,6 +494,23 @@ class PdfDocument {
         }
         return index;
     }
+}
+
+function searchTerm(term) {
+    if (typeof term !== 'string' || !term.trim() || term.length > MAX_QUERY_LENGTH) {
+        throw fail(ErrorCode.INVALID_ARGUMENT, `The search term must be a string of 1 to ${MAX_QUERY_LENGTH} characters, not only spaces.`);
+    }
+    return term;
+}
+
+function searchOptions(options) {
+    if (options === null || typeof options !== 'object') throw fail(ErrorCode.INVALID_ARGUMENT, 'options must be an object.');
+    for (const key of ['matchCase', 'wholeWord']) {
+        if (options[key] !== undefined && options[key] !== null && typeof options[key] !== 'boolean') {
+            throw fail(ErrorCode.INVALID_ARGUMENT, `${key} must be true or false.`);
+        }
+    }
+    return { matchCase: options.matchCase === true, wholeWord: options.wholeWord === true, signal: checkSignal(options.signal) };
 }
 
 /**

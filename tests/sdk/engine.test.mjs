@@ -132,6 +132,13 @@ class FakeWorker {
             case 'docText':
                 answer(`Text of page ${msg.page}`);
                 break;
+            case 'docTextItems':
+                answer([{ text: `Title ${msg.page}`, x: 72, y: 64, width: 120, height: 30, angle: 0 }]);
+                break;
+            case 'docSearch':
+                answer(msg.page === 2 && (msg.matchCase ? msg.query === 'Total' : msg.query.toLowerCase() === 'total')
+                    ? [{ rects: [[72, 100, 30, 12]], before: 'The ', match: 'Total', after: ' is' }] : []);
+                break;
             case 'docClose':
                 this.open.delete(msg.handle);
                 answer(null);
@@ -173,6 +180,28 @@ test('open gives the page count and sizes in points, with /Rotate applied and re
     throwsWith(() => doc.pageSize(2), ErrorCode.INVALID_ARGUMENT);
     throwsWith(() => doc.pageSize(-1), ErrorCode.INVALID_ARGUMENT);
     assert.equal(await doc.textContent(1), 'Text of page 2');   // 0-based here, 1-based in the worker
+    engine.dispose();
+}));
+
+test('textItems and search: lines with their boxes, matches page by page with their options', () => withBrowser(async () => {
+    const engine = createEngine({ baseUrl: BASE });
+    const doc = await engine.open(new ArrayBuffer(4));
+    assert.deepEqual(await doc.textItems(1), [{ text: 'Title 2', x: 72, y: 64, width: 120, height: 30, angle: 0 }]);
+    const progress = [];
+    const hits = await doc.search('total', { onProgress: (done, of) => progress.push([done, of]) });
+    assert.deepEqual(hits, [{ pageIndex: 1, rects: [{ x: 72, y: 100, width: 30, height: 12 }], before: 'The ', match: 'Total', after: ' is' }]);
+    assert.deepEqual(progress, [[1, 2], [2, 2]]);
+    assert.deepEqual(await doc.search('total', { matchCase: true }), []);
+    const sent = FakeWorker.last.posted.filter(m => m.op === 'docSearch').at(-1);
+    assert.deepEqual([sent.page, sent.matchCase, sent.wholeWord], [2, true, false]);
+    assert.equal((await doc.searchPage(1, 'Total', { matchCase: true, wholeWord: true })).length, 1);
+    await rejectsWith(doc.search('   '), ErrorCode.INVALID_ARGUMENT);
+    await rejectsWith(doc.search('x'.repeat(1001)), ErrorCode.INVALID_ARGUMENT);
+    await rejectsWith(doc.search('total', { matchCase: 'yes' }), ErrorCode.INVALID_ARGUMENT);
+    await rejectsWith(doc.search('total', { onProgress: 3 }), ErrorCode.INVALID_ARGUMENT);
+    const stop = new AbortController();
+    stop.abort();
+    await assert.rejects(doc.search('total', { signal: stop.signal }), e => e.name === 'AbortError');
     engine.dispose();
 }));
 

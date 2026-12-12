@@ -26,8 +26,11 @@ which side they are on.
   and the `TEXT_EDITED` event for each edit written, undone or made again (the page number, never
   the text).
 - `annotationTools` in the config: the tools the annotation toolbar shows.
+- Headless engine: `textItems(index)` (the lines of a page with their boxes and direction),
+  `searchPage(index, term, options)` and `search(term, options)` (the matches with their boxes and
+  the text around them; `matchCase`, `wholeWord`, `onProgress`, `signal`).
 - Viewer: these methods, the password in the open message, the two config keys and the event
-  (protocol 1, additive).
+  (protocol 1, additive); the render worker's text and search operations.
 
 ## 0.7.0 (2026-12-12)
 

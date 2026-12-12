@@ -125,6 +125,87 @@ internal static partial class RenderWorkerExports
     [JSExport]
     public static Task<string> PageText(int handle, int page) => DocumentOf(handle).GetPageTextAsync(page);
 
+    /// <summary>
+    /// The lines of text of page <paramref name="page"/> (1-based) with their places, as JSON:
+    /// [{ text, x, y, width, height, angle }], the box in points from the top-left of the page as
+    /// shown (the box around the line's characters), angle the direction of the text in degrees
+    /// (0 left to right, 90 top to bottom).
+    /// </summary>
+    [JSExport]
+    public static async Task<string> PageTextItems(int handle, int page)
+    {
+        var layout = await DocumentOf(handle).GetTextLayoutAsync(page);
+        var json = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var w = new System.Text.Json.Utf8JsonWriter(json))
+        {
+            w.WriteStartArray();
+            var text = new System.Text.StringBuilder();
+            foreach (var line in layout.Lines)
+            {
+                text.Clear();
+                double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
+                for (int i = line.Start; i < line.End; i++)
+                {
+                    var g = layout.Glyphs[i];
+                    text.Append(g.Text);
+                    if (g.Box is { Width: <= 0, Height: <= 0 }) continue;
+                    left = Math.Min(left, g.Box.X);
+                    top = Math.Min(top, g.Box.Y);
+                    right = Math.Max(right, g.Box.X + g.Box.Width);
+                    bottom = Math.Max(bottom, g.Box.Y + g.Box.Height);
+                }
+                if (text.Length == 0 || left > right) continue;
+                w.WriteStartObject();
+                w.WriteString("text", text.ToString());
+                w.WriteNumber("x", Math.Round(left, 2));
+                w.WriteNumber("y", Math.Round(top, 2));
+                w.WriteNumber("width", Math.Round(right - left, 2));
+                w.WriteNumber("height", Math.Round(bottom - top, 2));
+                double angle = Math.Atan2(line.Uy, line.Ux) * 180 / Math.PI;
+                w.WriteNumber("angle", Math.Round(angle < 0 ? angle + 360 : angle, 1) % 360);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        return System.Text.Encoding.UTF8.GetString(json.WrittenSpan);
+    }
+
+    /// <summary>
+    /// The matches of <paramref name="query"/> on page <paramref name="page"/> (1-based), with the
+    /// viewer's search rules, as JSON: [{ rects: [[x, y, width, height], …], before, match, after }].
+    /// </summary>
+    [JSExport]
+    public static async Task<string> SearchPage(int handle, int page, string query, bool matchCase, bool wholeWord)
+    {
+        var hits = await DocumentOf(handle).SearchPageAsync(page, query, matchCase, wholeWord);
+        var json = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var w = new System.Text.Json.Utf8JsonWriter(json))
+        {
+            w.WriteStartArray();
+            foreach (var hit in hits)
+            {
+                w.WriteStartObject();
+                w.WriteStartArray("rects");
+                foreach (var r in hit.Rects)
+                {
+                    w.WriteStartArray();
+                    w.WriteNumberValue(Math.Round(r.X, 2));
+                    w.WriteNumberValue(Math.Round(r.Y, 2));
+                    w.WriteNumberValue(Math.Round(r.Width, 2));
+                    w.WriteNumberValue(Math.Round(r.Height, 2));
+                    w.WriteEndArray();
+                }
+                w.WriteEndArray();
+                w.WriteString("before", hit.Before);
+                w.WriteString("match", hit.Match);
+                w.WriteString("after", hit.After);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        return System.Text.Encoding.UTF8.GetString(json.WrittenSpan);
+    }
+
     /// <summary>Closes a headless document and frees its memory; a handle that is already closed is ignored.</summary>
     [JSExport]
     public static async Task CloseDocument(int handle)

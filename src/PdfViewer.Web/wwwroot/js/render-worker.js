@@ -14,6 +14,8 @@
 //   { op: 'docOpen', id, bytes, password }       -> { handle, pages: [width, height, rotation, ...] }
 //   { op: 'docRender', id, handle, page, scale } -> the same result as 'render'
 //   { op: 'docText', id, handle, page }          -> the page's text
+//   { op: 'docTextItems', id, handle, page }     -> the page's lines with their boxes (JSON)
+//   { op: 'docSearch', id, handle, page, query, matchCase, wholeWord } -> the page's matches (JSON)
 //   { op: 'docClose', id, handle }               -> null
 // Pages are 1-based here.
 
@@ -115,6 +117,12 @@ async function handle(msg) {
             }
             case 'docText':
                 self.postMessage({ id: msg.id, ok: true, result: await exports.PageText(msg.handle, msg.page) });
+                break;
+            case 'docTextItems':
+                self.postMessage({ id: msg.id, ok: true, result: JSON.parse(await exports.PageTextItems(msg.handle, msg.page)) });
+                break;
+            case 'docSearch':
+                self.postMessage({ id: msg.id, ok: true, result: JSON.parse(await exports.SearchPage(msg.handle, msg.page, String(msg.query), msg.matchCase === true, msg.wholeWord === true)) });
                 break;
             case 'docClose':
                 await exports.CloseDocument(msg.handle);

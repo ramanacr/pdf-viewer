@@ -742,3 +742,45 @@ test('0.8 text editing and toolbar tools: the page turns Edit text on, hears eac
         assert.deepEqual(errors, []);
     });
 });
+
+test('0.8 headless engine: text with its positions, and search, in the real worker', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    // On the viewer's origin, so the engine starts its worker directly (the test server sends no CORS headers).
+    const page = await browser.newPage({ bypassCSP: true });
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    try {
+        await page.goto(viewerOrigin + '/pdfviewer-embed.js');
+        await page.addScriptTag({ content: readFileSync(resolve(repo, 'docs/sdk/examples/sample-pdf.js'), 'utf8') });
+        const result = await page.evaluate(async () => {
+            const { createEngine } = await import('/pdfviewer-engine.mjs');
+            const engine = createEngine();
+            const doc = await engine.open(window.samplePdf());
+            const lines = await doc.textItems(0);
+            const size = doc.pageSize(0);
+            const progress = [];
+            const hits = await doc.search('invoice', { onProgress: done => progress.push(done) });
+            const exact = await doc.search('INVOICE', { matchCase: true });
+            const out = { pageCount: doc.pageCount, size, lines, hits, exact: exact.length, progress };
+            engine.dispose();
+            return out;
+        });
+        assert.ok(result.lines.length >= 3, `lines ${result.lines.length}`);
+        const title = result.lines[0];
+        // The title is drawn at 72 pt from the left, its baseline 700 pt from the bottom of a 792 pt page.
+        assert.ok(Math.abs(title.x - 72) < 2, `x ${title.x}`);
+        assert.ok(title.y > 50 && title.y < 92 && title.y + title.height > 88, `y ${title.y}, height ${title.height}`);
+        assert.equal(title.angle, 0);
+        for (const l of result.lines) assert.ok(l.x >= 0 && l.y >= 0 && l.x + l.width <= result.size.width + 1 && l.y + l.height <= result.size.height + 1, JSON.stringify(l));
+        assert.ok(result.hits.length >= 2, `hits ${result.hits.length}`);
+        for (const h of result.hits) {
+            assert.equal(h.match.toLowerCase(), 'invoice');
+            assert.ok(h.pageIndex >= 0 && h.pageIndex < result.pageCount);
+            assert.ok(h.rects.length >= 1 && h.rects[0].width > 0 && h.rects[0].height > 0);
+        }
+        assert.equal(result.exact, 0);
+        assert.deepEqual(result.progress, Array.from({ length: result.pageCount }, (_, i) => i + 1));
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.close();
+    }
+});

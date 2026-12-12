@@ -136,6 +136,11 @@ export async function docsExamples(): Promise<void> {
 
     const doc = await createEngine().open('/files/report.pdf');
     void doc.pageCount;
+    const lines = await doc.textItems(0);
+    const firstLine: { x: number; angle: number } = lines[0]; void firstLine;
+    const hits = await doc.search('total', { matchCase: true, onProgress: (done, of) => void (done / of) });
+    const box: number = hits[0].rects[0].width + hits[0].pageIndex; void box;
+    await doc.searchPage(0, 'total', { wholeWord: true });
 }
 
 export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>>): Promise<void> {
