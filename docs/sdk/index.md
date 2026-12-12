@@ -1240,7 +1240,7 @@ promised. Until 1.0 a minor version can change the API, and the changelog says h
   for the package, and a rule for which SDK versions work with which viewer (see
   [versions and compatibility](#versions-and-compatibility)).
 
-### 0.6: the rest of the Adobe PDF Embed API
+### 0.6: the rest of the Adobe PDF Embed API (released December 2026)
 Names as Adobe documents them; undocumented ones are left out.
 - APIs (done): `getPageZoom`, `enableTextSelection`, `clearPageSelection`, `getBookmarkAPIs`
   (list the outline, go to an entry) and `getAttachmentAPIs` (list the files, read one).

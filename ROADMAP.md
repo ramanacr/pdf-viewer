@@ -29,7 +29,7 @@ Toward 1.0: the whole Adobe PDF Embed API (without analytics), plus the web view
 stable API. One npm release per step; details in the
 [SDK roadmap](https://ramanacr.github.io/pdf-viewer/sdk/#roadmap-to-10).
 1. 0.5 (released): TypeScript types for the whole API, tests in a real browser, a changelog.
-2. 0.6 (done, not yet released): the rest of the Adobe API: bookmarks, file attachments, page
+2. 0.6 (released): the rest of the Adobe API: bookmarks, file attachments, page
    zoom, the missing events, the user profile and status callbacks, annotation mode.
 3. 0.7: form field values and form data (XFDF, FDF, JSON) from your page.
 4. 0.8: text editing, undo and redo, print and download, passwords, viewer state from your page;
@@ -44,6 +44,10 @@ to build one.
 
 ## Done recently
 
+- **Web embed SDK 0.6.0** (December 2026): [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)
+  covers the rest of the Adobe PDF Embed API: bookmarks, file attachments, page zoom, Adobe's
+  events, the user profile and file status callbacks, and annotation mode from your page
+  ([changelog](packages/pdfviewer-embed/CHANGELOG.md)).
 - **Web embed SDK 0.5.0** (December 2026): [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)
   on npm with TypeScript types for the whole API, tests in a real browser, a
   [changelog](packages/pdfviewer-embed/CHANGELOG.md) and a rule for
