@@ -48,6 +48,16 @@ public static class EmbedEvents
     public const string DocumentPrint = "DOCUMENT_PRINT";
     /// <summary>The first page of a file is drawn (Adobe's APP_RENDERING_DONE); for a file read by ranges, also how much of it was read by then.</summary>
     public const string AppRenderingDone = "APP_RENDERING_DONE";
+    /// <summary>The page the view is on changed (Adobe's file preview event; with PAGE_VIEW).</summary>
+    public const string CurrentActivePage = "CURRENT_ACTIVE_PAGE";
+    /// <summary>The first or last page in view changed: { startPage, endPage }, each { pageNumber, fractionVisible }.</summary>
+    public const string PagesInViewChange = "PAGES_IN_VIEW_CHANGE";
+    /// <summary>The reader clicked a page (not a drag): { pageNumber }.</summary>
+    public const string PreviewPageClick = "PREVIEW_PAGE_CLICK";
+    /// <summary>The reader clicked a web or email link: { type: "external", pageNumber, x, y, url }.</summary>
+    public const string HyperlinkOpen = "HYPERLINK_OPEN";
+    /// <summary>The reader chose an entry of the outline panel: { title, fileName }.</summary>
+    public const string BookmarkItemClick = "BOOKMARK_ITEM_CLICK";
 
     // For the annotation manager's listeners (annotationManager.registerEventListener).
     public const string AnnotationAdded = "ANNOTATION_ADDED";
@@ -56,6 +66,12 @@ public static class EmbedEvents
     public const string AnnotationSelected = "ANNOTATION_SELECTED";
     public const string AnnotationUnselected = "ANNOTATION_UNSELECTED";
     public const string AnnotationClicked = "ANNOTATION_CLICKED";
+    /// <summary>A drawing or markup tool was chosen: { mode }, the tool's name.</summary>
+    public const string AnnotationModeStarted = "ANNOTATION_MODE_STARTED";
+    /// <summary>The tool chosen before went back to Select or to another tool: { mode }.</summary>
+    public const string AnnotationModeEnded = "ANNOTATION_MODE_ENDED";
+    /// <summary>How many annotations the manager sees, when the document opens and when it changes: { count }.</summary>
+    public const string AnnotationCount = "ANNOTATION_COUNT";
 }
 
 /// <summary>A message the host page sent that is this protocol's but is not valid. The viewer answers it with the code.</summary>
@@ -172,6 +188,7 @@ public enum EmbedMethod
     GetAnnotationManager, AddAnnotations, GetAnnotations, UpdateAnnotation, DeleteAnnotations,
     SelectAnnotation, UnselectAnnotation, SetAnnotationConfig, ExportXfdf, ImportXfdf,
     SetSaveOptions, SaveResult, AddCustomStamp,
+    GetPageZoom, EnableTextSelection, ClearPageSelection, GetBookmarks, OpenBookmark, GetAttachments, GetAttachmentBuffer,
 }
 
 /// <summary>
@@ -228,6 +245,15 @@ public sealed record EmbedCall(int RequestId, int Document, EmbedMethod Method) 
     public int SaveId { get; init; }
     public bool Saved { get; init; }
     public string? SavedFileName { get; init; }
+
+    /// <summary>enableTextSelection.</summary>
+    public bool Enabled { get; init; }
+
+    /// <summary>openBookmark: the bookmark's id (its place in the outline, depth first, from 1).</summary>
+    public int BookmarkId { get; init; }
+
+    /// <summary>getAttachmentBuffer: the attachment's name.</summary>
+    public string? AttachmentName { get; init; }
 }
 
 /// <summary>
@@ -428,6 +454,13 @@ public static class EmbedProtocol
         ["setSaveOptions"] = EmbedMethod.SetSaveOptions,
         ["saveResult"] = EmbedMethod.SaveResult,
         ["addCustomStamp"] = EmbedMethod.AddCustomStamp,
+        ["getPageZoom"] = EmbedMethod.GetPageZoom,
+        ["enableTextSelection"] = EmbedMethod.EnableTextSelection,
+        ["clearPageSelection"] = EmbedMethod.ClearPageSelection,
+        ["getBookmarks"] = EmbedMethod.GetBookmarks,
+        ["openBookmark"] = EmbedMethod.OpenBookmark,
+        ["getAttachments"] = EmbedMethod.GetAttachments,
+        ["getAttachmentBuffer"] = EmbedMethod.GetAttachmentBuffer,
     };
 
     private static EmbedCall ParseCall(JsonElement root, int requestId)
@@ -479,8 +512,19 @@ public static class EmbedProtocol
                 Saved = SaveCode(Arg(1)),
                 SavedFileName = SaveName(Arg(2)),
             },
+            EmbedMethod.GetPageZoom or EmbedMethod.ClearPageSelection => call with { Page = Integer(Arg(0), "pageNumber", 1, int.MaxValue) },
+            EmbedMethod.EnableTextSelection => Arg(0).ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? call with { Enabled = Arg(0).GetBoolean() }
+                : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "enableTextSelection: give true or false.", requestId),
+            EmbedMethod.OpenBookmark => call with { BookmarkId = Integer(Arg(0), "the bookmark id", 1, int.MaxValue) },
+            EmbedMethod.GetAttachmentBuffer => call with { AttachmentName = AttachmentName(Arg(0)) },
             _ => call,
         };
+
+        string AttachmentName(JsonElement e) =>
+            e.ValueKind == JsonValueKind.String && e.GetString() is { Length: > 0 and <= 1024 } s
+                ? s
+                : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "getAttachmentBuffer: give the attachment's name, a string of 1 to 1024 characters.", requestId);
 
         EmbedCustomStamp CustomStampOptions(JsonElement e)
         {
@@ -681,6 +725,72 @@ public static class EmbedProtocol
         if (fileId == null) w.WriteNull("id");
         else w.WriteString("id", fileId);
         w.WriteEndObject();
+    };
+
+    /// <summary>
+    /// The result of getBookmarks: [{ id, title, pageNumber, children }]. The id is the bookmark's
+    /// place in the outline, depth first, from 1 (openBookmark takes it); pageNumber is null for a
+    /// bookmark that goes nowhere in this document.
+    /// </summary>
+    public static Action<Utf8JsonWriter> Bookmarks(IReadOnlyList<ViewerOutlineItem> outline) => w =>
+    {
+        int next = 1;
+        WriteList(outline);
+
+        void WriteList(IReadOnlyList<ViewerOutlineItem> items)
+        {
+            w.WriteStartArray();
+            foreach (var item in items)
+            {
+                w.WriteStartObject();
+                w.WriteNumber("id", next++);
+                w.WriteString("title", item.Title);
+                if (item.Page is int page) w.WriteNumber("pageNumber", page);
+                else w.WriteNull("pageNumber");
+                w.WritePropertyName("children");
+                WriteList(item.Children);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+    };
+
+    /// <summary>The bookmark with id <paramref name="id"/> (see <see cref="Bookmarks"/>), or null.</summary>
+    public static ViewerOutlineItem? FindBookmark(IReadOnlyList<ViewerOutlineItem> outline, int id)
+    {
+        int next = 1;
+        return Find(outline);
+
+        ViewerOutlineItem? Find(IReadOnlyList<ViewerOutlineItem> items)
+        {
+            foreach (var item in items)
+            {
+                if (next++ == id) return item;
+                if (Find(item.Children) is { } found) return found;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>The result of getAttachments: [{ name, description, mimeType, created, modified, size, pageNumber }].</summary>
+    public static Action<Utf8JsonWriter> Attachments(IReadOnlyList<ViewerAttachment> attachments) => w =>
+    {
+        w.WriteStartArray();
+        foreach (var a in attachments)
+        {
+            w.WriteStartObject();
+            w.WriteString("name", a.Name);
+            w.WriteString("description", a.Description);
+            w.WriteString("mimeType", a.MimeType);
+            WriteDate(w, "created", a.Created);
+            WriteDate(w, "modified", a.Modified);
+            if (a.Size >= 0) w.WriteNumber("size", a.Size);
+            else w.WriteNull("size");
+            if (a.PageNumber > 0) w.WriteNumber("pageNumber", a.PageNumber);
+            else w.WriteNull("pageNumber");
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
     };
 
     private static void WriteDate(Utf8JsonWriter w, string name, DateTime? date)

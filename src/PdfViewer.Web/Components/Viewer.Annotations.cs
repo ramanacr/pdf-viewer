@@ -329,6 +329,13 @@ public sealed partial class Viewer
             if (!old.TryGetValue(a.Id, out var was)) EmitAnnotation(EmbedEvents.AnnotationAdded, a);
             else if (!ReferenceEquals(was, a)) EmitAnnotation(EmbedEvents.AnnotationUpdated, a);
         }
+        if (before.Count != after.Count) EmitAnnotationCount(after.Count);
+    }
+
+    /// <summary>ANNOTATION_COUNT: when a manager is made and when the reader adds or deletes (the manager's own calls fire no events).</summary>
+    private void EmitAnnotationCount(int count)
+    {
+        if (AnnotationEventsOn) Emit(EmbedEvents.AnnotationCount, w => w.WriteNumber("count", count));
     }
 
     // ---------------------------------------------------------------- the toolbar
@@ -336,6 +343,7 @@ public sealed partial class Viewer
     private void SetTool(Tool tool)
     {
         if (!CanEditAnnotations) return;
+        if (IsMarkupTool(tool) && !_textSelectionEnabled) return;
         // A markup tool on selected text marks it at once, as Acrobat does.
         if (IsMarkupTool(tool) && _selection is { IsEmpty: false })
         {
@@ -761,6 +769,8 @@ public sealed partial class Viewer
             switch (call.Method)
             {
                 case EmbedMethod.GetAnnotationManager:
+                    // The render after this answer tells the new manager how many annotations there are.
+                    _announceAnnotationCount = true;
                     return EmbedProtocol.Ok(id, null);
                 case EmbedMethod.GetAnnotations:
                     return EmbedProtocol.Ok(id, EmbedAnnotationJson.List(session.Store.Get(call.Filter), Source, call.IncludeStampData));

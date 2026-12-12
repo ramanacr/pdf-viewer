@@ -18,6 +18,9 @@ public sealed partial class Viewer
     private ViewerPoint _anchor;
     private bool _wordSelection;
 
+    /// <summary>False after a host page's enableTextSelection(false): no selection, and no text markup tools.</summary>
+    private bool _textSelectionEnabled = true;
+
     /// <summary>Text layouts of the pages selected on lately, newest last.</summary>
     private readonly List<(int Page, ViewerTextLayout Layout)> _layouts = new();
     private const int KeepLayouts = 6;
@@ -52,7 +55,7 @@ public sealed partial class Viewer
     [JSInvokable]
     public async Task OnSelectStart(int page, double fx, double fy, int clicks)
     {
-        if (_doc == null || page < 1 || page > _doc.PageCount || !double.IsFinite(fx) || !double.IsFinite(fy)) return;
+        if (!_textSelectionEnabled || _doc == null || page < 1 || page > _doc.PageCount || !double.IsFinite(fx) || !double.IsFinite(fy)) return;
         var doc = _doc;
         var point = PointOn(page, fx, fy);
         var layout = await LayoutAsync(page);
@@ -89,7 +92,7 @@ public sealed partial class Viewer
 
     private async Task SelectAllOnPageAsync()
     {
-        if (_doc == null) return;
+        if (!_textSelectionEnabled || _doc == null) return;
         int page = _currentPage;
         var layout = await LayoutAsync(page);
         if (layout == null) return;

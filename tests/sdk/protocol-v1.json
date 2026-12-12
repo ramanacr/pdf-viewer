@@ -4,16 +4,21 @@
   "toViewer": ["call", "open", "range"],
   "toHost": ["close", "event", "fetchRange", "ready", "response", "save", "scroll", "search", "size"],
   "methods": [
-    "addAnnotations", "addCustomStamp", "deleteAnnotations", "exportXfdf", "getAnnotationManager",
-    "getAnnotations", "getCurrentPage", "getPDFMetadata", "getSelectedContent", "getZoomLimits",
-    "gotoLocation", "importXfdf", "saveResult", "search", "searchClear", "searchNext",
-    "searchPrevious", "selectAnnotation", "setAnnotationConfig", "setSaveOptions", "setZoomLevel",
+    "addAnnotations", "addCustomStamp", "clearPageSelection", "deleteAnnotations",
+    "enableTextSelection", "exportXfdf", "getAnnotationManager", "getAnnotations",
+    "getAttachmentBuffer", "getAttachments", "getBookmarks", "getCurrentPage", "getPDFMetadata",
+    "getPageZoom", "getSelectedContent", "getZoomLimits", "gotoLocation", "importXfdf",
+    "openBookmark", "saveResult", "search", "searchClear", "searchNext", "searchPrevious",
+    "selectAnnotation", "setAnnotationConfig", "setSaveOptions", "setZoomLevel",
     "unselectAnnotation", "updateAnnotation", "zoomIn", "zoomOut"
   ],
   "events": [
-    "ANNOTATION_ADDED", "ANNOTATION_CLICKED", "ANNOTATION_DELETED", "ANNOTATION_SELECTED",
-    "ANNOTATION_UNSELECTED", "ANNOTATION_UPDATED", "APP_RENDERING_DONE", "DOCUMENT_DOWNLOAD",
-    "DOCUMENT_OPEN", "DOCUMENT_PRINT", "PAGE_VIEW", "TEXT_COPY", "TEXT_SEARCH", "ZOOM_CHANGE"
+    "ANNOTATION_ADDED", "ANNOTATION_CLICKED", "ANNOTATION_COUNT", "ANNOTATION_DELETED",
+    "ANNOTATION_MODE_ENDED", "ANNOTATION_MODE_STARTED", "ANNOTATION_SELECTED",
+    "ANNOTATION_UNSELECTED", "ANNOTATION_UPDATED", "APP_RENDERING_DONE", "BOOKMARK_ITEM_CLICK",
+    "CURRENT_ACTIVE_PAGE", "DOCUMENT_DOWNLOAD", "DOCUMENT_OPEN", "DOCUMENT_PRINT", "HYPERLINK_OPEN",
+    "PAGES_IN_VIEW_CHANGE", "PAGE_VIEW", "PREVIEW_PAGE_CLICK", "TEXT_COPY", "TEXT_SEARCH",
+    "ZOOM_CHANGE"
   ],
   "errors": [
     "CERTIFICATE_REQUIRED", "CLOSED", "ENCRYPTION_NOT_SUPPORTED", "INVALID_ARGUMENT", "NETWORK_ERROR",

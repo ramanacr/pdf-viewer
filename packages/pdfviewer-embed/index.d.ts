@@ -40,7 +40,23 @@ export type EventType =
     | 'DOCUMENT_DOWNLOAD'
     | 'DOCUMENT_PRINT'
     | 'PREVIEW_ERROR'
-    | 'APP_RENDERING_DONE';
+    | 'APP_RENDERING_START'
+    | 'APP_RENDERING_DONE'
+    | 'PDF_VIEWER_OPEN'
+    | 'PDF_VIEWER_READY'
+    | 'PDF_VIEWER_CLOSE'
+    | 'HYPERLINK_OPEN'
+    | 'BOOKMARK_ITEM_CLICK'
+    // The file preview events (FilePreviewEventType), written out for the enum check.
+    | 'PREVIEW_PAGE_CLICK'
+    | 'PAGES_IN_VIEW_CHANGE'
+    | 'CURRENT_ACTIVE_PAGE';
+
+/** Heard only by a listener registered with `enableFilePreviewEvents: true`. */
+export type FilePreviewEventType =
+    | 'PREVIEW_PAGE_CLICK'
+    | 'PAGES_IN_VIEW_CHANGE'
+    | 'CURRENT_ACTIVE_PAGE';
 
 /** The events of the annotation manager's registerEventListener. */
 export type AnnotationEventType =
@@ -49,7 +65,10 @@ export type AnnotationEventType =
     | 'ANNOTATION_DELETED'
     | 'ANNOTATION_SELECTED'
     | 'ANNOTATION_UNSELECTED'
-    | 'ANNOTATION_CLICKED';
+    | 'ANNOTATION_CLICKED'
+    | 'ANNOTATION_MODE_STARTED'
+    | 'ANNOTATION_MODE_ENDED'
+    | 'ANNOTATION_COUNT';
 
 type EnumOf<T extends string> = { readonly [K in T]: K };
 
@@ -175,7 +194,23 @@ export interface EventDataMap {
     DOCUMENT_DOWNLOAD: { fileName: string };
     DOCUMENT_PRINT: { fileName: string };
     PREVIEW_ERROR: { code: ErrorCode; message: string };
+    APP_RENDERING_START: { fileName: string };
     APP_RENDERING_DONE: { pageNumber: number; ms: number; bytesRead: number; fileSize: number; ranged: boolean };
+    PDF_VIEWER_OPEN: { fileName: string };
+    PDF_VIEWER_READY: Record<string, never>;
+    PDF_VIEWER_CLOSE: Record<string, never>;
+    /** x and y: the link's top-left corner, in points from the top-left of the page as shown (as gotoLocation takes them). */
+    HYPERLINK_OPEN: { type: 'external'; pageNumber: number; x: number; y: number; url: string };
+    BOOKMARK_ITEM_CLICK: { title: string; fileName: string };
+    PREVIEW_PAGE_CLICK: { pageNumber: number };
+    PAGES_IN_VIEW_CHANGE: { startPage: PageInView; endPage: PageInView };
+    CURRENT_ACTIVE_PAGE: { pageNumber: number };
+}
+
+export interface PageInView {
+    pageNumber: number;
+    /** The part of the page's height in view, 0 to 1, two decimals. */
+    fractionVisible: number;
 }
 
 /** An event; narrow it by `type` to get its data. */
@@ -184,6 +219,11 @@ export type ViewerEvent = { [K in EventType]: { type: K; data: EventDataMap[K] }
 export interface ListenOptions<T extends string> {
     /** The events to hear. Left out or empty: every event. */
     listenOn?: ReadonlyArray<T>;
+}
+
+export interface EventListenerOptions extends ListenOptions<EventType> {
+    /** Also hear PREVIEW_PAGE_CLICK, PAGES_IN_VIEW_CHANGE and CURRENT_ACTIVE_PAGE. Default false. */
+    enableFilePreviewEvents?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -266,13 +306,56 @@ export interface ZoomAPIs {
     getZoomLimits(): Promise<{ minZoom: number; maxZoom: number }>;
 }
 
+/** One entry of the document outline. */
+export interface Bookmark {
+    /** Its place in the outline, depth first, from 1: what openBookmark takes. */
+    id: number;
+    title: string;
+    /** The page it goes to; null when it goes nowhere in this document. */
+    pageNumber: number | null;
+    children: Bookmark[];
+}
+
+export interface BookmarkAPIs {
+    getBookmarks(): Promise<Bookmark[]>;
+    /** Resolves false when there is no such bookmark, or it goes nowhere in this document. */
+    openBookmark(id: number): Promise<boolean>;
+}
+
+/** A file embedded in the document. Name and description are the document's text. */
+export interface Attachment {
+    name: string;
+    description: string | null;
+    mimeType: string | null;
+    created: Date | null;
+    modified: Date | null;
+    /** Bytes; null when the data cannot be decoded. */
+    size: number | null;
+    /** For a file attachment annotation: its page. Null for the document's embedded files list. */
+    pageNumber: number | null;
+}
+
+export interface AttachmentAPIs {
+    getAttachments(): Promise<Attachment[]>;
+    /** The first attachment of that name; rejects with INVALID_ARGUMENT when there is none. */
+    getAttachmentBuffer(name: string): Promise<{ buffer: Int8Array }>;
+}
+
 export interface ViewerAPIs {
     getPDFMetadata(): Promise<PDFMetadata>;
     getCurrentPage(): Promise<number>;
-    /** x and y are PDF points from the top-left of the page as shown (Adobe's are from the bottom-left). */
+    /** x and y are PDF points from the top-left of the page as shown. */
     gotoLocation(pageNumber: number, x?: number, y?: number): Promise<void>;
     getSelectedContent(): Promise<{ type: 'text'; data: string }>;
     getZoomAPIs(): ZoomAPIs;
+    /** The zoom of a page (every page has the same zoom: 1 is 100%). */
+    getPageZoom(pageNumber: number): Promise<number>;
+    /** false clears the selection and turns off selecting text and the text markup tools. */
+    enableTextSelection(enabled: boolean): Promise<void>;
+    /** Clears the selection when it is on that page. */
+    clearPageSelection(pageNumber: number): Promise<void>;
+    getBookmarkAPIs(): BookmarkAPIs;
+    getAttachmentAPIs(): AttachmentAPIs;
     /** Needs enableSearchAPIs: true. */
     search(term: string): Promise<SearchObject>;
 }
@@ -403,10 +486,20 @@ export interface CustomStampOptions {
     sourcePage?: number | null;
 }
 
-export interface AnnotationEvent {
-    type: AnnotationEventType;
-    data: StoredAnnotation;
-}
+/** The tool a reader draws or marks with: the names startAnnotationMode takes. */
+export type AnnotationMode =
+    | 'highlight' | 'underline' | 'strikeout' | 'note' | 'freetext' | 'callout' | 'ink'
+    | 'square' | 'circle' | 'line' | 'arrow' | 'polygon' | 'polyline' | 'stamp' | 'customstamp';
+
+/** An annotation manager event; narrow it by `type` to get its data. */
+export type AnnotationEvent =
+    | {
+        type: 'ANNOTATION_ADDED' | 'ANNOTATION_UPDATED' | 'ANNOTATION_DELETED'
+            | 'ANNOTATION_SELECTED' | 'ANNOTATION_UNSELECTED' | 'ANNOTATION_CLICKED';
+        data: StoredAnnotation;
+    }
+    | { type: 'ANNOTATION_MODE_STARTED' | 'ANNOTATION_MODE_ENDED'; data: { mode: AnnotationMode } }
+    | { type: 'ANNOTATION_COUNT'; data: { count: number } };
 
 export interface AnnotationManager {
     /** 1 to 1000 annotations, all or none. */
@@ -437,7 +530,7 @@ export declare class View {
 
     constructor(options: ViewOptions);
 
-    registerCallback(type: 'EVENT_LISTENER', handler: (event: ViewerEvent) => void, options?: ListenOptions<EventType>): void;
+    registerCallback(type: 'EVENT_LISTENER', handler: (event: ViewerEvent) => void, options?: EventListenerOptions): void;
     registerCallback(type: 'SAVE_API', handler: SaveHandler, options?: SaveOptions): void;
 
     /** Resolves when the document is open; rejects with a PdfViewerError. */

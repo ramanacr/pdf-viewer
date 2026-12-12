@@ -137,8 +137,46 @@ function queueViewport() {
     viewportQueued = true;
     requestAnimationFrame(() => {
         viewportQueued = false;
-        app.invokeMethodAsync('OnViewport', Array.from(visible).sort((a, b) => a - b), currentPage());
+        app.invokeMethodAsync('OnViewport', Array.from(visible).sort((a, b) => a - b), currentPage(), pagesInView());
     });
+}
+
+/**
+ * The first and last page in view and how much of each shows (its height in view over its
+ * height): [start, startFraction, end, endFraction], or [] when no page is in view. In line, the
+ * host page's viewport decides, which only the observer's ratios know.
+ */
+function pagesInView() {
+    if (!scroller) return [];
+    const shown = [];
+    if (inline) {
+        for (const n of visible) { const r = ratios.get(n) ?? 0; if (r > 0) shown.push([n, r]); }
+    } else {
+        // From the current page outwards, by the layout as it is now (see currentPage).
+        const view = scroller.getBoundingClientRect();
+        const shownPart = n => {
+            const r = document.getElementById(`page-${n}`)?.getBoundingClientRect();
+            if (!r || r.height <= 0) return 0;
+            const h = Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top);
+            const w = Math.min(r.right, view.right) - Math.max(r.left, view.left);
+            return h > 0 && w > 0 ? h / r.height : 0;
+        };
+        const current = currentPage();
+        let part = shownPart(current);
+        if (part > 0) shown.push([current, part]);
+        // Two columns put a page beside the current one, so a page out of view ends the walk only after its neighbour.
+        for (const step of [-1, 1]) {
+            let misses = 0;
+            for (let n = current + step; misses < 2 && document.getElementById(`page-${n}`); n += step) {
+                part = shownPart(n);
+                if (part > 0) { shown.push([n, part]); misses = 0; } else misses++;
+            }
+        }
+    }
+    if (shown.length === 0) return [];
+    shown.sort((a, b) => a[0] - b[0]);
+    const first = shown[0], last = shown[shown.length - 1];
+    return [first[0], first[1], last[0], last[1]];
 }
 
 /** The page under the middle of the view (in line: the page most in view). */
@@ -152,7 +190,12 @@ function currentPage() {
         }
         return best;
     }
-    const middle = scroller.getBoundingClientRect().top + scroller.clientHeight / 2;
+    // The page under the middle of the view, from the layout as it is now: the observer's set of
+    // pages can still hold the ones before a jump (gotoLocation, a bookmark) for a frame or two.
+    const view = scroller.getBoundingClientRect();
+    const middle = view.top + scroller.clientHeight / 2;
+    const under = document.elementFromPoint(view.left + scroller.clientWidth / 2, middle)?.closest?.('.page[data-page]');
+    if (under && scroller.contains(under)) return Number(under.dataset.page);
     let best = 1, bestDistance = Infinity;
     for (const n of visible) {
         const el = document.getElementById(`page-${n}`);
@@ -756,6 +799,19 @@ function initSelection() {
         if (annot) { app.invokeMethodAsync('OnAnnotationPointer', annot.dataset.annot); return; }
         const link = linkForTap(e);
         if (link) { e.preventDefault(); followLink(link); }
+    });
+    // PREVIEW_PAGE_CLICK for a host page: a click on a page that did not move (a drag selects or draws).
+    // The page is the one pressed: a pointer capture sends the click to the scroller itself.
+    let pressed = null;
+    scroller.addEventListener('pointerdown', e => {
+        const page = e.isPrimary ? e.target.closest?.('.page[data-page]') : null;
+        pressed = page ? { page: Number(page.dataset.page), x: e.clientX, y: e.clientY } : null;
+    }, { capture: true });
+    scroller.addEventListener('click', e => {
+        const p = pressed;
+        pressed = null;
+        if (!p || Math.abs(e.clientX - p.x) > 4 || Math.abs(e.clientY - p.y) > 4) return;
+        app.invokeMethodAsync('OnPageClick', p.page);
     });
     scroller.addEventListener('pointerdown', e => {
         touched = e.pointerType === 'touch';

@@ -26,6 +26,9 @@ public sealed partial class Viewer
     private bool _passwordWasWrong;
     private int _reportedPage;
     private double _reportedZoom;
+    private int _reportedInViewStart, _reportedInViewEnd;
+    private string? _reportedMode;
+    private bool _announceAnnotationCount;
     private int _searchId;
     private bool _openReadOnly;    // the file was given with hasReadOnlyAccess
 
@@ -72,6 +75,7 @@ public sealed partial class Viewer
     {
         CanvasInterop.SetTheme(_config.Theme);
         _theme = _config.Theme;
+        _textSelectionEnabled = true;
         _zoomMode = _config.FitPage ? ZoomMode.FitPage : ZoomMode.FitWidth;
         _twoColumns = _config.TwoColumns;
         _panel = _config.ShowBookmarks ? Panel.Outline : _config.ShowThumbnails ? Panel.Thumbnails : Panel.Results;
@@ -159,7 +163,8 @@ public sealed partial class Viewer
     /// <summary>API calls that only move or ask about the view: they answer at once, also while a ranged file is still loading.</summary>
     private static bool IsViewCall(EmbedMethod method) => method is EmbedMethod.GetCurrentPage or EmbedMethod.GotoLocation
         or EmbedMethod.ZoomIn or EmbedMethod.ZoomOut or EmbedMethod.SetZoomLevel or EmbedMethod.GetZoomLimits
-        or EmbedMethod.GetSelectedContent or EmbedMethod.SetSaveOptions or EmbedMethod.SaveResult;
+        or EmbedMethod.GetSelectedContent or EmbedMethod.SetSaveOptions or EmbedMethod.SaveResult
+        or EmbedMethod.GetPageZoom or EmbedMethod.EnableTextSelection or EmbedMethod.ClearPageSelection;
 
     /// <summary>The document of open request <paramref name="request"/> is open: the host's previewFile promise resolves.</summary>
     private void EmbedOpened(int request)
@@ -169,6 +174,9 @@ public sealed partial class Viewer
         _documentId = request;
         _reportedPage = 0;
         _reportedZoom = 0;
+        _reportedInViewStart = _reportedInViewEnd = 0;
+        _reportedMode = null;
+        _announceAnnotationCount = false;
         // Only the panels this config shows; open when the document has an outline to show.
         // Not in a phone-narrow frame, where the panel is a drawer that would cover the first page.
         _sidebarOpen = _config.HasSidePanel && _config.ShowBookmarks && _outline.Count > 0 && !CanvasInterop.IsNarrow();
@@ -212,12 +220,61 @@ public sealed partial class Viewer
         {
             _reportedPage = _currentPage;
             Emit(EmbedEvents.PageView, w => w.WriteNumber("pageNumber", _currentPage));
+            Emit(EmbedEvents.CurrentActivePage, w => w.WriteNumber("pageNumber", _currentPage));
         }
         if (Math.Abs(_zoom - _reportedZoom) > 1e-6)
         {
             _reportedZoom = _zoom;
             Emit(EmbedEvents.ZoomChange, w => w.WriteNumber("zoom", Math.Round(_zoom, 4)));
         }
+        if (AnnotationEventsOn)
+        {
+            // From wherever the tool changed (the toolbar, a finished shape, a key, the API).
+            string? mode = _tool == Tool.Select ? null : ToolNames[(int)_tool];
+            if (mode != _reportedMode)
+            {
+                if (_reportedMode is { } ended) Emit(EmbedEvents.AnnotationModeEnded, w => w.WriteString("mode", ended));
+                if (mode != null) Emit(EmbedEvents.AnnotationModeStarted, w => w.WriteString("mode", mode));
+                _reportedMode = mode;
+            }
+            // A new manager hears how many there are (after the answer that made it, so it is listening).
+            if (_announceAnnotationCount)
+            {
+                _announceAnnotationCount = false;
+                EmitAnnotationCount(_session?.Store.Current.Count ?? 0);
+            }
+        }
+    }
+
+    /// <summary>viewer.js: the first and last page in view, with the part of each that shows (0 to 1).</summary>
+    private void ReportPagesInView(double[] inView)
+    {
+        if (!Listening || _doc == null || _documentId == 0 || inView.Length < 4) return;
+        int start = (int)inView[0], end = (int)inView[2];
+        if (start < 1 || end < start || end > _doc.PageCount) return;
+        if (start == _reportedInViewStart && end == _reportedInViewEnd) return;
+        _reportedInViewStart = start;
+        _reportedInViewEnd = end;
+        Emit(EmbedEvents.PagesInViewChange, w =>
+        {
+            WriteInView(w, "startPage", start, inView[1]);
+            WriteInView(w, "endPage", end, inView[3]);
+        });
+
+        static void WriteInView(Utf8JsonWriter w, string name, int page, double fraction)
+        {
+            w.WriteStartObject(name);
+            w.WriteNumber("pageNumber", page);
+            w.WriteNumber("fractionVisible", Math.Round(Math.Clamp(fraction, 0, 1), 2));
+            w.WriteEndObject();
+        }
+    }
+
+    /// <summary>viewer.js: a click on a page that was not a drag.</summary>
+    [JSInvokable]
+    public void OnPageClick(int page)
+    {
+        if (_doc != null && page >= 1 && page <= _doc.PageCount) Emit(EmbedEvents.PreviewPageClick, w => w.WriteNumber("pageNumber", page));
     }
 
     private void PostSearchUpdate()
@@ -364,6 +421,54 @@ public sealed partial class Viewer
                     StepHit(call.Method == EmbedMethod.SearchNext ? 1 : -1);
                 }
                 return EmbedProtocol.Ok(id, null);
+
+            case EmbedMethod.GetPageZoom:
+                if (call.Page > doc.PageCount)
+                    return EmbedProtocol.Error(id, EmbedErrors.InvalidArgument, $"getPageZoom: the document has {doc.PageCount} pages.");
+                // Every page is shown at the same zoom.
+                return EmbedProtocol.Ok(id, w => w.WriteNumberValue(Math.Round(_zoom, 4)));
+
+            case EmbedMethod.EnableTextSelection:
+                _textSelectionEnabled = call.Enabled;
+                if (!call.Enabled)
+                {
+                    ClearSelection();
+                    if (IsMarkupTool(_tool)) SetTool(Tool.Select);
+                }
+                return EmbedProtocol.Ok(id, null);
+
+            case EmbedMethod.ClearPageSelection:
+                if (_selection?.Page == call.Page) ClearSelection();
+                return EmbedProtocol.Ok(id, null);
+
+            case EmbedMethod.GetBookmarks:
+                return EmbedProtocol.Ok(id, EmbedProtocol.Bookmarks(await doc.GetOutlineAsync()));
+
+            case EmbedMethod.OpenBookmark:
+            {
+                var bookmark = EmbedProtocol.FindBookmark(await doc.GetOutlineAsync(), call.BookmarkId);
+                if (bookmark?.Page is not int target) return EmbedProtocol.Ok(id, w => w.WriteBooleanValue(false));
+                GoToPage(target);
+                return EmbedProtocol.Ok(id, w => w.WriteBooleanValue(true));
+            }
+
+            case EmbedMethod.GetAttachments:
+                return EmbedProtocol.Ok(id, EmbedProtocol.Attachments(await doc.GetAttachmentsAsync()));
+
+            case EmbedMethod.GetAttachmentBuffer:
+            {
+                var attachment = (await doc.GetAttachmentsAsync()).FirstOrDefault(a => a.Name == call.AttachmentName);
+                if (attachment == null)
+                    return EmbedProtocol.Error(id, EmbedErrors.InvalidArgument, "getAttachmentBuffer: the document has no attachment of that name.");
+                if (attachment.Size < 0)
+                    return EmbedProtocol.Error(id, EmbedErrors.ViewerError, "getAttachmentBuffer: the attachment's data cannot be read.");
+                byte[] data = await doc.ReadAttachmentAsync(attachment.Index);
+                if (_doc != doc || call.Document != _documentId)
+                    return EmbedProtocol.Error(id, EmbedErrors.NoDocument, "No document is open, or another one replaced it.");
+                // The bytes go beside the reply, transferred, as a SAVE_API file does.
+                CanvasInterop.EmbedPostBytes(EmbedProtocol.Ok(id, null), data);
+                return "";
+            }
         }
         return EmbedProtocol.Error(id, EmbedErrors.InvalidArgument, "Unknown method.");
     }

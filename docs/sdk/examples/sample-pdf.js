@@ -1,5 +1,6 @@
 // A small PDF written in the browser for the examples, so the repository ships no PDF file:
-// five Letter pages of Helvetica text, an outline (bookmarks) and document information.
+// five Letter pages of Helvetica text, an outline (bookmarks), a web link on page 1, an attached
+// file (sales.csv) and document information.
 // samplePdf() returns an ArrayBuffer; samplePdfUrl() a blob: URL of the same bytes.
 // sampleFormPdf() returns a one-page order form (AcroForm): text fields, a check box, radio
 // buttons, a combo box and a total that the viewer calculates (quantity × price) without
@@ -32,8 +33,14 @@
             lines.forEach((line, j) => { content += `BT /F1 14 Tf 72 ${650 - j * 24} Td (${escape(line)}) Tj ET\n`; });
             content += `BT /F1 10 Tf 72 60 Td (Page ${i + 1} of ${pages.length}) Tj ET\n`;
             content += '0.05 0.43 0.48 RG 2 w 72 680 m 540 680 l S\n';
+            // Page 1 links to a web page (the viewer asks before it opens one).
+            let annots = '';
+            if (i === 0) {
+                content += 'BT /F1 12 Tf 0.05 0.43 0.48 rg 72 500 Td (https://example.com/) Tj ET\n';
+                annots = ` /Annots [${add('<< /Type /Annot /Subtype /Link /Rect [72 495 250 515] /Border [0 0 0] /A << /S /URI /URI (https://example.com/) >> >>')} 0 R]`;
+            }
             const stream = add(`<< /Length ${content.length} >>\nstream\n${content}endstream`);
-            pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R /F2 ${bold} 0 R >> >> /Contents ${stream} 0 R >>`));
+            pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R /F2 ${bold} 0 R >> >> /Contents ${stream} 0 R${annots} >>`));
         });
         const outline = add(null);
         const items = pages.map(() => add(null));
@@ -43,7 +50,12 @@
         });
         objects[outline - 1] = `<< /Type /Outlines /First ${items[0]} 0 R /Last ${items[items.length - 1]} 0 R /Count ${items.length} >>`;
         objects[pageTree - 1] = `<< /Type /Pages /Kids [${pageIds.map(p => `${p} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-        objects[catalog - 1] = `<< /Type /Catalog /Pages ${pageTree} 0 R /Outlines ${outline} 0 R /PageMode /UseOutlines >>`;
+        // An attached file (the attachment APIs list it and hand over its bytes).
+        const csv = 'region,total\nnorth,1240000\nsouth,980000\n';
+        const file = add(`<< /Type /EmbeddedFile /Subtype /text#2Fcsv /Length ${csv.length} /Params << /Size ${csv.length} /ModDate (D:20261201120000Z) >> >>\nstream\n${csv}endstream`);
+        const spec = add(`<< /Type /Filespec /F (sales.csv) /UF (sales.csv) /Desc (Sales by region) /EF << /F ${file} 0 R >> >>`);
+        objects[catalog - 1] = `<< /Type /Catalog /Pages ${pageTree} 0 R /Outlines ${outline} 0 R /PageMode /UseOutlines` +
+            ` /Names << /EmbeddedFiles << /Names [(sales.csv) ${spec} 0 R] >> >> >>`;
         const info = add('<< /Title (Quarterly report: SDK example) /Author (PDF Viewer examples) /Producer (sample-pdf.js) >>');
 
         let pdf = '%PDF-1.7\n';

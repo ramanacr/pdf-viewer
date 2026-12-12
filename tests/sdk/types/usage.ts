@@ -1,7 +1,7 @@
 // Compile-time checks of the SDK's types (packages/pdfviewer-embed/*.d.ts): typical code from the
 // docs must compile, and misuse must not. Run by the npm workflow with tsc; nothing here runs.
 import PdfViewer, { View, PdfViewerError, version } from 'pdfviewer-embed';
-import type { Annotation, PreviewConfig, ViewerEvent, StoredAnnotation } from 'pdfviewer-embed';
+import type { Annotation, PreviewConfig, ViewerEvent, StoredAnnotation, AnnotationMode } from 'pdfviewer-embed';
 import { createEngine } from 'pdfviewer-embed/engine';
 import 'pdfviewer-embed/script';
 
@@ -21,6 +21,18 @@ export async function docsExamples(): Promise<void> {
             void ranged;
         }
     }, { listenOn: ['PAGE_VIEW', 'APP_RENDERING_DONE'] });
+    view.registerCallback('EVENT_LISTENER', event => {
+        if (event.type === 'PAGES_IN_VIEW_CHANGE') {
+            const shown: number = event.data.startPage.fractionVisible + event.data.endPage.pageNumber;
+            void shown;
+        } else if (event.type === 'HYPERLINK_OPEN') {
+            const url: string = event.data.url;
+            void url;
+        } else if (event.type === 'BOOKMARK_ITEM_CLICK') {
+            const title: string = event.data.title;
+            void title;
+        }
+    }, { enableFilePreviewEvents: true, listenOn: ['PAGES_IN_VIEW_CHANGE', 'PREVIEW_PAGE_CLICK', 'HYPERLINK_OPEN', 'BOOKMARK_ITEM_CLICK', 'PDF_VIEWER_READY'] });
 
     view.registerCallback('SAVE_API', async (metaData, content, options) => {
         const bytes: number = content.byteLength;
@@ -38,6 +50,17 @@ export async function docsExamples(): Promise<void> {
 
     const apis = await viewer.getAPIs();
     const meta = await apis.getPDFMetadata();
+    const pageZoom: number = await apis.getPageZoom(1);
+    await apis.enableTextSelection(false);
+    await apis.clearPageSelection(1);
+    const [first] = await apis.getBookmarkAPIs().getBookmarks();
+    const opened: boolean = first ? await apis.getBookmarkAPIs().openBookmark(first.id) : false;
+    const childTitles: string[] = first ? first.children.map(c => c.title) : [];
+    const files = await apis.getAttachmentAPIs().getAttachments();
+    const modified: Date | null = files[0]?.modified ?? null;
+    const { buffer } = await apis.getAttachmentAPIs().getAttachmentBuffer('data.csv');
+    const firstByte: number | undefined = buffer[0];
+    void pageZoom; void opened; void childTitles; void modified; void firstByte;
     const pages: number = meta.numPages;
     const level: 1 | 2 | 3 | null = meta.certificationLevel;
     void pages; void level;
@@ -61,7 +84,11 @@ export async function docsExamples(): Promise<void> {
     await manager.addCustomStamp({ data: new Blob([]), pageNumber: 1, boundingBox: [72, 72, 216, 144] });
     const xfdf: string = await manager.exportXfdf();
     await manager.importXfdf(xfdf);
-    manager.registerEventListener(e => { const id: string = e.data.id; void id; }, { listenOn: ['ANNOTATION_ADDED'] });
+    manager.registerEventListener(e => {
+        if (e.type === 'ANNOTATION_ADDED') { const id: string = e.data.id; void id; }
+        else if (e.type === 'ANNOTATION_MODE_STARTED') { const mode: AnnotationMode = e.data.mode; void mode; }
+        else if (e.type === 'ANNOTATION_COUNT') { const count: number = e.data.count; void count; }
+    }, { listenOn: ['ANNOTATION_ADDED', 'ANNOTATION_MODE_STARTED', 'ANNOTATION_COUNT'] });
 
     try {
         await view.previewFile({ content: { location: { url: '/missing.pdf' } } });
@@ -73,6 +100,12 @@ export async function docsExamples(): Promise<void> {
     void doc.pageCount;
 }
 
+export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>>): Promise<void> {
+    const apis = await viewer.getAPIs();
+    // @ts-expect-error a bookmark is opened by its id, a number
+    void apis.getBookmarkAPIs().openBookmark('Chapter 1');
+}
+
 export function misuse(view: View): void {
     // @ts-expect-error divId is required
     new View({});
@@ -80,6 +113,8 @@ export function misuse(view: View): void {
     void view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) } }, { embedMode: 'POPUP' });
     // @ts-expect-error not an event
     view.registerCallback('EVENT_LISTENER', () => { }, { listenOn: ['NO_SUCH_EVENT'] });
+    // @ts-expect-error a boolean
+    view.registerCallback('EVENT_LISTENER', () => { }, { enableFilePreviewEvents: 'yes' });
     // @ts-expect-error not a callback type
     view.registerCallback('STATUS_API', () => { });
     // @ts-expect-error a file needs content
