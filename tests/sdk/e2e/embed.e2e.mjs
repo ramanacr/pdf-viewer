@@ -7,7 +7,8 @@
 //   VIEWER_ROOT=publish/web/wwwroot node --test tests/sdk/e2e/*.e2e.mjs
 //
 // Needs the playwright package (and its Chromium). Without VIEWER_ROOT the tests are skipped.
-// The PDFs are written by docs/sdk/examples/sample-pdf.js in the host page: no PDF is committed.
+// The PDFs are written by docs/sdk/examples/sample-pdf.js in the host page, apart from one small
+// encrypted file written for these tests (LOCKED_PDF). No third-party PDF is committed.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -101,6 +102,28 @@ async function withPage(fn) {
         await page.close();
     }
 }
+
+/**
+ * A one-page PDF ("Locked report"), written for this test: encrypted with the standard security
+ * handler (RC4, 40-bit key, revision 2), user password 'open sesame', and printing taken out of
+ * its permissions (/P -8). Kept as base64 rather than built here, because building it means the
+ * MD5 of a password that revision 2 calls for. Not a third-party file.
+ */
+const LOCKED_PDF = [
+    'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5',
+    'cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVu',
+    'dCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAv',
+    'Q29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9u',
+    'dCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNDUgPj4Kc3RyZWFtCgn6hzAlYPa/9tJBRKyC4NnS',
+    'zFzzAFDe2Nkc5dd3RW6TxKjsqfySZXMpXu7WlQplbmRzdHJlYW0KZW5kb2JqCjYgMCBvYmoKPDwgL0ZpbHRlciAvU3RhbmRh',
+    'cmQgL1YgMSAvUiAyIC9PIDxkNjg0ZTEzZDU5NTA4NGRhMzFjMGJjNGFiNjFkYjM3ZDc0Y2I5Mzg4MzA0YTVhNWUwZGNiMzQ3',
+    'MWY1YTYwMjgzPiAvVSA8OGVkMWNiMTgzY2FlYzk3ZDA2NmFjYzNkNGUyYWJhZjlhYzM3ZTRiNTEzMjBmYTM4MmU5M2EzMjk0',
+    'ZTE4ZTJjOT4gL1AgLTggPj4KZW5kb2JqCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBu',
+    'IAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzEx',
+    'IDAwMDAwIG4gCjAwMDAwMDA0MDYgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA3IC9Sb290IDEgMCBSIC9FbmNyeXB0IDYg',
+    'MCBSIC9JRCBbPDVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhPiA8NWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1',
+    'YTVhNWE+XSA+PgpzdGFydHhyZWYKNjAxCiUlRU9GCg==',
+].join('');
 
 /** Runs `body`, the source of an async function body written in this file, in the host page. */
 const run = (page, body) => page.evaluate(`(async () => { ${body} })()`);
@@ -591,6 +614,80 @@ test('0.7 forms: the page reads and sets fields, resets them, and moves form dat
             return { set: await f.setFieldValues({ name: 'x' }).then(() => 'resolved', e => e.code), count: (await f.getFields()).length };
         `);
         assert.deepEqual(readOnly, { set: 'NOT_ALLOWED', count: 8 });
+        assert.deepEqual(errors, []);
+    });
+});
+
+test('0.8 commands: undo and redo, download, theme and night pages, the side panel, search with match case, and a password from the page', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf' } },
+                { embedMode: 'FULL_WINDOW', enableAnnotationAPIs: true, enableSearchAPIs: true, showBookmarks: false });
+            window.apis = await viewer.getAPIs();
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+        `);
+
+        // Undo and redo what the page added, as the toolbar's buttons would.
+        const undo = await run(page, `
+            const manager = await viewer.getAnnotationManager();
+            await manager.addAnnotations([{ type: 'Annotation', motivation: 'commenting', bodyValue: 'Check',
+                target: { selector: { node: { index: 0 }, subtype: 'note', boundingBox: [72, 600, 92, 620] } } }]);
+            const undone = await apis.undo();
+            const afterUndo = (await manager.getAnnotations()).length;
+            const redone = await apis.redo();
+            return { undone, afterUndo, redone, afterRedo: (await manager.getAnnotations()).length };
+        `);
+        assert.deepEqual(undo, { undone: { canUndo: false, canRedo: true }, afterUndo: 0, redone: { canUndo: true, canRedo: false }, afterRedo: 1 });
+
+        // The theme and night pages change after the file is open.
+        const frame = page.frameLocator('#viewer iframe');
+        await run(page, `await apis.setTheme('dark'); await apis.setNightMode(true);`);
+        assert.equal(await frame.locator('html').getAttribute('data-theme'), 'dark');
+        assert.equal(await frame.getByRole('button', { name: 'Night pages' }).first().getAttribute('aria-pressed'), 'true');
+        await run(page, `await apis.setNightMode(false);`);
+        assert.equal(await frame.getByRole('button', { name: 'Night pages' }).first().getAttribute('aria-pressed'), 'false');
+
+        // The side panel: thumbnails opened from the page, then closed; bookmarks are hidden by the config.
+        const panel = await run(page, `
+            await apis.openSidePanel('thumbnails');
+            const hidden = await apis.openSidePanel('bookmarks').then(() => 'resolved', e => e.code);
+            return { hidden, bad: await apis.openSidePanel('comments').then(() => 'resolved', e => e.code) };
+        `);
+        assert.deepEqual(panel, { hidden: 'NOT_ENABLED', bad: 'INVALID_ARGUMENT' });
+        await frame.locator('#panel-thumbnails').waitFor({ state: 'visible', timeout: 10_000 });
+        await run(page, `await apis.closeSidePanel();`);
+        await frame.locator('aside.sidebar').waitFor({ state: 'hidden', timeout: 10_000 });
+
+        // Search with match case finds only the same letters.
+        const counts = await run(page, `
+            const count = async (term, options) => {
+                const search = await apis.search(term, options);
+                return (await new Promise(resolve => search.onResultsUpdate(r => { if (r.status === 'COMPLETED') resolve(r); }))).totalResults;
+            };
+            return { any: await count('INVOICE'), matchCase: await count('INVOICE', { matchCase: true }) };
+        `);
+        assert.ok(counts.any >= 2, `totalResults ${counts.any}`);
+        assert.equal(counts.matchCase, 0);
+
+        // download() saves the PDF as the Download button does.
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), run(page, `await apis.download();`)]);
+        assert.equal(download.suggestedFilename(), 'report.pdf');
+        assert.ok((await run(page, 'return events.map(e => e.type);')).includes('DOCUMENT_DOWNLOAD'));
+
+        // A password given by the page opens an encrypted file without asking the reader; a wrong one rejects.
+        const locked = await run(page, `
+            const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
+            const wrong = await view.previewFile({ content: { arrayBuffer: bytes('${LOCKED_PDF}') }, metaData: { password: 'nope' } },
+                { embedMode: 'SIZED_CONTAINER' }).then(() => 'resolved', e => e.code);
+            const opened = await view.previewFile({ content: { arrayBuffer: bytes('${LOCKED_PDF}') }, metaData: { fileName: 'locked.pdf', password: 'open sesame' } },
+                { embedMode: 'SIZED_CONTAINER' });
+            const a = await opened.getAPIs();
+            return { wrong, pages: (await a.getPDFMetadata()).numPages, print: await a.print().then(() => 'resolved', e => e.code),
+                     panel: await a.openSidePanel().then(() => 'resolved', e => e.code) };
+        `);
+        assert.deepEqual(locked, { wrong: 'WRONG_PASSWORD', pages: 1, print: 'NOT_ALLOWED', panel: 'NOT_ALLOWED' });
+        assert.equal(await frame.locator('#password-input').count(), 0, 'the reader is not asked for the password');
         assert.deepEqual(errors, []);
     });
 });

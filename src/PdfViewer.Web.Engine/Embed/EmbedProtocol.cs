@@ -172,6 +172,12 @@ public sealed record EmbedOpen(int RequestId, string FileName, string? FileId, b
 
     /// <summary>The reader's name from the host's GET_USER_PROFILE_API, for the annotations they make; null when none.</summary>
     public string? UserName { get; init; }
+
+    /// <summary>The password the host page gave for an encrypted file (metaData.password); null when none. Never in a message or a log.</summary>
+    public string? Password { get; init; }
+
+    /// <summary>The maximum length of <see cref="Password"/>, in characters (PDF passwords are at most 127 bytes).</summary>
+    public const int MaxPasswordLength = 1024;
 }
 
 /// <summary>A file read by ranges: its <see cref="Length"/>, and the offset of the bytes that came with the open message.</summary>
@@ -196,6 +202,7 @@ public enum EmbedMethod
     GetPageZoom, EnableTextSelection, ClearPageSelection, GetBookmarks, OpenBookmark, GetAttachments, GetAttachmentBuffer,
     StartAnnotationMode, EndAnnotationMode, RemoveAnnotationsFromPdf, FileModified,
     GetFormFields, SetFormFieldValues, ResetForm, ExportFormData, ImportFormData,
+    Undo, Redo, Print, Download, SetTheme, SetNightMode, OpenSidePanel, CloseSidePanel,
 }
 
 /// <summary>
@@ -277,6 +284,15 @@ public sealed record EmbedCall(int RequestId, int Document, EmbedMethod Method) 
 
     /// <summary>exportFormData: the format of the form data.</summary>
     public EmbedFormJson.Format FormFormat { get; init; }
+
+    /// <summary>search: the case of letters must match ({ matchCase: true }).</summary>
+    public bool MatchCase { get; init; }
+
+    /// <summary>setTheme: "system", "light" or "dark".</summary>
+    public string? Theme { get; init; }
+
+    /// <summary>openSidePanel: "bookmarks" or "thumbnails", or null for the panel the viewer would show.</summary>
+    public string? SidePanel { get; init; }
 }
 
 /// <summary>
@@ -407,7 +423,13 @@ public static class EmbedProtocol
             var save = EmbedAnnotationJson.ParseSaveOptions(root.TryGetProperty("save", out var sv) ? sv : default, requestId);
             // The name GET_USER_PROFILE_API gave: the author of the reader's annotations (the SDK caps its length). One with control characters is left out.
             string? userName = OptionalString(root, "userName", Annotations.ViewerAnnotationStore.MaxAuthorLength)?.Trim() is { Length: > 0 } u && !u.Any(char.IsControl) ? u : null;
-            return new EmbedOpen(requestId, fileName, fileId, readOnly, locale, config) { Save = save, Range = ParseRangeOpen(root, requestId), UserName = userName };
+            return new EmbedOpen(requestId, fileName, fileId, readOnly, locale, config) {
+                Save = save,
+                Range = ParseRangeOpen(root, requestId),
+                UserName = userName,
+                // An empty password is no password: the viewer tries the empty one by itself.
+                Password = OptionalString(root, "password", EmbedOpen.MaxPasswordLength) is { Length: > 0 } pw ? pw : null,
+            };
         }
         catch (EmbedProtocolException ex) when (ex.RequestId == 0)
         {
@@ -495,7 +517,18 @@ public static class EmbedProtocol
         ["resetForm"] = EmbedMethod.ResetForm,
         ["exportFormData"] = EmbedMethod.ExportFormData,
         ["importFormData"] = EmbedMethod.ImportFormData,
+        ["undo"] = EmbedMethod.Undo,
+        ["redo"] = EmbedMethod.Redo,
+        ["print"] = EmbedMethod.Print,
+        ["download"] = EmbedMethod.Download,
+        ["setTheme"] = EmbedMethod.SetTheme,
+        ["setNightMode"] = EmbedMethod.SetNightMode,
+        ["openSidePanel"] = EmbedMethod.OpenSidePanel,
+        ["closeSidePanel"] = EmbedMethod.CloseSidePanel,
     };
+
+    /// <summary>The panels openSidePanel takes.</summary>
+    public static readonly IReadOnlyList<string> SidePanels = ["bookmarks", "thumbnails"];
 
     /// <summary>
     /// The tools startAnnotationMode takes, by the names ANNOTATION_MODE_STARTED reports ("shape" is
@@ -524,7 +557,7 @@ public static class EmbedProtocol
                 Y = Number(Arg(2), "y", 0, 1e6, fallback: 0),
             },
             EmbedMethod.SetZoomLevel => call with { Level = Number(Arg(0), "zoomLevel", 1e-6, 1e6, fallback: null) },
-            EmbedMethod.Search => call with { Term = Term(Arg(0)) },
+            EmbedMethod.Search => call with { Term = Term(Arg(0)), MatchCase = SearchOptions(Arg(1)) },
             EmbedMethod.SearchNext or EmbedMethod.SearchPrevious or EmbedMethod.SearchClear => call with { SearchId = Integer(Arg(0), "searchId", 1, int.MaxValue) },
             EmbedMethod.AddAnnotations => call with { Annotations = EmbedAnnotationJson.ParseList(Arg(0), requestId, "", default) },
             EmbedMethod.UpdateAnnotation => call with
@@ -564,8 +597,33 @@ public static class EmbedProtocol
             EmbedMethod.SetFormFieldValues => call with { FieldValues = FieldValues(Arg(0)) },
             EmbedMethod.ResetForm => call with { FieldNames = FieldNames(Arg(0)) },
             EmbedMethod.ExportFormData => call with { FormFormat = FormFormat(Arg(0)) },
+            EmbedMethod.SetTheme => call with
+            {
+                Theme = Arg(0).ValueKind == JsonValueKind.String && Arg(0).GetString() is "system" or "light" or "dark"
+                    ? Arg(0).GetString()
+                    : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "setTheme: the theme must be \"system\", \"light\" or \"dark\".", requestId),
+            },
+            EmbedMethod.SetNightMode => Arg(0).ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? call with { Enabled = Arg(0).GetBoolean() }
+                : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "setNightMode: give true or false.", requestId),
+            EmbedMethod.OpenSidePanel => call with
+            {
+                SidePanel = Arg(0).ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null
+                    : Arg(0).ValueKind == JsonValueKind.String && SidePanels.Contains(Arg(0).GetString()!) ? Arg(0).GetString()
+                    : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, $"openSidePanel: the panel must be one of {string.Join(", ", SidePanels)}, or nothing.", requestId),
+            },
             _ => call,
         };
+
+        bool SearchOptions(JsonElement e)
+        {
+            if (e.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return false;
+            if (e.ValueKind != JsonValueKind.Object) throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "search: the options must be an object.", requestId);
+            if (!e.TryGetProperty("matchCase", out var mc) || mc.ValueKind == JsonValueKind.Null) return false;
+            return mc.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? mc.GetBoolean()
+                : throw new EmbedProtocolException(EmbedErrors.InvalidArgument, "search: matchCase must be true or false.", requestId);
+        }
 
         string Mode(JsonElement e) =>
             e.ValueKind == JsonValueKind.String && e.GetString() is { } s && AnnotationModes.Contains(s)

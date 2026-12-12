@@ -171,6 +171,13 @@ public class EmbedSdkTests
         Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"userName\":\"a\\u0007b\"")).UserName);
         Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1")).UserName);
 
+        // 0.8: the password of an encrypted file; an empty one is none.
+        Assert.Equal("s3cret", Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"password\":\"s3cret\"")).Password);
+        Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"password\":\"\"")).Password);
+        Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1")).Password);
+        var badPassword = Refused("\"type\":\"open\",\"requestId\":1,\"password\":\"" + new string('x', EmbedOpen.MaxPasswordLength + 1) + "\"");
+        Assert.DoesNotContain("xxxx", badPassword.Message);
+
         var box = Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"exitPDFViewerType\":\"RETURN\"}", EmbedMode.LightBox)).Config;
         Assert.True(box.ExitReturns);
         Assert.True(box.HasSidePanel);
@@ -242,6 +249,21 @@ public class EmbedSdkTests
         Assert.Equal(EmbedFormJson.Format.Fdf, Call("exportFormData", "[\"fdf\"]").FormFormat);
         Assert.Equal(EmbedFormJson.Format.Json, Call("exportFormData", "[\"json\"]").FormFormat);
         Assert.Equal(EmbedMethod.ImportFormData, Call("importFormData").Method);
+
+        // 0.8: the viewer's commands, and search with match case.
+        Assert.False(Call("search", "[\"Total\"]").MatchCase);
+        Assert.True(Call("search", "[\"Total\", { \"matchCase\": true }]").MatchCase);
+        Assert.False(Call("search", "[\"Total\", {}]").MatchCase);
+        Assert.Equal(EmbedMethod.Undo, Call("undo").Method);
+        Assert.Equal(EmbedMethod.Redo, Call("redo").Method);
+        Assert.Equal(EmbedMethod.Print, Call("print").Method);
+        Assert.Equal(EmbedMethod.Download, Call("download").Method);
+        Assert.Equal("dark", Call("setTheme", "[\"dark\"]").Theme);
+        Assert.True(Call("setNightMode", "[true]").Enabled);
+        Assert.False(Call("setNightMode", "[false]").Enabled);
+        Assert.Equal("thumbnails", Call("openSidePanel", "[\"thumbnails\"]").SidePanel);
+        Assert.Null(Call("openSidePanel").SidePanel);
+        Assert.Equal(EmbedMethod.CloseSidePanel, Call("closeSidePanel").Method);
     }
 
     [Fact]
@@ -296,6 +318,14 @@ public class EmbedSdkTests
     [InlineData("startAnnotationMode", "[\"customstamp\"]")]
     [InlineData("startAnnotationMode", "[\"ink\", { \"defaultColor\": \"red\" }]")]
     [InlineData("startAnnotationMode", "[\"ink\", 3]")]
+    [InlineData("search", "[\"Total\", { \"matchCase\": \"yes\" }]")]
+    [InlineData("search", "[\"Total\", true]")]
+    [InlineData("setTheme", "[]")]
+    [InlineData("setTheme", "[\"sepia\"]")]
+    [InlineData("setNightMode", "[]")]
+    [InlineData("setNightMode", "[1]")]
+    [InlineData("openSidePanel", "[\"comments\"]")]
+    [InlineData("openSidePanel", "[1]")]
     [InlineData("setFormFieldValues", "[]")]
     [InlineData("setFormFieldValues", "[[\"zip\"]]")]
     [InlineData("setFormFieldValues", "[{ \"agree\": true }]")]

@@ -335,6 +335,18 @@ public sealed partial class Viewer : IAsyncDisposable
             // A newer open (or a cancel) before this one ends: its document is disposed, its error dropped.
             opened = await _opens.RunAsync(ticket, open);
         }
+        catch (ViewerOpenException ex) when (ex.Failure is ViewerOpenFailure.PasswordRequired or ViewerOpenFailure.WrongPassword && _hostPassword && request != 0)
+        {
+            // The host page gave the password and it does not open the file: its previewFile rejects; the reader is not asked.
+            _hostPassword = false;
+            ranged?.Reader.Close();
+            FailOpen(request, EmbedErrors.WrongPassword, $"The password given does not open {name}.");
+            _error = $"{name}: the password the page gave does not open it.";
+            _loading = false;
+            _status = _doc == null ? "Ready" : $"{_doc.PageCount} {(_doc.PageCount == 1 ? "page" : "pages")}";
+            StateHasChanged();
+            return;
+        }
         catch (ViewerOpenException ex) when (ex.Failure is ViewerOpenFailure.PasswordRequired or ViewerOpenFailure.WrongPassword)
         {
             _passwordWasWrong = ex.Failure == ViewerOpenFailure.WrongPassword;

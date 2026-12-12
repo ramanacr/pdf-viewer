@@ -24,8 +24,19 @@ public sealed partial class Viewer
 
     private async Task Download()
     {
+        if (await DownloadCoreAsync() is { } failure && !IsQuietFailure(failure)) _error = failure;
+    }
+
+    private const string NoDocument = "No document is open.", DocumentClosed = "The document was closed.", AlreadyPrinting = "The document is being printed already.";
+
+    /// <summary>Failures the toolbar does not show (they had no error before the SDK could ask why).</summary>
+    private static bool IsQuietFailure(string failure) => failure is NoDocument or DocumentClosed or AlreadyPrinting;
+
+    /// <summary>Downloads the PDF; null when it was saved, else why not (the toolbar shows it, the SDK's download() rejects with it).</summary>
+    private async Task<string?> DownloadCoreAsync()
+    {
         var doc = _doc;
-        if (doc == null) return;
+        if (doc == null) return NoDocument;
         if (!doc.IsComplete)
         {
             // Read by ranges: the download is the whole file, so the rest is read first.
@@ -37,43 +48,43 @@ public sealed partial class Viewer
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not ObjectDisposedException)
             {
-                _error = $"The file could not be read whole ({ex.GetType().Name}).";
-                return;
+                return $"The file could not be read whole ({ex.GetType().Name}).";
             }
-            if (_doc != doc) return;
+            if (_doc != doc) return DocumentClosed;
         }
         // The reader's annotations and form data go with it when the config asks (always in the demo),
         // and only when the document has all of them.
         if (_config.DownloadWithAnnotations)
         {
             bool ready = await WaitForEditsAsync();
-            if (_doc != doc) return;
+            if (_doc != doc) return DocumentClosed;
             if (!ready)
             {
                 NotSaved();
-                return;
+                return _error;
             }
         }
         CanvasInterop.DownloadBytes(_config.DownloadWithAnnotations ? doc.Bytes : doc.OriginalBytes, DownloadName);
         if (_config.DownloadWithAnnotations) _textDirty = false;
         _status = $"Saved {DownloadName}";
         Emit(EmbedEvents.DocumentDownload, w => w.WriteString("fileName", DownloadName));
+        return null;
     }
 
     private async Task PrintAsync()
     {
+        if (await PrintCoreAsync() is { } failure && !IsQuietFailure(failure)) _error = failure;
+    }
+
+    /// <summary>Prints; null once the browser's print dialog was shown, else why not (the toolbar shows it, the SDK's print() rejects with it).</summary>
+    private async Task<string?> PrintCoreAsync()
+    {
         var doc = _doc;
-        if (doc == null || _printing) return;
-        if (!doc.CanPrint)
-        {
-            _error = "This document does not allow printing.";
-            return;
-        }
+        if (doc == null) return NoDocument;
+        if (_printing) return AlreadyPrinting;
+        if (!doc.CanPrint) return "This document does not allow printing.";
         if (doc.PageCount > MaxPrintPages)
-        {
-            _error = $"This document has more than {MaxPrintPages} pages, too many to print from the browser. Download it and print it from a PDF application.";
-            return;
-        }
+            return $"This document has more than {MaxPrintPages} pages, too many to print from the browser. Download it and print it from a PDF application.";
         _printing = true;
         try
         {
@@ -81,8 +92,7 @@ public sealed partial class Viewer
             if (!await WaitForEditsAsync())
             {
                 _status = "Not printed";
-                _error ??= "The document was not printed: the latest changes could not be written into it.";
-                return;
+                return _error ?? "The document was not printed: the latest changes could not be written into it.";
             }
             CanvasInterop.PrintBegin();
             foreach (var page in doc.Pages)
@@ -90,7 +100,7 @@ public sealed partial class Viewer
                 _status = $"Preparing page {page.Number} of {doc.PageCount} for printing…";
                 StateHasChanged();
                 var bitmap = await doc.RenderPageAsync(page.Number, PrintDpi / 72, night: false, asOpened: !_config.PrintWithAnnotations);
-                if (_doc != doc) return;
+                if (_doc != doc) return DocumentClosed;
                 CanvasInterop.PrintAddPage(bitmap.Pixels, bitmap.Width, bitmap.Height, page.Width, page.Height);
                 await CanvasInterop.PrintPending();
             }
@@ -99,14 +109,16 @@ public sealed partial class Viewer
             StateHasChanged();
             await CanvasInterop.PrintRun(_fileName);
             _status = "";
+            return null;
         }
         catch (ObjectDisposedException)
         {
             // The document was closed while it was prepared.
+            return DocumentClosed;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _error = $"Printing stopped ({ex.GetType().Name}).";
+            return $"Printing stopped ({ex.GetType().Name}).";
         }
         finally
         {

@@ -155,6 +155,12 @@ export interface FileMetaData {
     id?: string;
     /** true removes the annotation tools and form filling. */
     hasReadOnlyAccess?: boolean;
+    /**
+     * The password of an encrypted file (at most 1024 characters). The viewer opens the file with
+     * it and does not ask the reader; when it does not open the file, previewFile rejects with
+     * WRONG_PASSWORD.
+     */
+    password?: string;
 }
 
 export interface PreviewFile {
@@ -182,7 +188,7 @@ export interface PreviewConfig {
     showDisabledSaveButton?: boolean;
     exitPDFViewerType?: 'CLOSE' | 'RETURN';
     enableSearchAPIs?: boolean;
-    theme?: 'system' | 'light' | 'dark';
+    theme?: Theme;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -416,8 +422,42 @@ export interface ViewerAPIs {
     getAttachmentAPIs(): AttachmentAPIs;
     getFormAPIs(): FormAPIs;
     /** Needs enableSearchAPIs: true. */
-    search(term: string): Promise<SearchObject>;
+    search(term: string, options?: SearchOptions): Promise<SearchObject>;
+    /** Undoes the last change, as the toolbar's Undo does, and says what can be undone and redone after it. */
+    undo(): Promise<UndoState>;
+    redo(): Promise<UndoState>;
+    /**
+     * Opens the browser's print dialog, as the Print button does (also when showPrintPDF is
+     * false). Rejects with NOT_ALLOWED when the document does not allow printing.
+     */
+    print(): Promise<void>;
+    /** Downloads the PDF, as the Download button does (also when showDownloadPDF is false). */
+    download(): Promise<void>;
+    /** The viewer's colours, as the theme key of the config. */
+    setTheme(theme: Theme): Promise<void>;
+    /** Pages drawn light on dark, as the night button does. */
+    setNightMode(enabled: boolean): Promise<void>;
+    /**
+     * Opens the side panel (FULL_WINDOW and LIGHT_BOX), on the panel given or the one it showed
+     * last. Rejects with NOT_ENABLED for a panel the config hides.
+     */
+    openSidePanel(panel?: SidePanel): Promise<void>;
+    closeSidePanel(): Promise<void>;
 }
+
+export interface SearchOptions {
+    /** Only text whose letters have the same case. Default false. */
+    matchCase?: boolean;
+}
+
+export interface UndoState {
+    canUndo: boolean;
+    canRedo: boolean;
+}
+
+export type SidePanel = 'bookmarks' | 'thumbnails';
+
+export type Theme = 'system' | 'light' | 'dark';
 
 /** What previewFile resolves with: the APIs of one open document. */
 export interface Viewer {

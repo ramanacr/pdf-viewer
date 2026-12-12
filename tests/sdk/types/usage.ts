@@ -82,6 +82,17 @@ export async function docsExamples(): Promise<void> {
     const search = await apis.search('total');
     await search.onResultsUpdate(r => { const n: number = r.totalResults; void n; });
     await search.next();
+    await apis.search('Total', { matchCase: true });
+    const state: boolean = (await apis.undo()).canRedo && (await apis.redo()).canUndo;
+    void state;
+    await apis.print();
+    await apis.download();
+    await apis.setTheme('dark');
+    await apis.setNightMode(true);
+    await apis.openSidePanel('thumbnails');
+    await apis.openSidePanel();
+    await apis.closeSidePanel();
+    await view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) }, metaData: { fileName: 'locked.pdf', password: 'secret' } });
 
     const manager = await viewer.getAnnotationManager();
     const highlight: Annotation = {
@@ -129,6 +140,10 @@ export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>
     void apis.getFormAPIs().setFieldValues({ agree: true });
     // @ts-expect-error FDF is not given back as a string
     const notText: string = await apis.getFormAPIs().exportFormData('fdf'); void notText;
+    // @ts-expect-error the side panels are 'bookmarks' and 'thumbnails'
+    void apis.openSidePanel('comments');
+    // @ts-expect-error the themes are 'system', 'light' and 'dark'
+    void apis.setTheme('sepia');
     // @ts-expect-error a bookmark is opened by its id, a number
     void apis.getBookmarkAPIs().openBookmark('Chapter 1');
     const manager = await viewer.getAnnotationManager();

@@ -31,6 +31,7 @@ public sealed partial class Viewer
     private bool _announceAnnotationCount;
     private int _searchId;
     private bool _openReadOnly;    // the file was given with hasReadOnlyAccess
+    private bool _hostPassword;    // the host page gave the file's password: a wrong one fails the open, the reader is not asked
 
     private bool Embedded => _frame != null;
 
@@ -101,6 +102,7 @@ public sealed partial class Viewer
         // An open still running is stale from now on: it may not show its document or answer the host.
         _opens.Supersede();
         _passwordWasWrong = false;
+        _hostPassword = open.Password != null;
         _dialog = Dialog.None;
         // A ranged open still waiting (for a password, or for its bytes) is replaced: its requests end.
         _pendingRange?.Reader.Close();
@@ -131,11 +133,11 @@ public sealed partial class Viewer
                 MaxConcurrentRequests = EmbedProtocol.MaxRangeRequestsInFlight,
                 MaxRequestBytes = EmbedProtocol.MaxRangeBytes,
             };
-            await OpenRangedAsync(new RangedFile(reader, options), open.FileName, null);
+            await OpenRangedAsync(new RangedFile(reader, options), open.FileName, open.Password);
             if (_openingReader == reader) _openingReader = null;
             return;
         }
-        await OpenAsync(bytes, open.FileName, null);
+        await OpenAsync(bytes, open.FileName, open.Password);
     }
 
     private EmbedRangeReader? _openingReader;  // the reader of a ranged open in progress
@@ -166,7 +168,8 @@ public sealed partial class Viewer
         or EmbedMethod.ZoomIn or EmbedMethod.ZoomOut or EmbedMethod.SetZoomLevel or EmbedMethod.GetZoomLimits
         or EmbedMethod.GetSelectedContent or EmbedMethod.SetSaveOptions or EmbedMethod.SaveResult
         or EmbedMethod.GetPageZoom or EmbedMethod.EnableTextSelection or EmbedMethod.ClearPageSelection
-        or EmbedMethod.FileModified;
+        or EmbedMethod.FileModified or EmbedMethod.SetTheme or EmbedMethod.SetNightMode
+        or EmbedMethod.OpenSidePanel or EmbedMethod.CloseSidePanel;
 
     /// <summary>The document of open request <paramref name="request"/> is open: the host's previewFile promise resolves.</summary>
     private void EmbedOpened(int request)
@@ -352,6 +355,7 @@ public sealed partial class Viewer
         int id = call.RequestId;
         if (AnswerAnnotationCall(call) is { } annotationReply) return annotationReply;
         if (await AnswerFormCallAsync(call, doc) is { } formReply) return formReply;
+        if (await AnswerCommandAsync(call, doc) is { } commandReply) return commandReply;
         switch (call.Method)
         {
             case EmbedMethod.SetSaveOptions:
@@ -405,6 +409,7 @@ public sealed partial class Viewer
             {
                 if (!_config.EnableSearchApis) return EmbedProtocol.Error(id, EmbedErrors.NotEnabled, "Set enableSearchAPIs: true in the config of previewFile to use search().");
                 _query = call.Term!;
+                _matchCase = call.MatchCase;
                 var search = RestartSearchAsync();
                 int searchId = _searchId;
                 Post(EmbedProtocol.Ok(id, w =>

@@ -62,6 +62,8 @@
     const MAX_STAMP_BYTES = 20 * 1024 * 1024;
     /** The largest form data importFormData sends (the viewer's own limit). */
     const MAX_FORM_DATA_BYTES = 16 * 1024 * 1024;
+    /** The longest password metaData.password takes (the viewer's own limit). */
+    const MAX_PASSWORD_LENGTH = 1024;
     const FORM_DATA_FORMATS = new Set(['xfdf', 'fdf', 'json']);
     const Events = Object.freeze({
         DOCUMENT_OPEN: 'DOCUMENT_OPEN', PAGE_VIEW: 'PAGE_VIEW', TEXT_COPY: 'TEXT_COPY', TEXT_SEARCH: 'TEXT_SEARCH',
@@ -916,6 +918,12 @@
             if (!file || typeof file !== 'object') throw fail(ErrorCode.INVALID_ARGUMENT, 'previewFile needs { content, metaData }.');
             const meta = plainData(file.metaData, 'file.metaData');
             const fileName = typeof meta.fileName === 'string' && meta.fileName.trim() ? meta.fileName.trim() : 'document.pdf';
+            // The password of an encrypted file: the viewer tries it, and the reader is not asked.
+            if (meta.password !== undefined && meta.password !== null
+                && (typeof meta.password !== 'string' || meta.password.length > MAX_PASSWORD_LENGTH)) {
+                throw fail(ErrorCode.INVALID_ARGUMENT, `metaData.password must be a string of at most ${MAX_PASSWORD_LENGTH} characters.`);
+            }
+            const password = typeof meta.password === 'string' && meta.password ? meta.password : null;
             const settings = plainData(config, 'config');
             const mode = checkConfig(settings);
 
@@ -962,6 +970,7 @@
                 save: this._saveOptions,
                 range: ranged ? { length: ranged.length, initialOffset: ranged.initialOffset } : null,
                 userName,
+                password,
                 data: buffer,
             }, [buffer]);
             if (ranged) ranged.initial = null;
@@ -1092,11 +1101,21 @@
                 gotoLocation: (pageNumber, x, y) => call('gotoLocation', [pageNumber, x === undefined ? 0 : x, y === undefined ? 0 : y]),
                 getSelectedContent: () => call('getSelectedContent'),
                 getZoomAPIs: () => zoom,
-                search: term => call('search', [term]).then(r => {
-                    const search = new SearchObject(this, r.searchId);
-                    this._searches.set(r.searchId, search);
-                    return search;
-                }),
+                undo: () => call('undo'),
+                redo: () => call('redo'),
+                print: () => call('print').then(() => undefined),
+                download: () => call('download').then(() => undefined),
+                setTheme: theme => call('setTheme', [theme]).then(() => undefined),
+                setNightMode: enabled => call('setNightMode', [enabled]).then(() => undefined),
+                openSidePanel: panel => call('openSidePanel', panel === undefined || panel === null ? [] : [panel]).then(() => undefined),
+                closeSidePanel: () => call('closeSidePanel').then(() => undefined),
+                search: (term, options) => Promise.resolve()
+                    .then(() => call('search', options === undefined || options === null ? [term] : [term, jsonData(options, 'The search options')]))
+                    .then(r => {
+                        const search = new SearchObject(this, r.searchId);
+                        this._searches.set(r.searchId, search);
+                        return search;
+                    }),
             });
             let manager = null;
             const getAnnotationManager = () => call('getAnnotationManager').then(() => {
