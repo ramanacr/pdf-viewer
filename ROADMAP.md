@@ -29,8 +29,8 @@ Toward 1.0: the whole Adobe PDF Embed API (without analytics), plus the web view
 stable API. One npm release per step; details in the
 [SDK roadmap](https://ramanacr.github.io/pdf-viewer/sdk/#roadmap-to-10).
 1. 0.5 (released): TypeScript types for the whole API, tests in a real browser, a changelog.
-2. 0.6: the rest of the Adobe API: bookmarks, file attachments and page zoom (done), the missing
-   events and callbacks, annotation mode.
+2. 0.6: the rest of the Adobe API: bookmarks, file attachments, page zoom and the missing events
+   (done), the user profile and status callbacks, annotation mode.
 3. 0.7: form field values and form data (XFDF, FDF, JSON) from your page.
 4. 0.8: text editing, undo and redo, print and download, passwords, viewer state from your page;
    a fuller headless engine.

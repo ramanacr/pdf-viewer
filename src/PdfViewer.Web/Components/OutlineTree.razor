@@ -6,7 +6,7 @@
         <li role="treeitem" aria-level="@(Level + 1)" aria-expanded="@(item.Children.Count > 0 ? "true" : null)">
             @if (item.Page is int target)
             {
-                <button type="button" class="outline-entry@(target == CurrentPage ? " current" : "")" @onclick="() => OnSelect.InvokeAsync(target)">
+                <button type="button" class="outline-entry@(target == CurrentPage ? " current" : "")" @onclick="() => OnSelect.InvokeAsync(item)">
                     <span class="outline-title">@item.Title</span><span class="outline-page">@target</span>
                 </button>
             }
@@ -26,5 +26,5 @@
     [Parameter, EditorRequired] public IReadOnlyList<ViewerOutlineItem> Items { get; set; } = [];
     [Parameter] public int Level { get; set; }
     [Parameter] public int CurrentPage { get; set; }
-    [Parameter] public EventCallback<int> OnSelect { get; set; }
+    [Parameter] public EventCallback<ViewerOutlineItem> OnSelect { get; set; }
 }

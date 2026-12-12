@@ -48,6 +48,16 @@ public static class EmbedEvents
     public const string DocumentPrint = "DOCUMENT_PRINT";
     /// <summary>The first page of a file is drawn (Adobe's APP_RENDERING_DONE); for a file read by ranges, also how much of it was read by then.</summary>
     public const string AppRenderingDone = "APP_RENDERING_DONE";
+    /// <summary>The page the view is on changed (Adobe's file preview event; with PAGE_VIEW).</summary>
+    public const string CurrentActivePage = "CURRENT_ACTIVE_PAGE";
+    /// <summary>The first or last page in view changed: { startPage, endPage }, each { pageNumber, fractionVisible }.</summary>
+    public const string PagesInViewChange = "PAGES_IN_VIEW_CHANGE";
+    /// <summary>The reader clicked a page (not a drag): { pageNumber }.</summary>
+    public const string PreviewPageClick = "PREVIEW_PAGE_CLICK";
+    /// <summary>The reader clicked a web or email link: { type: "external", pageNumber, x, y, url }.</summary>
+    public const string HyperlinkOpen = "HYPERLINK_OPEN";
+    /// <summary>The reader chose an entry of the outline panel: { title, fileName }.</summary>
+    public const string BookmarkItemClick = "BOOKMARK_ITEM_CLICK";
 
     // For the annotation manager's listeners (annotationManager.registerEventListener).
     public const string AnnotationAdded = "ANNOTATION_ADDED";
@@ -56,6 +66,12 @@ public static class EmbedEvents
     public const string AnnotationSelected = "ANNOTATION_SELECTED";
     public const string AnnotationUnselected = "ANNOTATION_UNSELECTED";
     public const string AnnotationClicked = "ANNOTATION_CLICKED";
+    /// <summary>A drawing or markup tool was chosen: { mode }, the tool's name.</summary>
+    public const string AnnotationModeStarted = "ANNOTATION_MODE_STARTED";
+    /// <summary>The tool chosen before went back to Select or to another tool: { mode }.</summary>
+    public const string AnnotationModeEnded = "ANNOTATION_MODE_ENDED";
+    /// <summary>How many annotations the manager sees, when the document opens and when it changes: { count }.</summary>
+    public const string AnnotationCount = "ANNOTATION_COUNT";
 }
 
 /// <summary>A message the host page sent that is this protocol's but is not valid. The viewer answers it with the code.</summary>

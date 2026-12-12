@@ -410,6 +410,29 @@ view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER,
 | `DOCUMENT_PRINT` | `fileName` | The pages are ready and the print dialog opens. |
 | `PREVIEW_ERROR` | `code`, `message` | `previewFile` failed (the Promise rejects too). |
 | `APP_RENDERING_DONE` | `pageNumber`, `ms`, `bytesRead`, `fileSize`, `ranged` | The first page of a file is on screen. `ms` counts from the viewer's open; `bytesRead` is what it had read of the file by then. |
+| `PDF_VIEWER_OPEN` | `fileName` | `previewFile` starts. |
+| `PDF_VIEWER_READY` | `{}` | The viewer has started in its frame (once per frame). |
+| `APP_RENDERING_START` | `fileName` | The file goes to the viewer to be opened. |
+| `PDF_VIEWER_CLOSE` | `{}` | The viewer is removed: `destroy()`, the light box closed, or another embed mode replacing it. |
+| `HYPERLINK_OPEN` | `type: 'external'`, `pageNumber`, `x`, `y`, `url` | The reader clicks a web or email link; the viewer then asks before it opens it. `x` and `y` are the link's top-left corner in points from the top-left of the page, as `gotoLocation` takes them. |
+| `BOOKMARK_ITEM_CLICK` | `title`, `fileName` | The reader chooses an entry in the outline panel (not `openBookmark`). |
+
+In a normal open the order is `PDF_VIEWER_OPEN`, `PDF_VIEWER_READY` (for a new frame),
+`APP_RENDERING_START`, `DOCUMENT_OPEN`, `APP_RENDERING_DONE`.
+
+**File preview events** come only to a callback registered with `enableFilePreviewEvents: true`,
+as in Adobe's API:
+
+```js
+view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER, onEvent,
+  { enableFilePreviewEvents: true, listenOn: ['PAGES_IN_VIEW_CHANGE', 'PREVIEW_PAGE_CLICK'] });
+```
+
+| Event | `data` | When |
+| --- | --- | --- |
+| `PREVIEW_PAGE_CLICK` | `pageNumber` | The reader clicks a page (a drag that selects or draws is not a click). |
+| `PAGES_IN_VIEW_CHANGE` | `startPage`, `endPage`: each `{ pageNumber, fractionVisible }` | The first or last page in view changes. `fractionVisible` is the part of the page's height in view, 0 to 1. |
+| `CURRENT_ACTIVE_PAGE` | `pageNumber` | The current page changes, with `PAGE_VIEW`. |
 
 Events go only to your callbacks, in your page. `enablePDFAnalytics` and similar options do not
 exist: there is nothing to send events to.
@@ -770,8 +793,10 @@ manager.registerEventListener(event => console.log(event.type, event.data),
 | `ANNOTATION_DELETED` | The reader deletes one (or undoes its addition). |
 | `ANNOTATION_SELECTED`, `ANNOTATION_UNSELECTED` | The reader selects one, or the selection ends. |
 | `ANNOTATION_CLICKED` | The reader clicks one with the select tool. |
+| `ANNOTATION_MODE_STARTED`, `ANNOTATION_MODE_ENDED` | The reader picks a drawing or markup tool, or leaves it. `data` is `{ mode }`: `highlight`, `underline`, `strikeout`, `note`, `freetext`, `callout`, `ink`, `square`, `circle`, `line`, `arrow`, `polygon`, `polyline`, `stamp` or `customstamp`. Switching tools ends one mode and starts the next. |
+| `ANNOTATION_COUNT` | `data` is `{ count }`, the annotations `getAnnotations()` lists (replies too): once after `getAnnotationManager()`, then each time the reader adds or deletes. |
 
-`event.data` is the annotation (the JSON above). Events report what the reader does; the
+For the other events `event.data` is the annotation (the JSON above). Events report what the reader does; the
 manager's own calls do not fire them, so a page that keeps annotations on its server gets no
 echo of its own changes.
 
@@ -1174,10 +1199,10 @@ promised. Until 1.0 a minor version can change the API, and the changelog says h
 Names as Adobe documents them; undocumented ones are left out.
 - APIs (done): `getPageZoom`, `enableTextSelection`, `clearPageSelection`, `getBookmarkAPIs`
   (list the outline, go to an entry) and `getAttachmentAPIs` (list the files, read one).
-- Events: `PREVIEW_PAGE_CLICK`, `HYPERLINK_OPEN`, `BOOKMARK_ITEM_CLICK`, `PAGES_IN_VIEW_CHANGE`,
-  `CURRENT_ACTIVE_PAGE`, `PDF_VIEWER_OPEN`, `PDF_VIEWER_CLOSE` and `PDF_VIEWER_READY`,
-  `APP_RENDERING_START`, `ANNOTATION_MODE_STARTED`, `ANNOTATION_MODE_ENDED` and
-  `ANNOTATION_COUNT`; the `enableFilePreviewEvents` and `listenOn` options.
+- Events (done): `PREVIEW_PAGE_CLICK`, `HYPERLINK_OPEN`, `BOOKMARK_ITEM_CLICK`,
+  `PAGES_IN_VIEW_CHANGE`, `CURRENT_ACTIVE_PAGE`, `PDF_VIEWER_OPEN`, `PDF_VIEWER_CLOSE` and
+  `PDF_VIEWER_READY`, `APP_RENDERING_START`, `ANNOTATION_MODE_STARTED`, `ANNOTATION_MODE_ENDED`
+  and `ANNOTATION_COUNT`; the `enableFilePreviewEvents` option.
 - Callbacks: `GET_USER_PROFILE_API` and `STATUS_API`.
 - Annotation manager: `removeAnnotationsFromPDF`, `startAnnotationMode` and
   `endAnnotationMode`; `setConfig` with the tools to show and their default colours.

@@ -1,6 +1,6 @@
 // A small PDF written in the browser for the examples, so the repository ships no PDF file:
-// five Letter pages of Helvetica text, an outline (bookmarks), an attached file (sales.csv) and
-// document information.
+// five Letter pages of Helvetica text, an outline (bookmarks), a web link on page 1, an attached
+// file (sales.csv) and document information.
 // samplePdf() returns an ArrayBuffer; samplePdfUrl() a blob: URL of the same bytes.
 // sampleFormPdf() returns a one-page order form (AcroForm): text fields, a check box, radio
 // buttons, a combo box and a total that the viewer calculates (quantity × price) without
@@ -33,8 +33,14 @@
             lines.forEach((line, j) => { content += `BT /F1 14 Tf 72 ${650 - j * 24} Td (${escape(line)}) Tj ET\n`; });
             content += `BT /F1 10 Tf 72 60 Td (Page ${i + 1} of ${pages.length}) Tj ET\n`;
             content += '0.05 0.43 0.48 RG 2 w 72 680 m 540 680 l S\n';
+            // Page 1 links to a web page (the viewer asks before it opens one).
+            let annots = '';
+            if (i === 0) {
+                content += 'BT /F1 12 Tf 0.05 0.43 0.48 rg 72 500 Td (https://example.com/) Tj ET\n';
+                annots = ` /Annots [${add('<< /Type /Annot /Subtype /Link /Rect [72 495 250 515] /Border [0 0 0] /A << /S /URI /URI (https://example.com/) >> >>')} 0 R]`;
+            }
             const stream = add(`<< /Length ${content.length} >>\nstream\n${content}endstream`);
-            pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R /F2 ${bold} 0 R >> >> /Contents ${stream} 0 R >>`));
+            pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R /F2 ${bold} 0 R >> >> /Contents ${stream} 0 R${annots} >>`));
         });
         const outline = add(null);
         const items = pages.map(() => add(null));

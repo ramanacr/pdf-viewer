@@ -45,6 +45,7 @@
     const AnnotationEvents = Object.freeze({
         ANNOTATION_ADDED: 'ANNOTATION_ADDED', ANNOTATION_UPDATED: 'ANNOTATION_UPDATED', ANNOTATION_DELETED: 'ANNOTATION_DELETED',
         ANNOTATION_SELECTED: 'ANNOTATION_SELECTED', ANNOTATION_UNSELECTED: 'ANNOTATION_UNSELECTED', ANNOTATION_CLICKED: 'ANNOTATION_CLICKED',
+        ANNOTATION_MODE_STARTED: 'ANNOTATION_MODE_STARTED', ANNOTATION_MODE_ENDED: 'ANNOTATION_MODE_ENDED', ANNOTATION_COUNT: 'ANNOTATION_COUNT',
     });
     const MAX_AUTOSAVE_SECONDS = 86400;
     /** The largest picture or PDF addCustomStamp sends (the viewer's own limit). */
@@ -52,8 +53,13 @@
     const Events = Object.freeze({
         DOCUMENT_OPEN: 'DOCUMENT_OPEN', PAGE_VIEW: 'PAGE_VIEW', TEXT_COPY: 'TEXT_COPY', TEXT_SEARCH: 'TEXT_SEARCH',
         ZOOM_CHANGE: 'ZOOM_CHANGE', DOCUMENT_DOWNLOAD: 'DOCUMENT_DOWNLOAD', DOCUMENT_PRINT: 'DOCUMENT_PRINT', PREVIEW_ERROR: 'PREVIEW_ERROR',
-        APP_RENDERING_DONE: 'APP_RENDERING_DONE',
+        APP_RENDERING_DONE: 'APP_RENDERING_DONE', APP_RENDERING_START: 'APP_RENDERING_START',
+        PDF_VIEWER_OPEN: 'PDF_VIEWER_OPEN', PDF_VIEWER_READY: 'PDF_VIEWER_READY', PDF_VIEWER_CLOSE: 'PDF_VIEWER_CLOSE',
+        HYPERLINK_OPEN: 'HYPERLINK_OPEN', BOOKMARK_ITEM_CLICK: 'BOOKMARK_ITEM_CLICK',
+        // File preview events: only to listeners registered with { enableFilePreviewEvents: true }, as in Adobe's API.
+        PREVIEW_PAGE_CLICK: 'PREVIEW_PAGE_CLICK', PAGES_IN_VIEW_CHANGE: 'PAGES_IN_VIEW_CHANGE', CURRENT_ACTIVE_PAGE: 'CURRENT_ACTIVE_PAGE',
     });
+    const FILE_PREVIEW_EVENTS = new Set([Events.PREVIEW_PAGE_CLICK, Events.PAGES_IN_VIEW_CHANGE, Events.CURRENT_ACTIVE_PAGE]);
     const ErrorCode = Object.freeze({
         INVALID_ARGUMENT: 'INVALID_ARGUMENT',
         FILE_NOT_FOUND: 'FILE_NOT_FOUND',
@@ -817,7 +823,7 @@
         }
 
         /**
-         * registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER, handler, { listenOn: [...] }).
+         * registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER, handler, { listenOn: [...], enableFilePreviewEvents }).
          * The handler gets { type, data }. Events stay in this page: nothing is sent anywhere.
          */
         registerCallback(type, handler, options) {
@@ -833,7 +839,7 @@
                 return;
             }
             const listenOn = options && Array.isArray(options.listenOn) && options.listenOn.length > 0 ? new Set(options.listenOn) : null;
-            this._listeners.push({ handler, listenOn });
+            this._listeners.push({ handler, listenOn, filePreview: !!(options && options.enableFilePreviewEvents === true) });
         }
 
         /**
@@ -856,6 +862,7 @@
             const mode = checkConfig(settings);
 
             this._exitLabel = settings.exitPDFViewerType === 'RETURN' ? 'Return' : 'Close';
+            this._emit({ type: Events.PDF_VIEWER_OPEN, data: { fileName } });
             // A previewFile still fetching its file is replaced: its fetches stop (it rejects with CLOSED).
             if (this._preparing) this._preparing.abort(fail(ErrorCode.CLOSED, 'Another file was opened before this one was ready.'));
             this._preparing = null;
@@ -885,6 +892,7 @@
             // A new file: the ranges of the one before are no longer served, and its reads waiting stop.
             if (this._range) this._range.close();
             this._range = ranged ? new RangeServer(requestId, ranged) : null;
+            this._emit({ type: Events.APP_RENDERING_START, data: { fileName } });
             this._post({
                 type: 'open', requestId, fileName,
                 fileId: typeof meta.id === 'string' ? meta.id : null,
@@ -1058,6 +1066,7 @@
             this._searches.clear();
             // A handler still running for the closed frame does not hold up the next one.
             this._saveChain = Promise.resolve();
+            this._emit({ type: Events.PDF_VIEWER_CLOSE, data: {} });
         }
 
         _post(message, transfer) {
@@ -1083,8 +1092,10 @@
         }
 
         _emit(event) {
-            for (const { handler, listenOn } of this._listeners) {
-                if (!listenOn || listenOn.has(event.type)) safeCall(handler, event);
+            const filePreview = FILE_PREVIEW_EVENTS.has(event.type);
+            for (const listener of this._listeners) {
+                if (filePreview && !listener.filePreview) continue;
+                if (!listener.listenOn || listener.listenOn.has(event.type)) safeCall(listener.handler, event);
             }
         }
 
@@ -1139,6 +1150,7 @@
                 case 'ready':
                     this._viewerFeatures = new Set(Array.isArray(m.features) ? m.features.filter(f => typeof f === 'string') : []);
                     if (this._resolveReady) this._resolveReady();
+                    this._emit({ type: Events.PDF_VIEWER_READY, data: {} });
                     break;
                 case 'fetchRange':
                     this._serveRange(m, frame);

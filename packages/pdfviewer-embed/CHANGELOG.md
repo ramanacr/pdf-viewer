@@ -18,9 +18,20 @@ which side they are on.
   entry.
 - `getAttachmentAPIs()`: `getAttachments()` lists the embedded files and file attachment
   annotations, `getAttachmentBuffer(name)` reads one as `{ buffer: Int8Array }`.
-- Viewer: the methods above (protocol 1, additive), and reading attachments in the web viewer.
+- Events: `PDF_VIEWER_OPEN`, `PDF_VIEWER_READY`, `APP_RENDERING_START`, `PDF_VIEWER_CLOSE`,
+  `HYPERLINK_OPEN` and `BOOKMARK_ITEM_CLICK`.
+- File preview events, for a callback registered with `enableFilePreviewEvents: true`:
+  `PREVIEW_PAGE_CLICK`, `PAGES_IN_VIEW_CHANGE` and `CURRENT_ACTIVE_PAGE`.
+- Annotation manager events: `ANNOTATION_MODE_STARTED`, `ANNOTATION_MODE_ENDED` and
+  `ANNOTATION_COUNT`.
+- Viewer: the methods and events above (protocol 1, additive), reading attachments in the web
+  viewer, and the outline panel reporting which entry was chosen.
 
 ### Changed
+- Types: `AnnotationEvent` is a union narrowed by `type`. Code that reads `event.data.id`
+  without checking the type first no longer compiles; check `event.type` first.
+- A new annotation manager hears one `ANNOTATION_COUNT` event. Its own calls still fire no
+  events.
 - Docs and types: `gotoLocation` no longer claims Adobe counts from the bottom-left (Adobe does
   not document its origin). Behaviour is unchanged.
 

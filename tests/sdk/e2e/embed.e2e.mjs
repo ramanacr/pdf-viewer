@@ -217,7 +217,7 @@ test('annotation manager: add, read, update, export and delete through the viewe
         assert.equal(result.invalid, 'INVALID_ARGUMENT');
         assert.equal(result.deleted.length, 2, 'the reply is deleted with its parent');
         assert.deepEqual(result.after, []);
-        assert.deepEqual(result.heard, [], 'the manager\'s own calls fire no events');
+        assert.deepEqual(result.heard, ['ANNOTATION_COUNT'], 'a new manager hears the count; its own calls fire no events');
     });
 });
 
@@ -389,6 +389,69 @@ test('0.6 APIs: page zoom, bookmarks, attachments, and turning text selection of
         assert.equal(badFlag, 'INVALID_ARGUMENT');
         await run(page, `await apis.enableTextSelection(true);`);
         assert.ok((await selectAll()).length > 0, 'Ctrl+A selects text again');
+        assert.deepEqual(errors, []);
+    });
+});
+
+test('0.6 events: viewer life, file preview events, links, bookmarks and annotation modes', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.preview = [];
+            window.heard = [];
+            window.view = makeView({});
+            view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER, e => preview.push(e), { enableFilePreviewEvents: true });
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf' } },
+                { embedMode: 'FULL_WINDOW', enableAnnotationAPIs: true });   // the annotation tools show in full window
+            const manager = await viewer.getAnnotationManager();
+            manager.registerEventListener(e => heard.push(e));
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+        `);
+        const frame = page.frameLocator('#viewer iframe');
+        const waitFor = (list, type) => page.waitForFunction(([l, t]) => window[l].some(e => e.type === t), [list, type], { timeout: 10_000 });
+
+        await waitFor('heard', 'ANNOTATION_COUNT');
+        await frame.locator('#page-1').click({ position: { x: 300, y: 120 } });
+        await waitFor('preview', 'PREVIEW_PAGE_CLICK');
+        await frame.locator('.link-hit').first().click();
+        await waitFor('events', 'HYPERLINK_OPEN');
+        await frame.locator('#link-cancel').click();
+        await frame.getByRole('button', { name: 'Highlight text' }).click();
+        await waitFor('heard', 'ANNOTATION_MODE_STARTED');
+        await frame.getByRole('button', { name: 'Highlight text' }).click();
+        await waitFor('heard', 'ANNOTATION_MODE_ENDED');
+        await frame.locator('.outline-entry', { hasText: 'Costs' }).click();
+        await waitFor('events', 'BOOKMARK_ITEM_CLICK');
+        await page.waitForFunction(() => window.preview.some(e => e.type === 'CURRENT_ACTIVE_PAGE' && e.data.pageNumber === 3), null, { timeout: 10_000 });
+        await run(page, `view.destroy();`);
+        await waitFor('events', 'PDF_VIEWER_CLOSE');
+
+        const { events, preview, heard } = await page.evaluate(() => ({ events: window.events, preview: window.preview, heard: window.heard }));
+        const types = events.map(e => e.type);
+        const order = ['PDF_VIEWER_OPEN', 'PDF_VIEWER_READY', 'APP_RENDERING_START', 'DOCUMENT_OPEN', 'APP_RENDERING_DONE'].map(t => types.indexOf(t));
+        assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), `life events in order: ${types.join(', ')}`);
+        assert.deepEqual(events.find(e => e.type === 'PDF_VIEWER_OPEN').data, { fileName: 'report.pdf' });
+        assert.equal(types.at(-1), 'PDF_VIEWER_CLOSE');
+
+        // File preview events go only to the listener that asked for them.
+        const filePreview = new Set(['PREVIEW_PAGE_CLICK', 'PAGES_IN_VIEW_CHANGE', 'CURRENT_ACTIVE_PAGE']);
+        assert.ok(!types.some(t => filePreview.has(t)), 'no file preview events without enableFilePreviewEvents');
+        assert.deepEqual(preview.find(e => e.type === 'PREVIEW_PAGE_CLICK').data, { pageNumber: 1 });
+        const inView = preview.filter(e => e.type === 'PAGES_IN_VIEW_CHANGE');
+        assert.ok(inView.length > 0, 'PAGES_IN_VIEW_CHANGE');
+        assert.equal(inView[0].data.startPage.pageNumber, 1);
+        assert.ok(inView[0].data.startPage.fractionVisible > 0 && inView[0].data.startPage.fractionVisible <= 1);
+        assert.ok(inView.some(e => e.data.startPage.pageNumber <= 3 && e.data.endPage.pageNumber >= 3), 'page 3 comes into view');
+
+        const link = events.find(e => e.type === 'HYPERLINK_OPEN').data;
+        assert.equal(link.type, 'external');
+        assert.equal(link.pageNumber, 1);
+        assert.equal(link.url, 'https://example.com/');
+        assert.equal(link.x, 72);
+        assert.equal(link.y, 277);
+        assert.deepEqual(events.find(e => e.type === 'BOOKMARK_ITEM_CLICK').data, { title: 'Costs', fileName: 'report.pdf' });
+
+        assert.deepEqual(heard.map(e => [e.type, e.data.count ?? e.data.mode]),
+            [['ANNOTATION_COUNT', 0], ['ANNOTATION_MODE_STARTED', 'highlight'], ['ANNOTATION_MODE_ENDED', 'highlight']]);
         assert.deepEqual(errors, []);
     });
 });

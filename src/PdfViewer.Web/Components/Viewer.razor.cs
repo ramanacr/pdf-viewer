@@ -608,9 +608,10 @@ public sealed partial class Viewer : IAsyncDisposable
     // ---------------------------------------------------------------- rendering
 
     [JSInvokable]
-    public void OnViewport(int[] visible, int current)
+    public void OnViewport(int[] visible, int current, double[] inView)
     {
         _lastViewportTicks = Environment.TickCount64;
+        ReportPagesInView(inView);
         _visible.Clear();
         foreach (int p in visible) _visible.Add(p);
         LoadLinks(visible);
@@ -903,6 +904,17 @@ public sealed partial class Viewer : IAsyncDisposable
     private void CloseDrawer()
     {
         if (_sidebarOpen && CanvasInterop.IsNarrow()) _sidebarOpen = false;
+    }
+
+    private void GoToBookmark(ViewerOutlineItem item)
+    {
+        if (item.Page is not int page) return;
+        Emit(EmbedEvents.BookmarkItemClick, w =>
+        {
+            w.WriteString("title", item.Title);
+            w.WriteString("fileName", _fileName);
+        });
+        GoToPageFromPanel(page);
     }
 
     private void GoToPageFromPanel(int page)

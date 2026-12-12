@@ -1,6 +1,7 @@
 using Microsoft.JSInterop;
 using PdfEngine.Vector.Services;
 using PdfViewer.Web.Engine;
+using PdfViewer.Web.Engine.Embed;
 using PdfViewer.Web.Interop;
 
 namespace PdfViewer.Web.Components;
@@ -88,6 +89,7 @@ public sealed partial class Viewer
             case PdfLinkTargetKind.WebUri when PdfLinkTargets.TryGetWebUri(target.Uri, out var uri):
                 _linkUri = uri.AbsoluteUri;
                 _linkHost = PdfLinkTargets.DisplayHost(uri);
+                EmitHyperlink(link, uri.AbsoluteUri);
                 _dialog = Dialog.Link;
                 break;
             case PdfLinkTargetKind.BlockedUri:
@@ -109,6 +111,20 @@ public sealed partial class Viewer
                 }
                 break;
         }
+    }
+
+    /// <summary>HYPERLINK_OPEN for the host page: the link's top-left corner in points from the page's top-left, as gotoLocation takes them.</summary>
+    private void EmitHyperlink(ViewerLink link, string url)
+    {
+        var area = link.Areas.Count > 0 ? link.Areas[0] : default;
+        Emit(EmbedEvents.HyperlinkOpen, w =>
+        {
+            w.WriteString("type", "external");
+            w.WriteNumber("pageNumber", link.Page);
+            w.WriteNumber("x", Math.Round(area.X, 2));
+            w.WriteNumber("y", Math.Round(area.Y, 2));
+            w.WriteString("url", url);
+        });
     }
 
     /// <summary>Goes to a place by a link, remembering where the view was for Back.</summary>

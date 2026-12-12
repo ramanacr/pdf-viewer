@@ -26,6 +26,9 @@ public sealed partial class Viewer
     private bool _passwordWasWrong;
     private int _reportedPage;
     private double _reportedZoom;
+    private int _reportedInViewStart, _reportedInViewEnd;
+    private string? _reportedMode;
+    private bool _announceAnnotationCount;
     private int _searchId;
     private bool _openReadOnly;    // the file was given with hasReadOnlyAccess
 
@@ -171,6 +174,9 @@ public sealed partial class Viewer
         _documentId = request;
         _reportedPage = 0;
         _reportedZoom = 0;
+        _reportedInViewStart = _reportedInViewEnd = 0;
+        _reportedMode = null;
+        _announceAnnotationCount = false;
         // Only the panels this config shows; open when the document has an outline to show.
         // Not in a phone-narrow frame, where the panel is a drawer that would cover the first page.
         _sidebarOpen = _config.HasSidePanel && _config.ShowBookmarks && _outline.Count > 0 && !CanvasInterop.IsNarrow();
@@ -214,12 +220,61 @@ public sealed partial class Viewer
         {
             _reportedPage = _currentPage;
             Emit(EmbedEvents.PageView, w => w.WriteNumber("pageNumber", _currentPage));
+            Emit(EmbedEvents.CurrentActivePage, w => w.WriteNumber("pageNumber", _currentPage));
         }
         if (Math.Abs(_zoom - _reportedZoom) > 1e-6)
         {
             _reportedZoom = _zoom;
             Emit(EmbedEvents.ZoomChange, w => w.WriteNumber("zoom", Math.Round(_zoom, 4)));
         }
+        if (AnnotationEventsOn)
+        {
+            // From wherever the tool changed (the toolbar, a finished shape, a key, the API).
+            string? mode = _tool == Tool.Select ? null : ToolNames[(int)_tool];
+            if (mode != _reportedMode)
+            {
+                if (_reportedMode is { } ended) Emit(EmbedEvents.AnnotationModeEnded, w => w.WriteString("mode", ended));
+                if (mode != null) Emit(EmbedEvents.AnnotationModeStarted, w => w.WriteString("mode", mode));
+                _reportedMode = mode;
+            }
+            // A new manager hears how many there are (after the answer that made it, so it is listening).
+            if (_announceAnnotationCount)
+            {
+                _announceAnnotationCount = false;
+                EmitAnnotationCount(_session?.Store.Current.Count ?? 0);
+            }
+        }
+    }
+
+    /// <summary>viewer.js: the first and last page in view, with the part of each that shows (0 to 1).</summary>
+    private void ReportPagesInView(double[] inView)
+    {
+        if (!Listening || _doc == null || _documentId == 0 || inView.Length < 4) return;
+        int start = (int)inView[0], end = (int)inView[2];
+        if (start < 1 || end < start || end > _doc.PageCount) return;
+        if (start == _reportedInViewStart && end == _reportedInViewEnd) return;
+        _reportedInViewStart = start;
+        _reportedInViewEnd = end;
+        Emit(EmbedEvents.PagesInViewChange, w =>
+        {
+            WriteInView(w, "startPage", start, inView[1]);
+            WriteInView(w, "endPage", end, inView[3]);
+        });
+
+        static void WriteInView(Utf8JsonWriter w, string name, int page, double fraction)
+        {
+            w.WriteStartObject(name);
+            w.WriteNumber("pageNumber", page);
+            w.WriteNumber("fractionVisible", Math.Round(Math.Clamp(fraction, 0, 1), 2));
+            w.WriteEndObject();
+        }
+    }
+
+    /// <summary>viewer.js: a click on a page that was not a drag.</summary>
+    [JSInvokable]
+    public void OnPageClick(int page)
+    {
+        if (_doc != null && page >= 1 && page <= _doc.PageCount) Emit(EmbedEvents.PreviewPageClick, w => w.WriteNumber("pageNumber", page));
     }
 
     private void PostSearchUpdate()
