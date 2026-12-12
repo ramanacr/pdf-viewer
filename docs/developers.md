@@ -178,6 +178,12 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   encodings are `6.2.11.6-2` and the cmap `6.2.11.6-1`; image and form XObject rules are `6.2.8-n`
   and `6.2.9-n`. Several combined issues are now split, one for each veraPDF test. PDF/A-2 and -3
   no longer report `/C` or `/IC` annotation colours, which only PDF/A-1 restricts.
+- **PDF/X-4.** `PdfXConverter.Convert` (`PdfEngine.Vector.PrintProduction`) writes PDF/X-4
+  (ISO 15930-7) for a CMYK printing condition whose ICC profile the caller gives
+  (`PdfXConversionOptions.OutputProfile`): a PDF 1.6 file with a GTS_PDFX output intent, a TrimBox
+  (and optional BleedBox) on every page, embedded fonts, RGB colour managed through sRGB, printable
+  annotations drawn into the page, and the `pdfxid` identification in the XMP metadata.
+  `PdfXValidator.Validate` checks the main PDF/X-4 requirements; it is not a complete validator.
 - **HTML and Word to PDF.** `PdfHtmlConverter` and `PdfDocxConverter` (`PdfEngine.Vector.Create`)
   convert HTML and .docx files to PDF through the flow layout; `ToFlowDocument` returns the
   `PdfFlowDocument` to change before it is written. HTML: headings, paragraphs, inline formatting,
