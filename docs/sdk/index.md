@@ -11,7 +11,7 @@ the file goes from your page to the viewer in the same browser tab, and nowhere 
 
 The JavaScript API follows the
 [Adobe PDF Embed API](https://developer.adobe.com/document-services/docs/overview/pdf-embed-api/howtos/),
-so code written for it needs few changes. Status: **version 0.6, preview** (viewing, annotations,
+so code written for it needs few changes. Status: **version 0.7, preview** (viewing, annotations,
 forms, saving, and large files by range requests). The API can change before version 1.0; see the
 [roadmap to 1.0](#roadmap-to-10).
 
