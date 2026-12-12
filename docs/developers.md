@@ -152,6 +152,11 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   `PdfXfa.ConvertToAcroForm` fills a static form's AcroForm fields from the XFA data (with
   appearances) and removes `/XFA` and `/NeedsRendering`, so every reader shows the same form.
   Dynamic forms are refused.
+- **Factur-X and ZUGFeRD invoices.** `PdfFacturX.Create` (`PdfEngine.Vector.Invoices`) embeds a
+  Cross Industry Invoice XML (factur-x.xml, or xrechnung.xml for XRECHNUNG) with its relationship,
+  converts the document to PDF/A-3b and adds the Factur-X metadata with its PDF/A extension schema.
+  `PdfFacturX.Read` returns the invoice XML, its profile and metadata. The profile is read from the
+  XML's guideline ID; the XML is not validated against the schema or the EN 16931 rules.
 - **Flow layout and tables.** `PdfFlowDocument` (`PdfEngine.Vector.Create`) lays out paragraphs
   (styled runs; left, centre, right or justified; indents and spacing), headings (written to the
   outline), bulleted and numbered lists, tables (fixed and shared column widths, column spans, fills,
