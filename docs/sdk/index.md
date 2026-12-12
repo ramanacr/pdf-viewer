@@ -1277,7 +1277,7 @@ Names as Adobe documents them; undocumented ones are left out.
   modes. `showToolsOnTextSelection` is accepted and does nothing: the viewer has no pop-up on a
   text selection.
 
-### 0.7: forms and their data
+### 0.7: forms and their data (released December 2026)
 - Read and set field values from your page, and reset the form (done: `getFormAPIs`).
 - An event when the reader changes a field (done: `FORM_FIELD_VALUE_CHANGED`).
 - Form data in and out as XFDF, FDF and JSON (done).
