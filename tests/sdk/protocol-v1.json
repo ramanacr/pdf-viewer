@@ -4,15 +4,16 @@
   "toViewer": ["call", "open", "range"],
   "toHost": ["close", "event", "fetchRange", "ready", "response", "save", "scroll", "search", "size"],
   "methods": [
-    "addAnnotations", "addCustomStamp", "clearPageSelection", "deleteAnnotations",
-    "enableTextSelection", "endAnnotationMode", "exportFormData", "exportXfdf", "fileModified",
-    "getAnnotationManager", "getAnnotations", "getAttachmentBuffer", "getAttachments",
-    "getBookmarks", "getCurrentPage", "getFormFields", "getPageZoom", "getPDFMetadata",
-    "getSelectedContent", "getZoomLimits", "gotoLocation", "importFormData", "importXfdf",
-    "openBookmark", "removeAnnotationsFromPDF", "resetForm", "saveResult", "search", "searchClear",
-    "searchNext", "searchPrevious", "selectAnnotation", "setAnnotationConfig", "setFormFieldValues",
-    "setSaveOptions", "setZoomLevel", "startAnnotationMode", "unselectAnnotation",
-    "updateAnnotation", "zoomIn", "zoomOut"
+    "addAnnotations", "addCustomStamp", "clearPageSelection", "closeSidePanel", "deleteAnnotations",
+    "download", "enableTextSelection", "endAnnotationMode", "exportFormData", "exportXfdf",
+    "fileModified", "getAnnotationManager", "getAnnotations", "getAttachmentBuffer",
+    "getAttachments", "getBookmarks", "getCurrentPage", "getFormFields", "getPageZoom",
+    "getPDFMetadata", "getSelectedContent", "getZoomLimits", "gotoLocation", "importFormData",
+    "importXfdf", "openBookmark", "openSidePanel", "print", "redo", "removeAnnotationsFromPDF",
+    "resetForm", "saveResult", "search", "searchClear", "searchNext", "searchPrevious",
+    "selectAnnotation", "setAnnotationConfig", "setFormFieldValues", "setNightMode",
+    "setSaveOptions", "setTheme", "setZoomLevel", "startAnnotationMode", "undo",
+    "unselectAnnotation", "updateAnnotation", "zoomIn", "zoomOut"
   ],
   "events": [
     "ANNOTATION_ADDED", "ANNOTATION_CLICKED", "ANNOTATION_COUNT", "ANNOTATION_DELETED",

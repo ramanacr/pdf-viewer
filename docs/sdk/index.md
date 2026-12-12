@@ -176,7 +176,7 @@ same View.
   content: { location: { url, headers: [{ key, value }], credentials, rangeRequests } }   // or
            { promise, linearizationInfo }                    // promise resolves to an ArrayBuffer, typed array or Blob
            { arrayBuffer },                                  // an ArrayBuffer, typed array or Blob
-  metaData: { fileName, id, hasReadOnlyAccess },
+  metaData: { fileName, id, hasReadOnlyAccess, password },
 }
 ```
 
@@ -194,6 +194,10 @@ same View.
   back in `getPDFMetadata()` and as `target.source` of annotations. **`hasReadOnlyAccess: true`**
   removes the annotation tools and form filling; the annotation manager can read, but its
   changes reject with `NOT_ALLOWED`.
+- **`metaData.password`** opens an encrypted file without asking the reader (at most 1024
+  characters). When it does not open the file, `previewFile` rejects with `WRONG_PASSWORD` and the
+  reader is not asked. Without it, the viewer asks the reader. See
+  [password-protected files](#password-protected-files).
 - Largest file: 512 MB. For `location`, the SDK counts the bytes as they arrive and stops the
   download (`TOO_LARGE`) as soon as there are more; a `Content-Length` that is already too large
   fails at once. A Blob is checked by its size before it is read.
@@ -461,7 +465,13 @@ Every method returns a Promise.
 | `getAttachmentAPIs()` | `{ getAttachments(), getAttachmentBuffer(name) }`; see [Bookmarks and attachments](#bookmarks-and-attachments). |
 | `getFormAPIs()` | `{ getFields(), setFieldValues(values), resetForm(names), exportFormData(format), importFormData(data) }`; see [form APIs](#form-apis). |
 | `getZoomAPIs()` | `{ zoomIn(), zoomOut(), setZoomLevel(level), getZoomLimits() }`. The first three resolve with the new zoom; the limits are `{ minZoom: 0.1, maxZoom: 8 }`. |
-| `search(term)` | Needs `enableSearchAPIs: true`. Resolves with a search object: `onResultsUpdate(callback)`, `next()`, `previous()`, `clear()`. Works in documents that forbid copying too (see [Copy protection](#copy-protection)). |
+| `search(term, options)` | Needs `enableSearchAPIs: true`. Resolves with a search object: `onResultsUpdate(callback)`, `next()`, `previous()`, `clear()`. `options` is `{ matchCase }`: `true` finds only text with the same capital and small letters (default `false`). Works in documents that forbid copying too (see [Copy protection](#copy-protection)). |
+| `undo()`, `redo()` | Undo or redo the last change, as the toolbar's buttons do: the annotations (the reader's and your page's). Resolve with `{ canUndo, canRedo }` after the step; when there is nothing to undo, nothing changes. |
+| `print()` | Opens the browser's print dialog, as the Print button does, also when `showPrintPDF` is `false`. Resolves when the dialog closes (in most browsers). Rejects with `NOT_ALLOWED` when the document does not allow printing, and `TOO_LARGE` above 500 pages. See [printing](#printing). |
+| `download()` | Saves the PDF in the browser, as the Download button does, also when `showDownloadPDF` is `false`. `downloadWithAnnotations` decides what is saved. Fires `DOCUMENT_DOWNLOAD`. |
+| `setTheme(theme)` | `'system'`, `'light'` or `'dark'`, as the `theme` key of the config, after the file is open. |
+| `setNightMode(enabled)` | `true` draws the pages light on dark, as the Night pages button does. |
+| `openSidePanel(panel)`, `closeSidePanel()` | Open or close the side panel (`FULL_WINDOW` and `LIGHT_BOX`; other modes reject with `NOT_ALLOWED`). `panel` is `'bookmarks'` or `'thumbnails'`; without it, the panel shown last. A panel the config hides (`showBookmarks` or `showThumbnails` `false`) rejects with `NOT_ENABLED`. |
 
 The search callback receives `{ currentResult: { pageNumber, index }, totalResults, status }`.
 `index` counts from 1 over the whole document; `status` is `IN_PROGRESS` while pages are read and
@@ -509,7 +519,15 @@ does not let your page read the file: browsers do not say which), `NOT_A_PDF`, `
 in 60 seconds), `NO_DOCUMENT`, `NOT_ENABLED`, `NOT_ALLOWED`, `SEARCH_ENDED`, `CLOSED` (the viewer
 was removed or the light box closed), `VIEWER_ERROR`.
 
-Password-protected files: the viewer asks the reader for the password. Your page never sees it.
+### Password-protected files
+
+The viewer asks the reader for the password, and your page never sees it; if the reader closes
+the prompt, `previewFile` rejects with `PASSWORD_REQUIRED` (or `WRONG_PASSWORD` after a wrong
+one). When your page already has the password, give it as `metaData.password`: the viewer opens
+the file with it and does not ask. A wrong one rejects with `WRONG_PASSWORD`. The password goes to
+the viewer's frame with the file. The viewer keeps it in memory while the document is open, as it
+keeps one the reader typed (it reads the file again after edits), and never puts it in a message,
+a log or an error.
 
 ## Annotations
 
@@ -1285,11 +1303,13 @@ Names as Adobe documents them; undocumented ones are left out.
 ### 0.8: the web viewer's tools in your page
 - Edit text: the web viewer's text editor, turned on by a configuration key, with an event for
   each edit.
-- `undo()` and `redo()`, and `print()` and `download()` as methods.
+- `undo()` and `redo()`, and `print()` and `download()` as methods (done).
 - The annotation toolbar's tools chosen from your page.
 - The theme and night pages changed after the file is open; the side panel opened, closed or set
-  to bookmarks or thumbnails; search with match case.
-- The password of an encrypted file given by your page, instead of asking the reader.
+  to bookmarks or thumbnails; search with match case (done: `setTheme`, `setNightMode`,
+  `openSidePanel`, `closeSidePanel`, `search(term, { matchCase })`).
+- The password of an encrypted file given by your page, instead of asking the reader (done:
+  `metaData.password`).
 - Headless engine: loading by ranges, text with its positions on the page, and search.
 
 ### 0.9: before 1.0

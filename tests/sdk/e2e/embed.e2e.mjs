@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
@@ -100,6 +101,57 @@ async function withPage(fn) {
     } finally {
         await page.close();
     }
+}
+
+/**
+ * A one-page PDF encrypted with the standard security handler (RC4, 40-bit key, revision 2), its
+ * user password `password`; `allowPrint` false takes printing out of its permissions. Written
+ * here, so no encrypted file is committed. Returned as base64, for the host page to decode.
+ */
+function encryptedPdf(password, { allowPrint = true } = {}) {
+    const PAD = Buffer.from('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A', 'hex');
+    const pad = text => Buffer.concat([Buffer.from(text, 'latin1'), PAD]).subarray(0, 32);
+    const md5 = (...parts) => createHash('md5').update(Buffer.concat(parts)).digest();
+    const rc4 = (key, data) => {
+        const S = [...Array(256).keys()];
+        for (let i = 0, j = 0; i < 256; i++) { j = (j + S[i] + key[i % key.length]) & 255; [S[i], S[j]] = [S[j], S[i]]; }
+        const out = Buffer.alloc(data.length);
+        for (let k = 0, i = 0, j = 0; k < data.length; k++) {
+            i = (i + 1) & 255; j = (j + S[i]) & 255; [S[i], S[j]] = [S[j], S[i]];
+            out[k] = data[k] ^ S[(S[i] + S[j]) & 255];
+        }
+        return out;
+    };
+    const O = rc4(md5(pad(`owner ${password}`)).subarray(0, 5), pad(password));
+    const P = allowPrint ? -4 : -4 & ~4;          // bit 3: print
+    const p = Buffer.alloc(4); p.writeInt32LE(P);
+    const id = Buffer.alloc(16, 0x5a);
+    const key = md5(pad(password), O, p, id).subarray(0, 5);
+    const U = rc4(key, PAD);
+    const text = Buffer.from('BT /F1 24 Tf 72 700 Td (Locked report) Tj ET\n', 'latin1');
+    const content = rc4(md5(key, Buffer.from([5, 0, 0, 0, 0])).subarray(0, 10), text);   // object 5, generation 0
+    const objects = [
+        Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+        Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+        Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>'),
+        Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+        Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from('\nendstream')]),
+        Buffer.from(`<< /Filter /Standard /V 1 /R 2 /O <${O.toString('hex')}> /U <${U.toString('hex')}> /P ${P} >>`),
+    ];
+    const parts = [Buffer.from('%PDF-1.4\n')];
+    let length = parts[0].length;
+    const offsets = objects.map((body, i) => {
+        const at = length;
+        const chunk = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), body, Buffer.from('\nendobj\n')]);
+        parts.push(chunk);
+        length += chunk.length;
+        return at;
+    });
+    let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (const at of offsets) tail += `${String(at).padStart(10, '0')} 00000 n \n`;
+    tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 6 0 R /ID [<${id.toString('hex')}> <${id.toString('hex')}>] >>\nstartxref\n${length}\n%%EOF\n`;
+    parts.push(Buffer.from(tail));
+    return Buffer.concat(parts).toString('base64');
 }
 
 /** Runs `body`, the source of an async function body written in this file, in the host page. */
@@ -591,6 +643,80 @@ test('0.7 forms: the page reads and sets fields, resets them, and moves form dat
             return { set: await f.setFieldValues({ name: 'x' }).then(() => 'resolved', e => e.code), count: (await f.getFields()).length };
         `);
         assert.deepEqual(readOnly, { set: 'NOT_ALLOWED', count: 8 });
+        assert.deepEqual(errors, []);
+    });
+});
+
+test('0.8 commands: undo and redo, download, theme and night pages, the side panel, search with match case, and a password from the page', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf' } },
+                { embedMode: 'FULL_WINDOW', enableAnnotationAPIs: true, enableSearchAPIs: true, showBookmarks: false });
+            window.apis = await viewer.getAPIs();
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+        `);
+
+        // Undo and redo what the page added, as the toolbar's buttons would.
+        const undo = await run(page, `
+            const manager = await viewer.getAnnotationManager();
+            await manager.addAnnotations([{ type: 'Annotation', motivation: 'commenting', bodyValue: 'Check',
+                target: { selector: { node: { index: 0 }, subtype: 'note', boundingBox: [72, 600, 92, 620] } } }]);
+            const undone = await apis.undo();
+            const afterUndo = (await manager.getAnnotations()).length;
+            const redone = await apis.redo();
+            return { undone, afterUndo, redone, afterRedo: (await manager.getAnnotations()).length };
+        `);
+        assert.deepEqual(undo, { undone: { canUndo: false, canRedo: true }, afterUndo: 0, redone: { canUndo: true, canRedo: false }, afterRedo: 1 });
+
+        // The theme and night pages change after the file is open.
+        const frame = page.frameLocator('#viewer iframe');
+        await run(page, `await apis.setTheme('dark'); await apis.setNightMode(true);`);
+        assert.equal(await frame.locator('html').getAttribute('data-theme'), 'dark');
+        assert.equal(await frame.getByRole('button', { name: 'Night pages' }).first().getAttribute('aria-pressed'), 'true');
+        await run(page, `await apis.setNightMode(false);`);
+        assert.equal(await frame.getByRole('button', { name: 'Night pages' }).first().getAttribute('aria-pressed'), 'false');
+
+        // The side panel: thumbnails opened from the page, then closed; bookmarks are hidden by the config.
+        const panel = await run(page, `
+            await apis.openSidePanel('thumbnails');
+            const hidden = await apis.openSidePanel('bookmarks').then(() => 'resolved', e => e.code);
+            return { hidden, bad: await apis.openSidePanel('comments').then(() => 'resolved', e => e.code) };
+        `);
+        assert.deepEqual(panel, { hidden: 'NOT_ENABLED', bad: 'INVALID_ARGUMENT' });
+        await frame.locator('#panel-thumbnails').waitFor({ state: 'visible', timeout: 10_000 });
+        await run(page, `await apis.closeSidePanel();`);
+        await frame.locator('aside.sidebar').waitFor({ state: 'hidden', timeout: 10_000 });
+
+        // Search with match case finds only the same letters.
+        const counts = await run(page, `
+            const count = async (term, options) => {
+                const search = await apis.search(term, options);
+                return (await new Promise(resolve => search.onResultsUpdate(r => { if (r.status === 'COMPLETED') resolve(r); }))).totalResults;
+            };
+            return { any: await count('INVOICE'), matchCase: await count('INVOICE', { matchCase: true }) };
+        `);
+        assert.ok(counts.any >= 2, `totalResults ${counts.any}`);
+        assert.equal(counts.matchCase, 0);
+
+        // download() saves the PDF as the Download button does.
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), run(page, `await apis.download();`)]);
+        assert.equal(download.suggestedFilename(), 'report.pdf');
+        assert.ok((await run(page, 'return events.map(e => e.type);')).includes('DOCUMENT_DOWNLOAD'));
+
+        // A password given by the page opens an encrypted file without asking the reader; a wrong one rejects.
+        const locked = await run(page, `
+            const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
+            const wrong = await view.previewFile({ content: { arrayBuffer: bytes('${encryptedPdf('open sesame', { allowPrint: false })}') }, metaData: { password: 'nope' } },
+                { embedMode: 'SIZED_CONTAINER' }).then(() => 'resolved', e => e.code);
+            const opened = await view.previewFile({ content: { arrayBuffer: bytes('${encryptedPdf('open sesame', { allowPrint: false })}') }, metaData: { fileName: 'locked.pdf', password: 'open sesame' } },
+                { embedMode: 'SIZED_CONTAINER' });
+            const a = await opened.getAPIs();
+            return { wrong, pages: (await a.getPDFMetadata()).numPages, print: await a.print().then(() => 'resolved', e => e.code),
+                     panel: await a.openSidePanel().then(() => 'resolved', e => e.code) };
+        `);
+        assert.deepEqual(locked, { wrong: 'WRONG_PASSWORD', pages: 1, print: 'NOT_ALLOWED', panel: 'NOT_ALLOWED' });
+        assert.equal(await frame.locator('#password-input').count(), 0, 'the reader is not asked for the password');
         assert.deepEqual(errors, []);
     });
 });

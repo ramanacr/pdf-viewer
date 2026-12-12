@@ -9,6 +9,21 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
+## Unreleased
+
+### Added
+- `undo()` and `redo()` on the APIs, as the toolbar's buttons; both resolve with
+  `{ canUndo, canRedo }`.
+- `print()` and `download()` on the APIs, also when the config hides their buttons. `print()`
+  rejects with `NOT_ALLOWED` when the document does not allow printing.
+- `setTheme(theme)` and `setNightMode(enabled)`: the viewer's colours and night pages after the
+  file is open.
+- `openSidePanel(panel?)` and `closeSidePanel()`, with `'bookmarks'` or `'thumbnails'`.
+- `search(term, { matchCase })`.
+- `metaData.password`: the viewer opens an encrypted file with it and does not ask the reader; a
+  wrong one rejects with `WRONG_PASSWORD`.
+- Viewer: these methods and the password in the open message (protocol 1, additive).
+
 ## 0.7.0 (2026-12-12)
 
 ### Added
