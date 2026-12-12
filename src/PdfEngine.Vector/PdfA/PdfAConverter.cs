@@ -42,6 +42,11 @@ public sealed class PdfAConversionOptions
     public Func<PdfDictionary, PdfObjectResolver, Func<PdfObject, int>, PdfStream?>? AnnotationAppearance { get; init; } = Annotations.PdfAnnotationAppearances.Generate;
     /// <summary>How an untagged document is tagged for level A (PDF/A-1a, -2a, -3a); null uses the defaults. A tagged document keeps its tags.</summary>
     public Accessibility.PdfAutoTagOptions? Tagging { get; init; }
+    /// <summary>
+    /// For PDF/X: the output intent is always the CMYK profile (<see cref="CmykProfile"/>), replacing any PDF/A
+    /// output intent, and RGB gets a default colour space whenever it may be used.
+    /// </summary>
+    internal bool PrintIntent { get; init; }
 }
 
 public sealed class PdfAConversionResult
@@ -162,6 +167,12 @@ public static class PdfAConverter
 
     /// <summary>A complete, decrypted PDF 1.4 rewrite of what the catalog reaches, with <paramref name="overrides"/> applied.</summary>
     internal static byte[] WriteDecrypted(PdfVectorDocument doc, IReadOnlyDictionary<int, PdfObject> overrides) => Conversion.WriteFile(doc, overrides, 1);
+
+    /// <summary>The same complete rewrite with a PDF 1.6 header (PDF/X-4), keeping the document information.</summary>
+    internal static byte[] WritePdf16(PdfVectorDocument doc, IReadOnlyDictionary<int, PdfObject> overrides) => Conversion.WriteFile(doc, overrides, Pdf16);
+
+    /// <summary>The "part" <see cref="Conversion.WriteFile"/> takes for a PDF 1.6 header.</summary>
+    private const int Pdf16 = 16;
 
     /// <summary>
     /// Why a document cannot become PDF/A-1b without changing how it looks, or null: PDF/A-1
@@ -297,18 +308,19 @@ public static class PdfAConverter
         private void PrepareColour()
         {
             bool Uses(string space) => _source.Issues.Any(i => i.Message.StartsWith(space + " is used", StringComparison.Ordinal));
-            bool hasIntent = !_source.Issues.Any(i => i.Message.Contains("without an output intent", StringComparison.Ordinal)) && HasPdfaIntent();
+            bool hasIntent = !_options.PrintIntent && !_source.Issues.Any(i => i.Message.Contains("without an output intent", StringComparison.Ordinal)) && HasPdfaIntent();
             string? existing = hasIntent ? ExistingIntentSpace() : null;
             if (existing == null)
             {
                 // CMYK content keeps being device CMYK (a CMYK output intent), so it looks as it did in
                 // every viewer; RGB then gets sRGB, which draws the same as device RGB.
-                var cmyk = Uses("DeviceCMYK") ? _options.CmykProfile ?? HostCmykProfile() : null;
+                var cmyk = Uses("DeviceCMYK") || _options.PrintIntent ? _options.CmykProfile ?? HostCmykProfile() : null;
                 if (cmyk != null && PdfAChecker.IccHeader.Read(cmyk) is { Space: "CMYK", Class: "prtr" or "mntr" })
                 {
                     _cmyk = new PdfIndirectRef(Add(IccStream(cmyk, 4)));
                     _cmykIntent = true;
-                    _needDefaultRgb = Uses("DeviceRGB");
+                    // An existing PDF/A output intent (RGB, say) hid whether DeviceRGB is used: PDF/X then gets the default anyway.
+                    _needDefaultRgb = Uses("DeviceRGB") || (_options.PrintIntent && HasPdfaIntent());
                     if (_needDefaultRgb) _srgb = new PdfIndirectRef(Add(IccStream(SrgbProfile.Bytes, 3)));
                     return;
                 }
@@ -739,7 +751,7 @@ public static class PdfAConverter
         private void FixCatalog(Dictionary<string, PdfObject> e)
         {
             // Output intent.
-            if ((_cmykIntent ? _cmyk : _srgb) is { } profile && !HasPdfaIntent())
+            if ((_cmykIntent ? _cmyk : _srgb) is { } profile && (!HasPdfaIntent() || _options.PrintIntent))
             {
                 string condition = _cmykIntent ? "CGATS TR 001 (SWOP)" : "sRGB IEC61966-2.1";
                 var intent = new PdfDictionary(new Dictionary<string, PdfObject>
@@ -1596,7 +1608,7 @@ public static class PdfAConverter
 
             using var ms = new MemoryStream();
             void W(string s) => ms.Write(Encoding.Latin1.GetBytes(s));
-            W(part switch { 1 => "%PDF-1.4\n%âãÏÓ\n", 4 => "%PDF-2.0\n%âãÏÓ\n", _ => "%PDF-1.7\n%âãÏÓ\n" });
+            W(part switch { 1 => "%PDF-1.4\n%âãÏÓ\n", 4 => "%PDF-2.0\n%âãÏÓ\n", Pdf16 => "%PDF-1.6\n%âãÏÓ\n", _ => "%PDF-1.7\n%âãÏÓ\n" });
             // Object numbers are renumbered densely, so the file has no gaps.
             var renumber = new Dictionary<int, int>();
             foreach (int n in reachable)

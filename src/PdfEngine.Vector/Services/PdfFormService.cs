@@ -595,6 +595,19 @@ public sealed class PdfFormService : IPdfFormService
     public static byte[] Flatten(PdfVectorDocument document, byte[] bytes)
     {
         var update = new PdfUpdate(document, bytes);
+        RefreshWidgetAppearances(document, update);
+        var editor = new PdfAnnotationEditor(update);
+        editor.FlattenAll(widgetsOnly: true);
+        editor.Finish();
+        return update.Commit(forceFullRewrite: true);
+    }
+
+    /// <summary>
+    /// Gives every widget the appearance a flatten draws: the generated one where the form asks for one or
+    /// the widget has none, else its own for its state (with that state named).
+    /// </summary>
+    internal static void RefreshWidgetAppearances(PdfVectorDocument document, PdfUpdate update)
+    {
         if (PdfAcroForm.Read(document) is { } form)
         {
             var r = document.Resolver;
@@ -622,9 +635,5 @@ public sealed class PdfFormService : IPdfFormService
                 }
             }
         }
-        var editor = new PdfAnnotationEditor(update);
-        editor.FlattenAll(widgetsOnly: true);
-        editor.Finish();
-        return update.Commit(forceFullRewrite: true);
     }
 }
