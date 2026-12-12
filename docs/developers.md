@@ -106,12 +106,12 @@ Package releases have their own git tags: `engine-v0.1.0` gives version `0.1.0`.
 `packages.yml` workflow publishes them to nuget.org through Trusted Publishing. A local
 `dotnet pack` gives version `0.0.0-dev` (see [Build from source](building.md#pack-the-engine-libraries)).
 
-The package build uses the .NET 10 SDK, so each package has `net9.0` and `net10.0` assemblies. A
-build with the .NET 9 SDK makes only `net9.0`. Each pack also runs package validation: the
-`net10.0` assemblies must have all the API of the `net9.0` ones. From version 1.0, the pack also
+The package build uses the .NET 10 SDK, so each package has `net8.0`, `net9.0` and `net10.0`
+assemblies. A build with an older SDK makes only the targets that SDK knows. Each pack also runs
+package validation: the `net9.0` and `net10.0` assemblies must have all the API of the `net8.0` ones. From version 1.0, the pack also
 compares the API with the last released package and fails on a breaking change.
 
-## Changes in 1.x
+## Changes in 1.1
 
 Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x) for what comes next.
 
