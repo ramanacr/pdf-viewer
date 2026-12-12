@@ -93,6 +93,10 @@ export async function docsExamples(): Promise<void> {
     await apis.openSidePanel();
     await apis.closeSidePanel();
     await view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) }, metaData: { fileName: 'locked.pdf', password: 'secret' } });
+    await view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) } }, { enableTextEditing: true, annotationTools: ['highlight', 'note', 'shape'] });
+    view.registerCallback('EVENT_LISTENER', (event: ViewerEvent) => {
+        if (event.type === 'TEXT_EDITED') { const page: number | null = event.data.pageNumber; const a: 'edit' | 'undo' | 'redo' = event.data.action; void page; void a; }
+    });
 
     const manager = await viewer.getAnnotationManager();
     const highlight: Annotation = {
@@ -152,6 +156,8 @@ export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>
 }
 
 export function misuse(view: View): void {
+    // @ts-expect-error a custom stamp is not a toolbar tool of its own ('stamp' covers it)
+    void view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) } }, { annotationTools: ['customstamp'] });
     // @ts-expect-error divId is required
     new View({});
     // @ts-expect-error not an embed mode

@@ -60,6 +60,7 @@ public static class EmbedEvents
     public const string BookmarkItemClick = "BOOKMARK_ITEM_CLICK";
     /// <summary>The reader changed a form field, and the value was written: { name, value } (an array for a list box).</summary>
     public const string FormFieldValueChanged = "FORM_FIELD_VALUE_CHANGED";
+    public const string TextEdited = "TEXT_EDITED";
 
     // For the annotation manager's listeners (annotationManager.registerEventListener).
     public const string AnnotationAdded = "ANNOTATION_ADDED";

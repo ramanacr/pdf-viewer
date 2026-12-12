@@ -215,6 +215,8 @@ same View.
 | `showThumbnails` | `true`, `false` | `true` | The pages tab of the side panel (full window, light box). |
 | `showFullScreen` | `true`, `false` | `true` | Sized container only. |
 | `showAnnotationTools` | `true`, `false` | `true` | The annotation toolbar, in full window and light box. See [annotations](#annotations). |
+| `annotationTools` | An array of `highlight`, `underline`, `strikeout`, `note`, `freetext`, `callout`, `ink`, `square` (or `shape`), `circle`, `line`, `arrow`, `polygon`, `polyline`, `stamp` | every tool | The tools the annotation toolbar shows; the select button always shows. `stamp` also covers custom stamps. `startAnnotationMode` can still start any tool. |
+| `enableTextEditing` | `true`, `false` | `false` | The toolbar's Edit text button, in full window and light box: the reader edits the page text in place. See [editing text](#editing-text). |
 | `enableAnnotationAPIs` | `true`, `false` | `false` | Needed for `getAnnotationManager()` and its events. |
 | `includePDFAnnotations` | `true`, `false` | `false` | The file's own annotations of the [supported types](#annotation-json) are listed and can be changed. With `false` they are drawn but not managed. |
 | `enableFormFilling` | `true`, `false` | `true` in full window and light box, else `false` | See [forms](#forms). |
@@ -421,6 +423,7 @@ view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER,
 | `PDF_VIEWER_CLOSE` | `{}` | The viewer is removed: `destroy()`, the light box closed, or another embed mode replacing it. |
 | `HYPERLINK_OPEN` | `type: 'external'`, `pageNumber`, `x`, `y`, `url` | The reader clicks a web or email link; the viewer then asks before it opens it. `x` and `y` are the link's top-left corner in points from the top-left of the page, as `gotoLocation` takes them. |
 | `BOOKMARK_ITEM_CLICK` | `title`, `fileName` | The reader chooses an entry in the outline panel (not `openBookmark`). |
+| `TEXT_EDITED` | `action` (`edit`, `undo` or `redo`), `pageNumber` (the edited page; `null` for an undo or redo) | The reader edited the page text (`enableTextEditing`), or took an edit back or made it again. The text is not sent: read the document from [`SAVE_API`](#saving-save_api). |
 | `FORM_FIELD_VALUE_CHANGED` | `name`, `value` (an array for a list box) | The reader changed a form field, once the value is written (a value the field's validation refuses fires nothing). Not for the [form APIs](#form-apis)' own changes, nor for calculated fields. |
 
 In a normal open the order is `PDF_VIEWER_OPEN`, `PDF_VIEWER_READY` (for a new frame),
@@ -466,7 +469,7 @@ Every method returns a Promise.
 | `getFormAPIs()` | `{ getFields(), setFieldValues(values), resetForm(names), exportFormData(format), importFormData(data) }`; see [form APIs](#form-apis). |
 | `getZoomAPIs()` | `{ zoomIn(), zoomOut(), setZoomLevel(level), getZoomLimits() }`. The first three resolve with the new zoom; the limits are `{ minZoom: 0.1, maxZoom: 8 }`. |
 | `search(term, options)` | Needs `enableSearchAPIs: true`. Resolves with a search object: `onResultsUpdate(callback)`, `next()`, `previous()`, `clear()`. `options` is `{ matchCase }`: `true` finds only text with the same capital and small letters (default `false`). Works in documents that forbid copying too (see [Copy protection](#copy-protection)). |
-| `undo()`, `redo()` | Undo or redo the last change, as the toolbar's buttons do: the annotations (the reader's and your page's). Resolve with `{ canUndo, canRedo }` after the step; when there is nothing to undo, nothing changes. |
+| `undo()`, `redo()` | Undo or redo the last change, as the toolbar's buttons do: the annotations (the reader's and your page's), or the text edits while [Edit text](#editing-text) is on. Resolve with `{ canUndo, canRedo }` after the step; when there is nothing to undo, nothing changes. |
 | `print()` | Opens the browser's print dialog, as the Print button does, also when `showPrintPDF` is `false`. Resolves when the dialog closes (in most browsers). Rejects with `NOT_ALLOWED` when the document does not allow printing, and `TOO_LARGE` above 500 pages. See [printing](#printing). |
 | `download()` | Saves the PDF in the browser, as the Download button does, also when `showDownloadPDF` is `false`. `downloadWithAnnotations` decides what is saved. Fires `DOCUMENT_DOWNLOAD`. |
 | `setTheme(theme)` | `'system'`, `'light'` or `'dark'`, as the `theme` key of the config, after the file is open. |
@@ -973,6 +976,21 @@ not check signatures (the Windows viewer does).
 - The same engine as the Windows viewer: see the [web viewer's limits](https://github.com/ramanacr/pdf-viewer/tree/main/src/PdfViewer.Web#limits)
   (fonts a PDF does not embed, CMYK JPEG images, certificate encryption).
 
+### Editing text
+
+With `enableTextEditing: true` (full window and light box), the toolbar has an **Edit text**
+button. The reader double-clicks a paragraph and types; a click elsewhere, Done or `Ctrl`+`Enter`
+writes the edit, and Esc drops it. Each edit written fires `TEXT_EDITED`, and so do the toolbar's
+Undo and Redo of one, as well as `undo()` and `redo()` from your page while Edit text is on.
+
+- Edits are part of the document: [`SAVE_API`](#saving-save_api), `download()` with
+  `downloadWithAnnotations: true`, and printing with `printWithAnnotations: true` take them.
+- The button is disabled for a file opened with `hasReadOnlyAccess: true`, one whose
+  permissions forbid changes, a certified one, and one read by ranges until all of it has arrived
+  (its tooltip says why).
+- The editor uses the document's fonts where they have the characters, and the bundled Liberation
+  fonts otherwise. It is the same editor as in the web demo, with the same limits.
+
 ### Printing
 
 Print renders every page to a 150 dpi image and prints the images through a hidden frame. The
@@ -1302,9 +1320,9 @@ Names as Adobe documents them; undocumented ones are left out.
 
 ### 0.8: the web viewer's tools in your page
 - Edit text: the web viewer's text editor, turned on by a configuration key, with an event for
-  each edit.
+  each edit (done: `enableTextEditing`, `TEXT_EDITED`).
 - `undo()` and `redo()`, and `print()` and `download()` as methods (done).
-- The annotation toolbar's tools chosen from your page.
+- The annotation toolbar's tools chosen from your page (done: `annotationTools`).
 - The theme and night pages changed after the file is open; the side panel opened, closed or set
   to bookmarks or thumbnails; search with match case (done: `setTheme`, `setNightMode`,
   `openSidePanel`, `closeSidePanel`, `search(term, { matchCase })`).

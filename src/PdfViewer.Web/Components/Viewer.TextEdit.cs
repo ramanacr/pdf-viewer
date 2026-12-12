@@ -8,6 +8,7 @@ using PdfEngine.Vector.Fonts;
 using PdfViewer.Editing;
 using PdfViewer.Web.Engine;
 using PdfViewer.Web.Engine.Annotations;
+using PdfViewer.Web.Engine.Embed;
 using PdfViewer.Web.Interop;
 
 namespace PdfViewer.Web.Components;
@@ -18,8 +19,9 @@ namespace PdfViewer.Web.Components;
 /// <see cref="ViewerTextEdit"/> (the desktop app's paragraph editor, with the engine's layout), whose
 /// caret, selection and characters wwwroot/js/text-edit.js draws on the page, and the engine's
 /// drawing of the edited area once typing pauses. A click elsewhere, Done or Ctrl+Enter writes the
-/// edit (one text edit of the document, with its own undo); Esc drops it. The demo only: an embedded
-/// viewer has no Edit Text.
+/// edit (one text edit of the document, with its own undo); Esc drops it. An embedded viewer has
+/// Edit Text when the host page's config turns it on (enableTextEditing), and tells the page of
+/// each edit written, undone or made again (TEXT_EDITED).
 /// </summary>
 public sealed partial class Viewer
 {
@@ -49,7 +51,11 @@ public sealed partial class Viewer
     // Text edits made since the file was opened or last saved (the annotation session does not know them).
     private bool _textDirty;
 
-    private bool CanEditText => !Embedded && _doc is { CanEditText: true };
+    /// <summary>Edit Text: always in the demo; in a host page when its config has enableTextEditing (full toolbar modes) and the file is not read-only.</summary>
+    private bool CanEditText => (!Embedded || ShowsEditTextButton && !_openReadOnly) && _doc is { CanEditText: true };
+
+    /// <summary>The toolbar has the Edit Text button (disabled when this document's text cannot be edited).</summary>
+    private bool ShowsEditTextButton => !Embedded || _config.HasTextEditing;
 
     private bool ShowsTextToolbar => _textMode && _doc != null;
 
@@ -483,6 +489,7 @@ public sealed partial class Viewer
             if (result is { Written: true } written)
             {
                 _textDirty = true;
+                EmitTextEdited("edit", edit.PageNumber);
                 // What it reaches over stays outlined (those paragraphs and images are where they were).
                 _overlapNotes = (edit.PageNumber, overlapped);
                 _status = written.Warnings.Count > 0 ? "Text edited; some characters have no font."
@@ -556,11 +563,20 @@ public sealed partial class Viewer
         }
         if (!(redo ? await doc.RedoTextEditAsync() : await doc.UndoTextEditAsync())) return;
         _textDirty = true;
+        EmitTextEdited(redo ? "redo" : "undo", null);
         _overlapNotes = (0, []);
         _status = redo ? "Text edit made again" : "Text edit undone";
         OnTextWritten(doc);
         StateHasChanged();
     }
+
+    /// <summary>TEXT_EDITED: the page of an edit written (an undo or redo of the whole document has none). Never the text.</summary>
+    private void EmitTextEdited(string action, int? page) => Emit(EmbedEvents.TextEdited, w =>
+    {
+        w.WriteString("action", action);
+        if (page is int p) w.WriteNumber("pageNumber", p);
+        else w.WriteNull("pageNumber");
+    });
 
     private bool CanUndoText => _textEdit?.Editor.CanUndo ?? _doc?.CanUndoTextEdit == true;
     private bool CanRedoText => _textEdit?.Editor.CanRedo ?? _doc?.CanRedoTextEdit == true;

@@ -22,7 +22,12 @@ which side they are on.
 - `search(term, { matchCase })`.
 - `metaData.password`: the viewer opens an encrypted file with it and does not ask the reader; a
   wrong one rejects with `WRONG_PASSWORD`.
-- Viewer: these methods and the password in the open message (protocol 1, additive).
+- `enableTextEditing` in the config: the toolbar's Edit text button (full window and light box),
+  and the `TEXT_EDITED` event for each edit written, undone or made again (the page number, never
+  the text).
+- `annotationTools` in the config: the tools the annotation toolbar shows.
+- Viewer: these methods, the password in the open message, the two config keys and the event
+  (protocol 1, additive).
 
 ## 0.7.0 (2026-12-12)
 

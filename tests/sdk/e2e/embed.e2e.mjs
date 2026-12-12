@@ -691,3 +691,54 @@ test('0.8 commands: undo and redo, download, theme and night pages, the side pan
         assert.deepEqual(errors, []);
     });
 });
+
+test('0.8 text editing and toolbar tools: the page turns Edit text on, hears each edit, and picks the tools', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf' } },
+                { embedMode: 'FULL_WINDOW', enableTextEditing: true, annotationTools: ['note', 'shape'] });
+            window.apis = await viewer.getAPIs();
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+        `);
+        const frame = page.frameLocator('#viewer iframe');
+
+        // Only the tools the page chose, and the select button.
+        const toolbar = frame.getByRole('toolbar', { name: 'Comment and markup tools' });
+        assert.equal(await toolbar.getByRole('button', { name: 'Add a note' }).count(), 1);
+        assert.equal(await toolbar.getByRole('button', { name: 'Draw a rectangle' }).count(), 1);
+        assert.equal(await toolbar.getByRole('button', { name: 'Select text and annotations' }).count(), 1);
+        assert.equal(await toolbar.getByRole('button', { name: 'Draw', exact: true }).count(), 0);
+        assert.equal(await toolbar.getByRole('button', { name: 'Highlight text' }).count(), 0);
+
+        // The reader edits a paragraph: the page hears of it (the page number, never the text).
+        await frame.getByRole('button', { name: 'Edit text' }).first().click();
+        const paragraph = frame.locator('#page-1 .para-hit[data-para]').first();
+        await paragraph.waitFor({ state: 'attached', timeout: 30_000 });
+        await paragraph.dblclick({ force: true });
+        await page.waitForTimeout(500);
+        await page.keyboard.press('End');
+        await page.keyboard.type(' (edited)');
+        await page.keyboard.press('Control+Enter');
+        await page.waitForFunction(() => window.events.some(e => e.type === 'TEXT_EDITED'), null, { timeout: 30_000 });
+
+        // undo() from the page takes the text edit back while Edit text is on.
+        const undone = await run(page, `
+            const state = await apis.undo();
+            for (let i = 0; i < 200 && events.filter(e => e.type === 'TEXT_EDITED').length < 2; i++) await new Promise(r => setTimeout(r, 50));
+            return { state, heard: events.filter(e => e.type === 'TEXT_EDITED').map(e => e.data) };
+        `);
+        assert.deepEqual(undone.heard, [{ action: 'edit', pageNumber: 1 }, { action: 'undo', pageNumber: null }]);
+        assert.deepEqual(undone.state, { canUndo: false, canRedo: true });
+
+        // Without the key, there is no Edit text button; a tool the toolbar lacks is refused by the config check.
+        const off = await run(page, `
+            await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'FULL_WINDOW' });
+            return view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'FULL_WINDOW', annotationTools: ['eraser'] })
+                .then(() => 'resolved', e => e.code);
+        `);
+        assert.equal(off, 'INVALID_ARGUMENT');
+        assert.equal(await frame.getByRole('button', { name: 'Edit text' }).count(), 0);
+        assert.deepEqual(errors, []);
+    });
+});

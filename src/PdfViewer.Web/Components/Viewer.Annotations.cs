@@ -89,6 +89,9 @@ public sealed partial class Viewer
         _ => null,
     };
 
+    /// <summary>The host page's annotationTools: the toolbar shows only those (and the select button).</summary>
+    private bool ShowsToolButton(Tool tool) => tool == Tool.Select || _config.AnnotationTools is not { } tools || tools.Contains(ToolNames[(int)tool]);
+
     private static bool IsMarkupTool(Tool tool) => tool is Tool.Highlight or Tool.Underline or Tool.StrikeOut;
 
     private static readonly (Tool Tool, string Icon, string Label)[] ToolButtons =
