@@ -10,7 +10,8 @@ What is planned next for PDF Viewer Native. Plans change; dates are not promised
   stages.
 
 ### Engine packages (1.x)
-New public API in minor versions; nothing that already works changes. In this order:
+New public API in minor versions; nothing that already works changes. All ten items below are done
+on the main branch and ship in the next minor release (1.1):
 1. Export pages as JPEG, multipage TIFF and SVG (today: PNG only).
 2. Write APIs: create form fields, and write bookmarks, links and document metadata (Info and
    XMP).
@@ -27,7 +28,7 @@ New public API in minor versions; nothing that already works changes. In this or
 Toward 1.0: the whole Adobe PDF Embed API (without analytics), plus the web viewer's tools, then a
 stable API. One npm release per step; details in the
 [SDK roadmap](https://ramanacr.github.io/pdf-viewer/sdk/#roadmap-to-10).
-1. 0.5: TypeScript types for the whole API, tests in a real browser, a changelog.
+1. 0.5 (released): TypeScript types for the whole API, tests in a real browser, a changelog.
 2. 0.6: the rest of the Adobe API: bookmarks, file attachments, the missing events and callbacks,
    annotation mode.
 3. 0.7: form field values and form data (XFDF, FDF, JSON) from your page.
