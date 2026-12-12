@@ -10,7 +10,8 @@ using PdfEngine.Vector.Streams;
 namespace PdfEngine.Vector.PdfA;
 
 /// <summary>
-/// Checks a document against PDF/A-1, -2 or -3 (ISO 19005), level B, U or A: the file's syntax,
+/// Checks a document against PDF/A-1, -2 or -3 (ISO 19005), level B, U or A, or against PDF/A-4 and
+/// PDF/A-4f (ISO 19005-4:2020): the file's syntax,
 /// every object's limits, colour and output intents, fonts, images, transparency, annotations,
 /// forms, actions and the XMP metadata with its schemas. Each issue names its clause and test as
 /// the veraPDF validation profiles number them, so reports can be compared with that reference.
@@ -26,6 +27,7 @@ public static class PdfAValidator
     {
         var claimed = ClaimedFlavor(document);
         var target = flavor ?? claimed ?? PdfAFlavor.A2b;
+        if (target.Part == 4 && target.Level != PdfAConformance.F) target = PdfAFlavor.A4;
         var checker = new PdfAChecker(document, file, target);
         checker.Run();
         return new PdfAReport { Flavor = target, Claimed = claimed, Issues = checker.Issues };
@@ -71,6 +73,7 @@ internal sealed partial class PdfAChecker
     private readonly PdfObjectResolver _r;
     private readonly PdfStreamDecoder _decoder;
     private readonly int _part;
+    private readonly PdfAConformance _level;
     private readonly bool _unicode;
     private readonly bool _accessible;
     private readonly Dictionary<string, int> _perRule = new(StringComparer.Ordinal);
@@ -90,17 +93,35 @@ internal sealed partial class PdfAChecker
         _r = doc.Resolver;
         _decoder = new PdfStreamDecoder(null, _r.Resolve);
         _part = flavour.Part;
+        _level = flavour.Level;
         // Level A includes level U (and, for PDF/A-1, a Unicode value for every glyph, 6.3.8).
-        _unicode = flavour.Level != PdfAConformance.B;
+        _unicode = flavour.Level is PdfAConformance.U or PdfAConformance.A;
         _accessible = flavour.Level == PdfAConformance.A;
         Trailer = doc.XrefTable.Trailer ?? new PdfDictionary(new Dictionary<string, PdfObject>());
         Catalog = _r.Resolve(Trailer["Root"]) as PdfDictionary;
     }
 
-    /// <summary>Records an issue under the clause of the part being checked (<paramref name="p1"/> for PDF/A-1, <paramref name="p2"/> for -2 and -3).</summary>
-    private void Fail(string? p1, string? p2, int test, string message, string? where = null) => Fail(_part == 1 ? p1 : p2, test, message, where);
+    /// <summary>
+    /// Records an issue under the clause of the part being checked (<paramref name="p1"/> for PDF/A-1,
+    /// <paramref name="p2"/> for -2 and -3; PDF/A-4 renumbers the PDF/A-2 rule, see <see cref="Part4Rules"/>).
+    /// </summary>
+    private void Fail(string? p1, string? p2, int test, string message, string? where = null)
+    {
+        if (_part == 1) Record(p1, test, message, where);
+        else Fail(p2, test, message, where);
+    }
 
+    /// <summary>Records an issue under a PDF/A-1, -2 or -3 clause; for PDF/A-4, under the PDF/A-4 rule that has the PDF/A-2 rule's requirement, if any.</summary>
     private void Fail(string? clause, int test, string message, string? where = null)
+    {
+        if (_part != 4) Record(clause, test, message, where);
+        else if (clause != null && Part4Rules.TryGetValue(clause + "-" + test, out var rule)) Record(rule.Clause, rule.Test, message, where);
+    }
+
+    /// <summary>Records an issue under a PDF/A-4 clause as it is (only the PDF/A-4 checks call this).</summary>
+    private void Fail4(string clause, int test, string message, string? where = null) => Record(clause, test, message, where);
+
+    private void Record(string? clause, int test, string message, string? where)
     {
         if (clause == null) return;
         string id = clause + "-" + test;
@@ -118,10 +139,11 @@ internal sealed partial class PdfAChecker
         Guard(CheckPages);
         Guard(CheckAnnotationsAndForms);
         Guard(CheckFonts);
-        Guard(CheckActions);
+        Guard(_part == 4 ? CheckActions4 : CheckActions);
         Guard(CheckOptionalContent);
         Guard(CheckEmbeddedFiles);
         Guard(CheckPermissions);
+        if (_part == 4) Guard(CheckDocument4);
         if (_accessible) Guard(CheckLogicalStructure);
     }
 
@@ -175,22 +197,36 @@ internal sealed partial class PdfAChecker
         var xmp = XmpPacket.Parse(data);
         if (xmp.Error != null)
         {
-            Fail("6.7.9", "6.6.2.1", 1, xmp.Error);
+            if (_part == 4) Fail4("6.7.2.1", 4, xmp.Error);
+            else Fail("6.7.9", "6.6.2.1", 1, xmp.Error);
             return;
         }
-        if (xmp.PacketHeader is { } header && (header.Contains("bytes=", StringComparison.Ordinal) || header.Contains("encoding=", StringComparison.Ordinal)))
-            Fail("6.7.5", "6.6.2.1", 2, "The XMP packet header has a bytes or encoding attribute.");
-
-        CheckPdfaId(xmp);
-        var extensions = CheckExtensionSchemas(xmp);
-        CheckProperties(xmp, extensions);
+        if (_part == 4)
+        {
+            // PDF/A-4 6.7.2.1: neither attribute in the packet header; the identification as 6.7.3 has it.
+            if (xmp.PacketHeader is { } h4 && h4.Contains("bytes=", StringComparison.Ordinal)) Fail4("6.7.2.1", 2, "The XMP packet header has a bytes attribute.");
+            if (xmp.PacketHeader is { } e4 && e4.Contains("encoding=", StringComparison.Ordinal)) Fail4("6.7.2.1", 3, "The XMP packet header has an encoding attribute.");
+            CheckPdfaId4(xmp);
+        }
+        else
+        {
+            if (xmp.PacketHeader is { } header && (header.Contains("bytes=", StringComparison.Ordinal) || header.Contains("encoding=", StringComparison.Ordinal)))
+                Fail("6.7.5", "6.6.2.1", 2, "The XMP packet header has a bytes or encoding attribute.");
+            CheckPdfaId(xmp);
+            var extensions = CheckExtensionSchemas(xmp);
+            CheckProperties(xmp, extensions);
+        }
         if (_part == 1) CheckInfoMatchesXmp(xmp);
 
         // Metadata streams of other objects must be XMP too.
         foreach (var (number, obj) in AllObjects())
         {
             if (obj is not PdfStream s || s.Dictionary.GetName("Type") != "Metadata" || ReferenceEquals(s, stream)) continue;
-            if (Decode(s) is { } d && XmpPacket.Parse(d).Error is { } err) Fail("6.7.9", "6.6.2.1", 1, err, Ref(number));
+            if (Decode(s) is { } d && XmpPacket.Parse(d).Error is { } err)
+            {
+                if (_part == 4) Fail4("6.7.2.1", 4, err, Ref(number));
+                else Fail("6.7.9", "6.6.2.1", 1, err, Ref(number));
+            }
         }
     }
 

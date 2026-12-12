@@ -174,6 +174,17 @@ internal sealed partial class PdfAChecker
             }
         }
 
+        // PDF/A-4 6.2.10.7: what a ToUnicode CMap gives for a shown code is not U+0000, U+FEFF or U+FFFE.
+        if (_part == 4 && pdfFont.ToUnicodeMap is { } toUnicode)
+        {
+            foreach (var (code, _) in codes)
+            {
+                if (!toUnicode.TryGetValue(code, out var u) || !u.Any(c => c is '\0' or '\uFFFE' or '\uFEFF')) continue;
+                Fail4("6.2.10.7", 1, $"{Cap(label)}'s ToUnicode CMap maps code {code} to U+0000, U+FEFF or U+FFFE.", where);
+                break;
+            }
+        }
+
         // Unicode (PDF/A-2 and -3 levels U and A, 6.2.11.7.2; PDF/A-1 level A, 6.3.8): every shown code maps to Unicode.
         if (_unicode)
         {

@@ -167,6 +167,10 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   borders, header rows repeated on each page), images, rules and page breaks onto pages, with a header
   and footer that can show `{page}` and `{pages}`. Text is set in the standard PDF fonts or in
   installed fonts embedded as subsets with a ToUnicode map.
+- **PDF/A-4.** `PdfAValidator` and `PdfAConverter` take `PdfAFlavor.A4` and `PdfAFlavor.A4f`
+  (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
+  writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
+  `pdfaid:rev` 2020. PDF/A-4f keeps embedded files and associates them with the document.
 
 ## Changes in 1.0
 

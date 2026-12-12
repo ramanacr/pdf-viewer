@@ -78,7 +78,7 @@ public static class PdfAConverter
     public static PdfAConversionResult Convert(PdfVectorDocument document, byte[] original, PdfAConversionOptions? options = null)
     {
         options ??= new PdfAConversionOptions();
-        if (options.Flavor.Part is not (1 or 2 or 3)) throw new ArgumentException("PDF/A-1, PDF/A-2 and PDF/A-3 are the conversion targets.", nameof(options));
+        if (options.Flavor.Part is not (1 or 2 or 3 or 4)) throw new ArgumentException("PDF/A-1, PDF/A-2, PDF/A-3 and PDF/A-4 are the conversion targets.", nameof(options));
 
         // Form fields whose widgets have no appearance get one first, from their values.
         var changes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -125,7 +125,7 @@ public static class PdfAConverter
             {
                 report = PdfAValidator.Validate(result, output, options.Flavor);
                 // Text showing codes whose glyph the (final) font program lacks: those codes are taken out.
-                if (report.Issues.Any(i => i.RuleId == (options.Flavor.Part == 1 ? "6.3.5-1" : "6.2.11.8-1")))
+                if (report.Issues.Any(i => i.RuleId == options.Flavor.Part switch { 1 => "6.3.5-1", 4 => "6.2.10.9-1", _ => "6.2.11.8-1" }))
                 {
                     var remover = new NotdefGlyphRemover(result);
                     int next = PdfIncrementalWriter.NextObjectNumber(result);
@@ -543,6 +543,9 @@ public static class PdfAConverter
                     Remove("AA", "Removed document-level actions (/AA)");
                     Remove("NeedsRendering", "Removed the XFA rendering request");
                     if (_part == 1) Remove("Version", "Removed the catalog's later PDF version (PDF/A-1 is PDF 1.4)");
+                    if (_part == 4 && !(_r.Resolve(e.GetValueOrDefault("Version")) is PdfName { Value: var v } && v.StartsWith('2')))
+                        Remove("Version", "Removed the catalog's earlier PDF version (PDF/A-4 is PDF 2.0)");
+                    if (_part == 4) Remove("Requirements", "Removed the document's reader requirements (/Requirements)");
                     if (!e.ContainsKey("Type")) { e["Type"] = new PdfName("Catalog"); changed = true; }
                     FixCatalog(e);
                     changed = true;
@@ -568,6 +571,7 @@ public static class PdfAConverter
                     Remove("TR", "Removed transfer functions");
                     if (_r.Resolve(e.GetValueOrDefault("TR2")) is { } tr2 && tr2 is not PdfName { Value: "Default" }) Remove("TR2", "Removed transfer functions");
                     Remove("HTP", "Removed halftone phases");
+                    if (_part == 4) Remove("HTO", "Removed halftone origins");
                     if (_r.Resolve(e.GetValueOrDefault("RI")) is PdfName ri && ri.Value is not ("RelativeColorimetric" or "AbsoluteColorimetric" or "Perceptual" or "Saturation"))
                     { e["RI"] = new PdfName("RelativeColorimetric"); changed = true; Changed("Replaced non-standard rendering intents"); }
                     if (_r.Resolve(e.GetValueOrDefault("BM")) is PdfName bm && !StandardBlend(bm.Value))
@@ -749,16 +753,36 @@ public static class PdfAConverter
                 e["OutputIntents"] = new PdfArray(intents);
                 Changed(_cmykIntent ? "Added a CMYK (SWOP) output intent, so CMYK colour stays as it is" : "Added an sRGB output intent");
             }
+            // PDF/A-4: one PDF/A output intent.
+            if (_part == 4 && _r.Resolve(e.GetValueOrDefault("OutputIntents")) is PdfArray all
+                && all.Items.Count(i => (_r.Resolve(i) as PdfDictionary)?.GetName("S") == "GTS_PDFA1") > 1)
+            {
+                bool first = true;
+                e["OutputIntents"] = new PdfArray(all.Items.Where(i => (_r.Resolve(i) as PdfDictionary)?.GetName("S") != "GTS_PDFA1" || first && !(first = false)).ToList());
+                Changed("Kept one PDF/A output intent (PDF/A-4 allows one)");
+            }
             // Names: no document JavaScript; embedded files only as PDF/A allows.
             if (_r.Resolve(e.GetValueOrDefault("Names")) is PdfDictionary names)
             {
                 var n = new Dictionary<string, PdfObject>(names.Entries);
                 if (n.Remove("JavaScript")) Changed("Removed document JavaScript");
-                if (_part != 3 && n.Remove("EmbeddedFiles")) Changed(_part == 1 ? "Removed embedded files (PDF/A-1 does not allow them)" : "Removed embedded files (PDF/A-2 allows only PDF/A attachments; PDF/A-3 keeps them)");
+                if (!KeepsEmbeddedFiles && n.Remove("EmbeddedFiles"))
+                    Changed(_part switch
+                    {
+                        1 => "Removed embedded files (PDF/A-1 does not allow them)",
+                        4 => "Removed embedded files (PDF/A-4 allows only PDF/A attachments; PDF/A-4f keeps them)",
+                        _ => "Removed embedded files (PDF/A-2 allows only PDF/A attachments; PDF/A-3 keeps them)",
+                    });
+                if (_part == 4 && n.Remove("AlternatePresentations")) Changed("Removed alternate presentations");
                 e["Names"] = new PdfDictionary(n);
             }
-            if (_part == 3) AssociateEmbeddedFiles(e);
-            if (_r.Resolve(e.GetValueOrDefault("Perms")) is PdfDictionary perms)
+            if (KeepsEmbeddedFiles) AssociateEmbeddedFiles(e);
+            if (_part == 4 && _r.Resolve(e.GetValueOrDefault("Perms")) is PdfDictionary perms4)
+            {
+                var p = perms4.Entries.Where(kv => kv.Key == "DocMDP").ToDictionary(kv => kv.Key, kv => kv.Value);
+                if (p.Count != perms4.Count) { e["Perms"] = new PdfDictionary(p); Changed("Removed permissions other than DocMDP"); }
+            }
+            else if (_r.Resolve(e.GetValueOrDefault("Perms")) is PdfDictionary perms)
             {
                 var p = perms.Entries.Where(kv => kv.Key is "UR3" or "DocMDP").ToDictionary(kv => kv.Key, kv => kv.Value);
                 if (p.Count != perms.Count) { e["Perms"] = new PdfDictionary(p); Changed("Removed permissions other than UR3 and DocMDP"); }
@@ -783,7 +807,7 @@ public static class PdfAConverter
             {
                 ["Type"] = new PdfName("Metadata"), ["Subtype"] = new PdfName("XML"),
             }, packet)));
-            Changed($"Wrote PDF/A-{_part}{_level} identification and metadata (XMP)");
+            Changed(_part == 4 ? $"Wrote {(KeepsEmbeddedFiles ? "PDF/A-4f" : "PDF/A-4")} identification and metadata (XMP)" : $"Wrote PDF/A-{_part}{_level} identification and metadata (XMP)");
         }
 
         private PdfDictionary FixOptionalContent(PdfDictionary oc)
@@ -839,7 +863,10 @@ public static class PdfAConverter
             return new PdfDictionary(e);
         }
 
-        /// <summary>PDF/A-3: every embedded file is associated with the document, with a relationship, a MIME type and a date.</summary>
+        /// <summary>PDF/A-3 and PDF/A-4f keep embedded files of any kind; PDF/A-1, -2 and -4 do not.</summary>
+        private bool KeepsEmbeddedFiles => _part == 3 || (_part == 4 && _options.Flavor.Level == PdfAConformance.F);
+
+        /// <summary>PDF/A-3 and PDF/A-4f: every embedded file is associated with the document, with a relationship, a MIME type and a date.</summary>
         private void AssociateEmbeddedFiles(Dictionary<string, PdfObject> catalog)
         {
             var af = (_r.Resolve(catalog.GetValueOrDefault("AF")) as PdfArray)?.Items.ToList() ?? new List<PdfObject>();
@@ -911,7 +938,14 @@ public static class PdfAConverter
             Set(XmpSchemas.Xmp, "xmp", "ModifyDate", XmpWriter.Simple(now));
             Set(XmpSchemas.Xmp, "xmp", "MetadataDate", XmpWriter.Simple(now));
             Set(XmpSchemas.PdfaId, "pdfaid", "part", XmpWriter.Simple(_part.ToString(CultureInfo.InvariantCulture)));
-            Set(XmpSchemas.PdfaId, "pdfaid", "conformance", XmpWriter.Simple(_level));
+            if (_part == 4)
+            {
+                // PDF/A-4 (6.7.3): the revision year; a conformance letter only for PDF/A-4f.
+                Set(XmpSchemas.PdfaId, "pdfaid", "rev", XmpWriter.Simple("2020"));
+                props.RemoveAll(p => p.Namespace == XmpSchemas.PdfaId && p.Name is "conformance" or "amd" or "corr");
+                if (_options.Flavor.Level == PdfAConformance.F) Set(XmpSchemas.PdfaId, "pdfaid", "conformance", XmpWriter.Simple("F"));
+            }
+            else Set(XmpSchemas.PdfaId, "pdfaid", "conformance", XmpWriter.Simple(_level));
             _modifyDate = PdfDate(instant);
             return XmpWriter.Write(props);
         }
@@ -977,6 +1011,13 @@ public static class PdfAConverter
                     or "Stamp" or "Ink" or "Popup" or "Widget" or "PrinterMark" or "TrapNet"))
             {
                 Changed($"Removed {subtype} annotations (PDF/A-1 does not allow them)");
+                return null;
+            }
+            if (_part == 4 && subtype is not ("Text" or "Link" or "FreeText" or "Line" or "Square" or "Circle" or "Polygon" or "PolyLine" or "Highlight" or "Underline"
+                    or "Squiggly" or "StrikeOut" or "Stamp" or "Caret" or "Ink" or "Popup" or "Widget" or "PrinterMark" or "TrapNet" or "Watermark" or "Redact" or "Projection")
+                && !(subtype == "FileAttachment" && KeepsEmbeddedFiles))
+            {
+                Changed($"Removed {subtype} annotations ({(KeepsEmbeddedFiles ? "PDF/A-4f" : "PDF/A-4")} does not allow them)");
                 return null;
             }
             var e = new Dictionary<string, PdfObject>(a.Entries);
@@ -1537,7 +1578,8 @@ public static class PdfAConverter
             var reachable = new SortedSet<int>();
             var stack = new Stack<PdfObject>();
             stack.Push(root);
-            if (trailer["Info"] is { } info) stack.Push(info);
+            // PDF/A-4 (6.1.3): no document information; the metadata has it.
+            if (part != 4 && trailer["Info"] is { } info) stack.Push(info);
             while (stack.Count > 0)
             {
                 switch (stack.Pop())
@@ -1554,7 +1596,7 @@ public static class PdfAConverter
 
             using var ms = new MemoryStream();
             void W(string s) => ms.Write(Encoding.Latin1.GetBytes(s));
-            W(part == 1 ? "%PDF-1.4\n%âãÏÓ\n" : "%PDF-1.7\n%âãÏÓ\n");
+            W(part switch { 1 => "%PDF-1.4\n%âãÏÓ\n", 4 => "%PDF-2.0\n%âãÏÓ\n", _ => "%PDF-1.7\n%âãÏÓ\n" });
             // Object numbers are renumbered densely, so the file has no gaps.
             var renumber = new Dictionary<int, int>();
             foreach (int n in reachable)
@@ -1588,7 +1630,7 @@ public static class PdfAConverter
                 ["Root"] = Renumbered(root),
                 ["ID"] = new PdfArray(new PdfObject[] { id?[0] ?? new PdfString(fresh), new PdfString(fresh) }),
             };
-            if (trailer["Info"] is PdfIndirectRef infoRef && renumber.ContainsKey(infoRef.ObjectNumber)) entries["Info"] = Renumbered(infoRef);
+            if (part != 4 && trailer["Info"] is PdfIndirectRef infoRef && renumber.ContainsKey(infoRef.ObjectNumber)) entries["Info"] = Renumbered(infoRef);
             W("trailer\n");
             PdfObjectWriter.Write(ms, new PdfDictionary(entries));
             W($"\nstartxref\n{xref}\n%%EOF\n");
