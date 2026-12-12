@@ -61,6 +61,18 @@ export async function docsExamples(): Promise<void> {
     const { buffer } = await apis.getAttachmentAPIs().getAttachmentBuffer('data.csv');
     const firstByte: number | undefined = buffer[0];
     void pageZoom; void opened; void childTitles; void modified; void firstByte;
+    const forms = apis.getFormAPIs();
+    const fields = await forms.getFields();
+    const choices: string[] = fields.find(f => f.type === 'listbox')?.options?.map(o => o.value) ?? [];
+    const { changed } = await forms.setFieldValues({ 'person.name': 'Ada', fruit: ['Apple', 'Cherry'], agree: 'Yes' });
+    await forms.resetForm(['person.name']);
+    const formXfdf: string = await forms.exportFormData();
+    const json: string = await forms.exportFormData('json');
+    const fdf: ArrayBuffer = await forms.exportFormData('fdf');
+    const report = await forms.importFormData(fdf);
+    const skipped: string[] = [...report.unknownFields, ...report.refusedFields];
+    await forms.importFormData(new Blob([json]));
+    void choices; void changed; void formXfdf; void skipped;
     const pages: number = meta.numPages;
     const level: 1 | 2 | 3 | null = meta.certificationLevel;
     void pages; void level;
@@ -113,6 +125,10 @@ export async function docsExamples(): Promise<void> {
 
 export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>>): Promise<void> {
     const apis = await viewer.getAPIs();
+    // @ts-expect-error form values are strings or arrays of strings, not booleans
+    void apis.getFormAPIs().setFieldValues({ agree: true });
+    // @ts-expect-error FDF is not given back as a string
+    const notText: string = await apis.getFormAPIs().exportFormData('fdf'); void notText;
     // @ts-expect-error a bookmark is opened by its id, a number
     void apis.getBookmarkAPIs().openBookmark('Chapter 1');
     const manager = await viewer.getAnnotationManager();

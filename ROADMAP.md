@@ -31,7 +31,7 @@ stable API. One npm release per step; details in the
 1. 0.5 (released): TypeScript types for the whole API, tests in a real browser, a changelog.
 2. 0.6 (released): the rest of the Adobe API: bookmarks, file attachments, page
    zoom, the missing events, the user profile and status callbacks, annotation mode.
-3. 0.7: form field values and form data (XFDF, FDF, JSON) from your page.
+3. 0.7 (done, not yet released): form field values and form data (XFDF, FDF, JSON) from your page.
 4. 0.8: text editing, undo and redo, print and download, passwords, viewer state from your page;
    a fuller headless engine.
 5. 0.9: Firefox and Safari tested, accessibility review, more languages.

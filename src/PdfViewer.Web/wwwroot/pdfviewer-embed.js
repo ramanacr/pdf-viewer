@@ -60,12 +60,16 @@
     const MAX_AUTOSAVE_SECONDS = 86400;
     /** The largest picture or PDF addCustomStamp sends (the viewer's own limit). */
     const MAX_STAMP_BYTES = 20 * 1024 * 1024;
+    /** The largest form data importFormData sends (the viewer's own limit). */
+    const MAX_FORM_DATA_BYTES = 16 * 1024 * 1024;
+    const FORM_DATA_FORMATS = new Set(['xfdf', 'fdf', 'json']);
     const Events = Object.freeze({
         DOCUMENT_OPEN: 'DOCUMENT_OPEN', PAGE_VIEW: 'PAGE_VIEW', TEXT_COPY: 'TEXT_COPY', TEXT_SEARCH: 'TEXT_SEARCH',
         ZOOM_CHANGE: 'ZOOM_CHANGE', DOCUMENT_DOWNLOAD: 'DOCUMENT_DOWNLOAD', DOCUMENT_PRINT: 'DOCUMENT_PRINT', PREVIEW_ERROR: 'PREVIEW_ERROR',
         APP_RENDERING_DONE: 'APP_RENDERING_DONE', APP_RENDERING_START: 'APP_RENDERING_START',
         PDF_VIEWER_OPEN: 'PDF_VIEWER_OPEN', PDF_VIEWER_READY: 'PDF_VIEWER_READY', PDF_VIEWER_CLOSE: 'PDF_VIEWER_CLOSE',
         HYPERLINK_OPEN: 'HYPERLINK_OPEN', BOOKMARK_ITEM_CLICK: 'BOOKMARK_ITEM_CLICK',
+        FORM_FIELD_VALUE_CHANGED: 'FORM_FIELD_VALUE_CHANGED',
         // File preview events: only to listeners registered with { enableFilePreviewEvents: true }, as in Adobe's API.
         PREVIEW_PAGE_CLICK: 'PREVIEW_PAGE_CLICK', PAGES_IN_VIEW_CHANGE: 'PAGES_IN_VIEW_CHANGE', CURRENT_ACTIVE_PAGE: 'CURRENT_ACTIVE_PAGE',
     });
@@ -1053,6 +1057,29 @@
                 }))),
                 getAttachmentBuffer: name => call('getAttachmentBuffer', [name]).then(buffer => ({ buffer: new Int8Array(buffer) })),
             });
+            const forms = Object.freeze({
+                getFields: () => call('getFormFields'),
+                setFieldValues: values => {
+                    if (!values || typeof values !== 'object' || Array.isArray(values)) {
+                        return Promise.reject(fail(ErrorCode.INVALID_ARGUMENT, 'setFieldValues: give an object, each field\'s name to its value.'));
+                    }
+                    return Promise.resolve().then(() => call('setFormFieldValues', [jsonData(values, 'The values')]));
+                },
+                resetForm: names => Promise.resolve().then(() => call('resetForm', names === undefined || names === null ? [] : [jsonData(names, 'The field names')])),
+                exportFormData: format => {
+                    const f = format === undefined ? 'xfdf' : format;
+                    if (!FORM_DATA_FORMATS.has(f)) return Promise.reject(fail(ErrorCode.INVALID_ARGUMENT, 'exportFormData: the format must be "xfdf", "fdf" or "json".'));
+                    return call('exportFormData', [f]);
+                },
+                importFormData: async data => {
+                    const buffer = typeof data === 'string' ? new TextEncoder().encode(data).buffer : null;
+                    const size = buffer ? buffer.byteLength : sizeOf(data);
+                    if (size === null) throw fail(ErrorCode.INVALID_ARGUMENT, 'importFormData: give XFDF, FDF or JSON form data as a string, an ArrayBuffer, a typed array or a Blob.');
+                    if (size === 0) throw fail(ErrorCode.INVALID_ARGUMENT, 'importFormData: the form data is empty.');
+                    if (size > MAX_FORM_DATA_BYTES) throw fail(ErrorCode.TOO_LARGE, `importFormData: the form data is larger than ${MAX_FORM_DATA_BYTES / (1024 * 1024)} MB.`);
+                    return this._call('importFormData', [], documentId, buffer || await ownBuffer(data));
+                },
+            });
             const apis = Object.freeze({
                 getPDFMetadata: () => call('getPDFMetadata'),
                 getPageZoom: pageNumber => call('getPageZoom', [pageNumber]),
@@ -1060,6 +1087,7 @@
                 clearPageSelection: pageNumber => call('clearPageSelection', [pageNumber]),
                 getBookmarkAPIs: () => bookmarks,
                 getAttachmentAPIs: () => attachments,
+                getFormAPIs: () => forms,
                 getCurrentPage: () => call('getCurrentPage'),
                 gotoLocation: (pageNumber, x, y) => call('gotoLocation', [pageNumber, x === undefined ? 0 : x, y === undefined ? 0 : y]),
                 getSelectedContent: () => call('getSelectedContent'),
@@ -1202,7 +1230,7 @@
             }
             const requestId = this._nextId++;
             const result = this._request(requestId);
-            // Bytes beside a call (addCustomStamp) are transferred, not copied: the caller's were copied already.
+            // Bytes beside a call (addCustomStamp, importFormData) are transferred, not copied: the caller's were copied already.
             if (data instanceof ArrayBuffer) this._post({ type: 'call', requestId, document: this._document, method, args: args || [], data }, [data]);
             else this._post({ type: 'call', requestId, document: this._document, method, args: args || [] });
             return result;

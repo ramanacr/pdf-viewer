@@ -5,19 +5,21 @@
   "toHost": ["close", "event", "fetchRange", "ready", "response", "save", "scroll", "search", "size"],
   "methods": [
     "addAnnotations", "addCustomStamp", "clearPageSelection", "deleteAnnotations",
-    "enableTextSelection", "endAnnotationMode", "exportXfdf", "fileModified",
+    "enableTextSelection", "endAnnotationMode", "exportFormData", "exportXfdf", "fileModified",
     "getAnnotationManager", "getAnnotations", "getAttachmentBuffer", "getAttachments",
-    "getBookmarks", "getCurrentPage", "getPageZoom", "getPDFMetadata", "getSelectedContent",
-    "getZoomLimits", "gotoLocation", "importXfdf", "openBookmark", "removeAnnotationsFromPDF",
-    "saveResult", "search", "searchClear", "searchNext", "searchPrevious", "selectAnnotation",
-    "setAnnotationConfig", "setSaveOptions", "setZoomLevel", "startAnnotationMode",
-    "unselectAnnotation", "updateAnnotation", "zoomIn", "zoomOut"
+    "getBookmarks", "getCurrentPage", "getFormFields", "getPageZoom", "getPDFMetadata",
+    "getSelectedContent", "getZoomLimits", "gotoLocation", "importFormData", "importXfdf",
+    "openBookmark", "removeAnnotationsFromPDF", "resetForm", "saveResult", "search", "searchClear",
+    "searchNext", "searchPrevious", "selectAnnotation", "setAnnotationConfig", "setFormFieldValues",
+    "setSaveOptions", "setZoomLevel", "startAnnotationMode", "unselectAnnotation",
+    "updateAnnotation", "zoomIn", "zoomOut"
   ],
   "events": [
     "ANNOTATION_ADDED", "ANNOTATION_CLICKED", "ANNOTATION_COUNT", "ANNOTATION_DELETED",
     "ANNOTATION_MODE_ENDED", "ANNOTATION_MODE_STARTED", "ANNOTATION_SELECTED",
     "ANNOTATION_UNSELECTED", "ANNOTATION_UPDATED", "APP_RENDERING_DONE", "BOOKMARK_ITEM_CLICK",
-    "CURRENT_ACTIVE_PAGE", "DOCUMENT_DOWNLOAD", "DOCUMENT_OPEN", "DOCUMENT_PRINT", "HYPERLINK_OPEN",
+    "CURRENT_ACTIVE_PAGE", "DOCUMENT_DOWNLOAD", "DOCUMENT_OPEN", "DOCUMENT_PRINT",
+    "FORM_FIELD_VALUE_CHANGED", "HYPERLINK_OPEN",
     "PAGES_IN_VIEW_CHANGE", "PAGE_VIEW", "PREVIEW_PAGE_CLICK", "TEXT_COPY", "TEXT_SEARCH",
     "ZOOM_CHANGE"
   ],

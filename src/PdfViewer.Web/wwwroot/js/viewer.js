@@ -1191,6 +1191,8 @@ function printEnd() {
 // in a private window or with storage blocked the library is simply not there.
 
 const MaxStampFileBytes = 20 * 1024 * 1024;   // ViewerCustomStamp.MaxPdfBytes
+const MaxFormDataBytes = 16 * 1024 * 1024;    // EmbedFormJson.MaxFormDataBytes
+
 const StampDbName = 'pdfviewer-stamps';
 const MaxSavedStamps = 30;
 const MaxSavedStampBytes = 64 * 1024 * 1024;
@@ -1385,8 +1387,9 @@ export function initEmbed(dotnet, origin, readyJson) {
             dotnet.invokeMethodAsync('OnEmbedOpen', JSON.stringify(rest), bytes);
         } else if (m.type === 'call') {
             const { data, ...rest } = m;
-            if (m.method === 'addCustomStamp' && data instanceof ArrayBuffer && data.byteLength <= MaxStampFileBytes) {
-                // addCustomStamp's picture or PDF beside the call; bytes beside any other call are dropped.
+            const limit = m.method === 'addCustomStamp' ? MaxStampFileBytes : m.method === 'importFormData' ? MaxFormDataBytes : -1;
+            if (data instanceof ArrayBuffer && data.byteLength <= limit) {
+                // addCustomStamp's picture or PDF, or importFormData's form data, beside the call; bytes beside any other call are dropped.
                 dotnet.invokeMethodAsync('OnEmbedCallBytes', JSON.stringify(rest), new Uint8Array(data));
             } else {
                 dotnet.invokeMethodAsync('OnEmbedCall', JSON.stringify(rest));

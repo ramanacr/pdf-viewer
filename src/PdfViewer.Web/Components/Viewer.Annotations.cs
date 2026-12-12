@@ -164,7 +164,7 @@ public sealed partial class Viewer
     // ---------------------------------------------------------------- writing the edits
 
     /// <summary>Something changed: the document is written again (once at a time, until it has the latest edit).</summary>
-    private async Task CommitEditsAsync()
+    private async Task<ViewerApplyResult> CommitEditsAsync()
     {
         // A signed document: the reader is told once, at the first change, that changes are a new revision.
         if (_session?.TakeNotice() is { } notice)
@@ -174,19 +174,20 @@ public sealed partial class Viewer
             _notice = notice;
         }
         StateHasChanged();
-        await ApplyEditsAsync();
+        return await ApplyEditsAsync();
     }
 
     /// <summary>Writes the edits into the document (once at a time, until it has the latest or writing fails).</summary>
-    private async Task ApplyEditsAsync()
+    private async Task<ViewerApplyResult> ApplyEditsAsync()
     {
-        if (_session is not { } session) return;
+        if (_session is not { } session) return default;
         await PrepareFontsAsync(session);
-        if (_session != session) return;
+        if (_session != session) return default;
         // A refusal or failure comes through Reported, whoever ran the write.
-        await session.ApplyAsync();
-        if (_session != session) return;
+        var result = await session.ApplyAsync();
+        if (_session != session) return result;
         StateHasChanged();
+        return result;
     }
 
     /// <summary>A write of the edits refused a value (it went back to what it was) or failed: the reader is told.</summary>
