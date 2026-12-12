@@ -10,8 +10,8 @@ What is planned next for PDF Viewer Native. Plans change; dates are not promised
   stages.
 
 ### Engine packages (1.x)
-New public API in minor versions; nothing that already works changes. All ten items below are done
-on the main branch and ship in the next minor release (1.1):
+New public API in minor versions; nothing that already works changes. All ten items below are in
+version 1.1:
 1. Export pages as JPEG, multipage TIFF and SVG (today: PNG only).
 2. Write APIs: create form fields, and write bookmarks, links and document metadata (Info and
    XMP).
