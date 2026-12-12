@@ -22,7 +22,8 @@ public sealed partial class Viewer
     /// </summary>
     private const int SaveSlowMs = 120000;
 
-    private bool ShowsSaveButton => Listening && _save.Enabled && _save.ShowSaveButton && _doc != null;
+    private bool ShowsSaveButton => Listening && _save.Enabled && _save.ShowSaveButton && _doc != null
+        && (IsDirty || Saving || _config.ShowDisabledSaveButton);
 
     /// <summary>
     /// Saves (posts the document to the host page's SAVE_API callback, or downloads it on Ctrl+S

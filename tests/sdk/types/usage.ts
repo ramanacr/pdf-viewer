@@ -89,6 +89,17 @@ export async function docsExamples(): Promise<void> {
         else if (e.type === 'ANNOTATION_MODE_STARTED') { const mode: AnnotationMode = e.data.mode; void mode; }
         else if (e.type === 'ANNOTATION_COUNT') { const count: number = e.data.count; void count; }
     }, { listenOn: ['ANNOTATION_ADDED', 'ANNOTATION_MODE_STARTED', 'ANNOTATION_COUNT'] });
+    await manager.startAnnotationMode('highlight', { defaultColor: '#FFCC00' });
+    await manager.startAnnotationMode('shape');
+    await manager.endAnnotationMode();
+    await manager.removeAnnotationsFromPDF();
+    view.registerCallback('GET_USER_PROFILE_API', async () => ({
+        code: View.Enum.ApiResponseCode.SUCCESS, data: { userProfile: { name: 'Ada Lovelace', email: 'ada@example.com' } },
+    }));
+    view.registerCallback('STATUS_API', async (metaData) => ({ code: 'FILE_MODIFIED', data: { modifiedBy: { name: 'Grace' } } }),
+        { filePollFrequency: 30, keepPolling: true });
+    view.registerCallback('STATUS_API', (metaData) => ({ code: metaData.fileName ? 'SUCCESS' as const : 'FAIL' as const }));
+    await view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) } }, { defaultViewMode: 'SINGLE_PAGE', showDisabledSaveButton: true });
 
     try {
         await view.previewFile({ content: { location: { url: '/missing.pdf' } } });
@@ -104,6 +115,9 @@ export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>
     const apis = await viewer.getAPIs();
     // @ts-expect-error a bookmark is opened by its id, a number
     void apis.getBookmarkAPIs().openBookmark('Chapter 1');
+    const manager = await viewer.getAnnotationManager();
+    // @ts-expect-error a custom stamp needs its picture: addCustomStamp, not a mode
+    void manager.startAnnotationMode('customstamp');
 }
 
 export function misuse(view: View): void {
@@ -116,7 +130,9 @@ export function misuse(view: View): void {
     // @ts-expect-error a boolean
     view.registerCallback('EVENT_LISTENER', () => { }, { enableFilePreviewEvents: 'yes' });
     // @ts-expect-error not a callback type
-    view.registerCallback('STATUS_API', () => { });
+    view.registerCallback('ANALYTICS_API', () => { });
+    // @ts-expect-error polling needs a number of seconds
+    view.registerCallback('STATUS_API', () => ({ code: 'SUCCESS' as const }), { filePollFrequency: '10' });
     // @ts-expect-error a file needs content
     void view.previewFile({ metaData: { fileName: 'a.pdf' } });
 }

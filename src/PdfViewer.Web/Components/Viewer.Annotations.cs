@@ -757,7 +757,8 @@ public sealed partial class Viewer
         int id = call.RequestId;
         if (call.Method is not (EmbedMethod.GetAnnotationManager or EmbedMethod.AddAnnotations or EmbedMethod.GetAnnotations or EmbedMethod.UpdateAnnotation
             or EmbedMethod.DeleteAnnotations or EmbedMethod.SelectAnnotation or EmbedMethod.UnselectAnnotation or EmbedMethod.SetAnnotationConfig
-            or EmbedMethod.ExportXfdf or EmbedMethod.ImportXfdf or EmbedMethod.AddCustomStamp)) return null;
+            or EmbedMethod.ExportXfdf or EmbedMethod.ImportXfdf or EmbedMethod.AddCustomStamp
+            or EmbedMethod.StartAnnotationMode or EmbedMethod.EndAnnotationMode or EmbedMethod.RemoveAnnotationsFromPdf)) return null;
         if (!_config.EnableAnnotationApis || _session is not { } session)
             return EmbedProtocol.Error(id, EmbedErrors.NotEnabled, "Set enableAnnotationAPIs: true in the config of previewFile to use the annotation manager.");
         bool writes = call.Method is EmbedMethod.AddAnnotations or EmbedMethod.UpdateAnnotation or EmbedMethod.DeleteAnnotations or EmbedMethod.ImportXfdf
@@ -800,6 +801,32 @@ public sealed partial class Viewer
                     if (removed.Count > 0) _ = CommitEditsAsync();
                     return EmbedProtocol.Ok(id, EmbedAnnotationJson.List(removed, Source));
                 }
+                case EmbedMethod.RemoveAnnotationsFromPdf:
+                {
+                    // Every annotation goes, those the file came with too; like deleteAnnotations, no events.
+                    var removed = session.DeleteAnnotations(ViewerAnnotationFilter.All);
+                    _selectedId = _editingId = null;
+                    if (removed.Count > 0) _ = CommitEditsAsync();
+                    return EmbedProtocol.Ok(id, null);
+                }
+                case EmbedMethod.StartAnnotationMode:
+                {
+                    var tool = (Tool)Array.IndexOf(ToolNames, call.AnnotationMode);
+                    if (!CanEditAnnotations)
+                        return EmbedProtocol.Error(id, EmbedErrors.NotAllowed, "This document cannot be annotated here (read-only access, or the file does not allow it).");
+                    if (IsMarkupTool(tool) && !_textSelectionEnabled)
+                        return EmbedProtocol.Error(id, EmbedErrors.NotAllowed, "Text selection is off (enableTextSelection(false)): the text markup tools are too.");
+                    if (call.ModeColor is { } color) _toolColors[tool] = color;
+                    // A markup tool with text selected would mark it at once: the mode starts with nothing selected.
+                    if (IsMarkupTool(tool)) ClearSelection();
+                    // The stamp button also ends placing a custom stamp: from there, to Select first.
+                    if (tool == Tool.Stamp && _tool == Tool.CustomStamp) SetTool(Tool.Select);
+                    if (_tool != tool) SetTool(tool);
+                    return EmbedProtocol.Ok(id, null);
+                }
+                case EmbedMethod.EndAnnotationMode:
+                    if (_tool != Tool.Select) SetTool(Tool.Select);
+                    return EmbedProtocol.Ok(id, null);
                 case EmbedMethod.SelectAnnotation:
                 {
                     var a = session.Store.Find(call.AnnotationId!) ?? throw new ViewerAnnotationException($"No annotation has the id \"{call.AnnotationId}\".");

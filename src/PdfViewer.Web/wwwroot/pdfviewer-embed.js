@@ -39,9 +39,19 @@
     const ISOLATION_DOCS = 'https://ramanacr.github.io/pdf-viewer/sdk/#same-origin-viewer';
 
     const EmbedMode = Object.freeze({ FULL_WINDOW: 'FULL_WINDOW', SIZED_CONTAINER: 'SIZED_CONTAINER', IN_LINE: 'IN_LINE', LIGHT_BOX: 'LIGHT_BOX' });
-    const ViewMode = Object.freeze({ FIT_PAGE: 'FIT_PAGE', FIT_WIDTH: 'FIT_WIDTH', TWO_COLUMN: 'TWO_COLUMN', TWO_COLUMN_FIT_PAGE: 'TWO_COLUMN_FIT_PAGE' });
-    const CallbackType = Object.freeze({ EVENT_LISTENER: 'EVENT_LISTENER', SAVE_API: 'SAVE_API' });
-    const ApiResponseCode = Object.freeze({ SUCCESS: 'SUCCESS', FAIL: 'FAIL' });
+    const ViewMode = Object.freeze({
+        FIT_PAGE: 'FIT_PAGE', FIT_WIDTH: 'FIT_WIDTH', TWO_COLUMN: 'TWO_COLUMN', TWO_COLUMN_FIT_PAGE: 'TWO_COLUMN_FIT_PAGE',
+        // Adobe's mobile modes: CONTINUOUS is FIT_WIDTH, SINGLE_PAGE is FIT_PAGE.
+        CONTINUOUS: 'CONTINUOUS', SINGLE_PAGE: 'SINGLE_PAGE',
+    });
+    const CallbackType = Object.freeze({
+        EVENT_LISTENER: 'EVENT_LISTENER', SAVE_API: 'SAVE_API', GET_USER_PROFILE_API: 'GET_USER_PROFILE_API', STATUS_API: 'STATUS_API',
+    });
+    /** The longest author name the viewer keeps (its annotations' limit). */
+    const MAX_USER_NAME = 256;
+    /** A GET_USER_PROFILE_API handler that does not answer in this time is passed over: the file opens without it. */
+    const PROFILE_TIMEOUT_MS = 10000;
+    const ApiResponseCode = Object.freeze({ SUCCESS: 'SUCCESS', FAIL: 'FAIL', FILE_MODIFIED: 'FILE_MODIFIED' });
     const AnnotationEvents = Object.freeze({
         ANNOTATION_ADDED: 'ANNOTATION_ADDED', ANNOTATION_UPDATED: 'ANNOTATION_UPDATED', ANNOTATION_DELETED: 'ANNOTATION_DELETED',
         ANNOTATION_SELECTED: 'ANNOTATION_SELECTED', ANNOTATION_UNSELECTED: 'ANNOTATION_UNSELECTED', ANNOTATION_CLICKED: 'ANNOTATION_CLICKED',
@@ -729,6 +739,19 @@
         /** Resolves with the annotations as an XFDF document (a string). */
         exportXfdf() { return this._call('exportXfdf'); }
 
+        /** Removes every annotation, those the file came with too. Fires no events. */
+        removeAnnotationsFromPDF() { return this._call('removeAnnotationsFromPDF').then(() => undefined); }
+
+        /** startAnnotationMode(mode, { defaultColor }): picks the tool for the reader, as the toolbar does. */
+        startAnnotationMode(mode, options) {
+            if (typeof mode !== 'string') return Promise.reject(fail(ErrorCode.INVALID_ARGUMENT, 'startAnnotationMode needs the mode, such as "highlight".'));
+            const o = options === undefined || options === null ? null : plainData(options, 'The options');
+            return this._call('startAnnotationMode', o ? [mode, { defaultColor: o.defaultColor === undefined ? null : o.defaultColor }] : [mode]).then(() => undefined);
+        }
+
+        /** Goes back to the select tool. */
+        endAnnotationMode() { return this._call('endAnnotationMode').then(() => undefined); }
+
         /** Adds the annotations of an XFDF document; resolves with them. */
         importXfdf(xml) {
             if (typeof xml !== 'string') return Promise.reject(fail(ErrorCode.INVALID_ARGUMENT, 'importXfdf needs the XFDF document as a string.'));
@@ -747,6 +770,18 @@
                 if (!listenOn || listenOn.has(event.type)) safeCall(handler, event);
             }
         }
+    }
+
+    /** STATUS_API's options: { filePollFrequency (seconds, default 10, 1 to 86400), keepPolling (default false) }. */
+    function statusOptions(options) {
+        const o = options || {};
+        if (typeof o !== 'object') throw fail(ErrorCode.INVALID_ARGUMENT, 'The STATUS_API options must be an object.');
+        const seconds = o.filePollFrequency === undefined || o.filePollFrequency === null ? 10 : o.filePollFrequency;
+        if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 1 || seconds > MAX_AUTOSAVE_SECONDS) {
+            throw fail(ErrorCode.INVALID_ARGUMENT, `filePollFrequency must be a number of seconds from 1 to ${MAX_AUTOSAVE_SECONDS}.`);
+        }
+        if (o.keepPolling !== undefined && typeof o.keepPolling !== 'boolean') throw fail(ErrorCode.INVALID_ARGUMENT, 'keepPolling must be true or false.');
+        return { seconds, keepPolling: o.keepPolling === true };
     }
 
     /** The SAVE_API options as the viewer takes them. */
@@ -804,6 +839,12 @@
             this._managers = [];
             this._saveHandler = null;
             this._saveOptions = null;
+            this._profileHandler = null;
+            this._statusHandler = null;
+            this._statusOptions = null;
+            this._statusTimer = null;
+            this._statusGeneration = 0;
+            this._fileMeta = null;
             // SAVE_API calls run one after another, so an older slow save cannot finish after a newer one.
             this._saveChain = Promise.resolve();
             this._pending = new Map();
@@ -827,10 +868,23 @@
          * The handler gets { type, data }. Events stay in this page: nothing is sent anywhere.
          */
         registerCallback(type, handler, options) {
-            if (type !== CallbackType.EVENT_LISTENER && type !== CallbackType.SAVE_API) {
-                throw fail(ErrorCode.INVALID_ARGUMENT, `Unknown callback type "${type}". Use PdfViewer.View.Enum.CallbackType.EVENT_LISTENER or SAVE_API.`);
+            if (!Object.prototype.hasOwnProperty.call(CallbackType, type)) {
+                throw fail(ErrorCode.INVALID_ARGUMENT, `Unknown callback type "${type}". Use one of PdfViewer.View.Enum.CallbackType: ${Object.keys(CallbackType).join(', ')}.`);
             }
             if (typeof handler !== 'function') throw fail(ErrorCode.INVALID_ARGUMENT, 'The handler must be a function.');
+            if (type === CallbackType.GET_USER_PROFILE_API) {
+                // handler() resolves with { code: 'SUCCESS', data: { userProfile: { name, firstName, lastName, email } } }:
+                // the name becomes the author of the reader's annotations in the next file opened.
+                this._profileHandler = handler;
+                return;
+            }
+            if (type === CallbackType.STATUS_API) {
+                // handler(metaData) resolves with { code: 'SUCCESS' } or { code: 'FILE_MODIFIED', data: { modifiedBy: { name } } }.
+                this._statusHandler = handler;
+                this._statusOptions = statusOptions(options);
+                if (this._frame && this._document !== 0) this._startStatusPolling(this._document);
+                return;
+            }
             if (type === CallbackType.SAVE_API) {
                 // handler(metaData, content, options) resolves with { code: 'SUCCESS' | 'FAIL', data: { metaData } }.
                 this._saveOptions = saveOptions(options);
@@ -862,6 +916,7 @@
             const mode = checkConfig(settings);
 
             this._exitLabel = settings.exitPDFViewerType === 'RETURN' ? 'Return' : 'Close';
+            this._stopStatusPolling();
             this._emit({ type: Events.PDF_VIEWER_OPEN, data: { fileName } });
             // A previewFile still fetching its file is replaced: its fetches stop (it rejects with CLOSED).
             if (this._preparing) this._preparing.abort(fail(ErrorCode.CLOSED, 'Another file was opened before this one was ready.'));
@@ -874,9 +929,10 @@
             const signal = preparing.signal;
             const content = prepareContent(file.content, signal);
             // Both run at once: the viewer boots while the file (or its end) downloads.
-            let prepared, buffer;
+            let prepared, buffer, userName;
             try {
-                [prepared] = await Promise.all([content, ready]);
+                // The reader's name (GET_USER_PROFILE_API) is asked for at the same time.
+                [prepared, , userName] = await Promise.all([content, ready, this._userName()]);
                 if (signal.aborted) throw abortError(signal);
                 const ranged = prepared.range && this._viewerFeatures.has('range') ? prepared.range : null;
                 buffer = ranged ? (ranged.initial || new ArrayBuffer(0)) : await readWhole(prepared, signal);
@@ -901,6 +957,7 @@
                 config: settings,
                 save: this._saveOptions,
                 range: ranged ? { length: ranged.length, initialOffset: ranged.initialOffset } : null,
+                userName,
                 data: buffer,
             }, [buffer]);
             if (ranged) ranged.initial = null;
@@ -909,7 +966,66 @@
             this._searches.clear();
             this._managers = this._managers.filter(m => m._document === requestId);
             if (result && result.focus && this._frame) this._frame.focus();
+            this._fileMeta = typeof meta.id === 'string' ? { fileName, id: meta.id } : { fileName };
+            this._startStatusPolling(requestId);
             return this._viewerObject(requestId);
+        }
+
+        /** The name GET_USER_PROFILE_API gives (userProfile.name, else first and last name), or null. Its failures are passed over. */
+        async _userName() {
+            const handler = this._profileHandler;
+            if (!handler) return null;
+            let timer;
+            try {
+                const result = await Promise.race([
+                    Promise.resolve().then(() => handler()),
+                    new Promise(resolve => { timer = setTimeout(() => resolve(null), PROFILE_TIMEOUT_MS); }),
+                ]);
+                const profile = result && result.code === ApiResponseCode.SUCCESS && result.data && result.data.userProfile;
+                if (!profile || typeof profile !== 'object') return null;
+                const name = typeof profile.name === 'string' && profile.name.trim() ? profile.name
+                    : [profile.firstName, profile.lastName].filter(n => typeof n === 'string' && n.trim()).join(' ');
+                const trimmed = name.trim();
+                return trimmed ? trimmed.slice(0, MAX_USER_NAME) : null;
+            } catch {
+                return null;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        /**
+         * STATUS_API: asks the page every filePollFrequency seconds whether the file changed. On
+         * FILE_MODIFIED the viewer tells the reader (and who), and the asking stops unless keepPolling.
+         */
+        _startStatusPolling(documentId) {
+            this._stopStatusPolling();
+            const handler = this._statusHandler;
+            if (!handler || documentId === 0) return;
+            const { seconds, keepPolling } = this._statusOptions;
+            const generation = this._statusGeneration;
+            const metaData = this._fileMeta;
+            const tick = async () => {
+                this._statusTimer = null;
+                let result = null;
+                try { result = await handler({ ...metaData }); } catch { result = null; }
+                // Stopped while the handler answered: the file closed, another one opens, or polling restarted.
+                if (generation !== this._statusGeneration || this._document !== documentId) return;
+                if (result && result.code === ApiResponseCode.FILE_MODIFIED) {
+                    const by = result.data && result.data.modifiedBy;
+                    const name = by && typeof by.name === 'string' ? by.name.slice(0, MAX_USER_NAME) : null;
+                    this._call('fileModified', [name ? { name } : {}], documentId).catch(() => { });
+                    if (!keepPolling) return;
+                }
+                this._statusTimer = setTimeout(tick, seconds * 1000);
+            };
+            this._statusTimer = setTimeout(tick, seconds * 1000);
+        }
+
+        _stopStatusPolling() {
+            if (this._statusTimer !== null) clearTimeout(this._statusTimer);
+            this._statusTimer = null;
+            this._statusGeneration++;
         }
 
         /** Removes the viewer from the page. The View can show a file again afterwards. */
@@ -1051,6 +1167,7 @@
             this._preparing = null;
             if (this._range) this._range.close();
             this._range = null;
+            this._stopStatusPolling();
             if (!this._frame) return;
             if (this._lightBox) this._lightBox.close();
             else this._frame.remove();
