@@ -1132,7 +1132,7 @@ which this SDK leaves out by design), plus what the web viewer can do, available
 then a stable API. Each version below is an npm release; plans can change, and dates are not
 promised. Until 1.0 a minor version can change the API, and the changelog says how.
 
-### 0.5: foundation
+### 0.5: foundation (released December 2026)
 - Done: TypeScript types for the whole `View` API: configuration, callbacks, events, the APIs and
   the annotation JSON (see [TypeScript](#typescript)).
 - Done: tests in a real browser (Chromium) of the SDK and the viewer together: each embed mode,

@@ -44,6 +44,10 @@ to build one.
 
 ## Done recently
 
+- **Web embed SDK 0.5.0** (December 2026): [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)
+  on npm with TypeScript types for the whole API, tests in a real browser, a
+  [changelog](packages/pdfviewer-embed/CHANGELOG.md) and a rule for
+  [which SDK works with which viewer](https://ramanacr.github.io/pdf-viewer/sdk/#versions-and-compatibility).
 - **PdfEngine 1.0.0** (December 2026): the first stable release of the engine packages
   ([`PdfEngine.Vector.Skia`](https://www.nuget.org/packages/PdfEngine.Vector.Skia) and the two
   packages it brings). From 1.0.0 on, package validation blocks breaking changes until 2.0. See
