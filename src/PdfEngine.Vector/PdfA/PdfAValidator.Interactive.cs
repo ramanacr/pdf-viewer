@@ -37,7 +37,7 @@ internal sealed partial class PdfAChecker
         if (Catalog != null && _r.Resolve(Catalog["AcroForm"]) is PdfDictionary form)
         {
             if (_r.Resolve(form["NeedAppearances"]) is PdfBoolean { Value: true })
-                Fail("6.9", "6.4.1", 3, "The form asks readers to generate field appearances (NeedAppearances true).");
+                Fail("6.9", 1, "6.4.1", 3, "The form asks readers to generate field appearances (NeedAppearances true).");
             if (form.ContainsKey("XFA")) Fail("6.9", "6.4.2", 1, "The form has an XFA part.");
             if (_r.Resolve(form["Fields"]) is PdfArray fields)
                 foreach (var f in fields) if (_r.Resolve(f) is PdfDictionary field) CheckField(field, 0);
@@ -49,7 +49,7 @@ internal sealed partial class PdfAChecker
     private void CheckField(PdfDictionary field, int depth)
     {
         if (depth > 32 || !_checkedObjects.Add(field)) return;
-        if (field.ContainsKey("AA")) Fail("6.9", "6.4.1", 2, "A form field has additional actions (/AA).");
+        if (field.ContainsKey("AA")) Fail("6.6.2", "6.4.1", 2, "A form field has additional actions (/AA).");
         if (_r.Resolve(field["Kids"]) is PdfArray kids)
             foreach (var k in kids) if (_r.Resolve(k) is PdfDictionary kid) CheckField(kid, depth + 1);
     }
@@ -67,16 +67,18 @@ internal sealed partial class PdfAChecker
         if (subtype != "Popup")
         {
             long flags = _r.Resolve(annot["F"]) is PdfInteger f ? f.Value : -1;
-            if (flags < 0) Fail("6.5.3", "6.3.2", 1, $"A /{subtype} annotation has no flags (/F).", where);
+            if (flags < 0) Fail("6.5.3", 2, "6.3.2", 1, $"A /{subtype} annotation has no flags (/F).", where);
             else if ((flags & 4) == 0 || (flags & (1 | 2 | 32 | 256)) != 0)
                 Fail("6.5.3", "6.3.2", 2, $"A /{subtype} annotation is not set to print, or is hidden.", where);
         }
-        if (_part == 1 && annot["CA"] is { } ca && Num(ca) != 1) Fail("6.5.3", 3, $"A /{subtype} annotation is not opaque (/CA).", where);
-        if ((annot.ContainsKey("C") || annot.ContainsKey("IC")) && _intentSpace != "RGB ")
-            Fail("6.5.3", "6.3.3", 4, $"A /{subtype} annotation has a /C or /IC colour, which needs an RGB output intent.", where);
-        if (subtype == "Widget" && (annot.ContainsKey("A") || annot.ContainsKey("AA")))
-            Fail("6.9", "6.4.1", 1, "A widget annotation has an action (/A or /AA).", where);
-        else if (_part >= 2 && annot.ContainsKey("AA"))
+        if (_part == 1 && annot["CA"] is { } ca && Num(ca) != 1) Fail("6.5.3", 1, $"A /{subtype} annotation is not opaque (/CA).", where);
+        if (_part == 1 && (annot.ContainsKey("C") || annot.ContainsKey("IC")) && _intentSpace != "RGB ")
+            Fail("6.5.3", 3, $"A /{subtype} annotation has a /C or /IC colour, which needs an RGB output intent.", where);
+        if (subtype == "Widget" && annot.ContainsKey("A"))
+            Fail("6.6.1", 3, "6.4.1", 1, "A widget annotation has an action (/A).", where);
+        if (subtype == "Widget" && annot.ContainsKey("AA"))
+            Fail("6.6.2", 1, "6.4.1", 1, "A widget annotation has additional actions (/AA).", where);
+        else if (_part >= 2 && subtype != "Widget" && annot.ContainsKey("AA"))
             Fail(null, "6.5.2", 3, $"A /{subtype} annotation has additional actions (/AA).", where);
         if (subtype == "Widget" && annot.ContainsKey("AA") && _part == 1) { }
 
@@ -86,14 +88,16 @@ internal sealed partial class PdfAChecker
         if (subtype is "Popup" or "Link" || zeroArea) return;
         if (_r.Resolve(annot["AP"]) is not PdfDictionary ap)
         {
-            Fail(subtype == "Widget" ? "6.9" : "6.5.3", "6.3.3", 1, $"A /{subtype} annotation has no appearance (/AP).", where);
+            Fail(subtype == "Widget" ? "6.9" : "6.5.3", subtype == "Widget" ? 2 : 4, "6.3.3", 1, $"A /{subtype} annotation has no appearance (/AP).", where);
             return;
         }
-        if (ap.Count != 1 || !ap.ContainsKey("N")) Fail("6.5.3", "6.3.3", 2, $"A /{subtype} annotation's appearance has entries other than /N.", where);
+        if (ap.Count != 1 || !ap.ContainsKey("N")) Fail("6.5.3", 4, "6.3.3", 2, $"A /{subtype} annotation's appearance has entries other than /N.", where);
         var normal = _r.Resolve(ap["N"]);
         bool button = subtype == "Widget" && (FieldType(annot) == "Btn");
-        if (button ? normal is not PdfDictionary : normal is not PdfStream)
-            Fail("6.5.3", "6.3.3", 3, button ? "A button widget's normal appearance is not a dictionary of states." : $"A /{subtype} annotation's normal appearance is not a stream.", where);
+        if (button && normal is not PdfDictionary)
+            Fail("6.5.3", 5, "6.3.3", 3, "A button widget's normal appearance is not a dictionary of states.", where);
+        else if (!button && normal is not PdfStream)
+            Fail("6.5.3", 6, "6.3.3", 4, $"A /{subtype} annotation's normal appearance is not a stream.", where);
         var usage = new Usage();
         foreach (var appearance in normal is PdfDictionary states ? states.Entries.Values.Select(_r.Resolve).OfType<PdfStream>() : normal is PdfStream one ? new[] { one } : Array.Empty<PdfStream>())
             CheckXObject(WithFormSubtype(appearance), where + ", annotation appearance", usage, 1);
@@ -125,7 +129,7 @@ internal sealed partial class PdfAChecker
 
     private void CheckActions()
     {
-        if (Catalog != null && Catalog.ContainsKey("AA")) Fail("6.6.2", "6.5.2", 1, "The document catalog has additional actions (/AA).");
+        if (Catalog != null && Catalog.ContainsKey("AA")) Fail("6.6.2", 3, "6.5.2", 1, "The document catalog has additional actions (/AA).");
         if (Catalog != null && _r.Resolve(Catalog["Names"]) is PdfDictionary names && names.ContainsKey("JavaScript"))
             Fail("6.6.1", "6.5.1", 1, "The document has document-level JavaScript.");
         foreach (var (number, obj) in AllObjects())
@@ -204,18 +208,18 @@ internal sealed partial class PdfAChecker
             if (_r.Resolve(dict["AF"]) is PdfArray af) foreach (var item in af) if (item is PdfIndirectRef r) associated.Add(r.ObjectNumber);
         }
         bool nameTree = _r.Resolve(Catalog["Names"]) is PdfDictionary names && names.ContainsKey("EmbeddedFiles");
-        if (_part == 1 && (specs.Count > 0 || nameTree)) { Fail("6.1.11", 1, "The document embeds files, which PDF/A-1 does not allow."); return; }
+        if (_part == 1 && (specs.Count > 0 || nameTree)) { Fail("6.1.11", specs.Count > 0 ? 1 : 2, "The document embeds files, which PDF/A-1 does not allow."); return; }
         if (specs.Count == 0) return;
         foreach (var spec in specs)
         {
-            if (!spec.ContainsKey("F") || !spec.ContainsKey("UF")) Fail(null, _part == 2 ? "6.8" : "6.8", 2, "An embedded file's specification lacks /F or /UF.");
+            if (!spec.ContainsKey("F") || !spec.ContainsKey("UF")) Fail(null, "6.8", 2, "An embedded file's specification lacks /F or /UF.");
             if (_part == 3)
             {
-                if (spec.GetName("AFRelationship") == null) Fail(null, "6.8", 1, "An embedded file has no /AFRelationship.");
-                else if (!associated.Contains(specNumbers[specs.IndexOf(spec)])) Fail(null, "6.8", 2, "An embedded file is not associated with the document or a part of it (no /AF refers to it).");
+                if (spec.GetName("AFRelationship") == null) Fail(null, "6.8", 3, "An embedded file has no /AFRelationship.");
+                else if (!associated.Contains(specNumbers[specs.IndexOf(spec)])) Fail(null, "6.8", 4, "An embedded file is not associated with the document or a part of it (no /AF refers to it).");
                 if (_r.Resolve((_r.Resolve(spec["EF"]) as PdfDictionary)?["F"]) is PdfStream file)
                 {
-                    if (file.Dictionary.GetName("Subtype") == null) Fail(null, "6.8", 3, "An embedded file has no MIME type (/Subtype).");
+                    if (file.Dictionary.GetName("Subtype") == null) Fail(null, "6.8", 1, "An embedded file has no MIME type (/Subtype).");
                     if (_r.Resolve(file.Dictionary["Params"]) is not PdfDictionary p || p["ModDate"] == null) Fail(null, "6.8", 4, "An embedded file has no modification date.");
                 }
             }
@@ -223,7 +227,7 @@ internal sealed partial class PdfAChecker
             {
                 // PDF/A-2: embedded files are themselves PDF/A files; their content is checked by claiming it.
                 if (_r.Resolve((_r.Resolve(spec["EF"]) as PdfDictionary)?["F"]) is PdfStream file && Decode(file) is { } data && !(data.Length > 5 && data[0] == '%' && data[1] == 'P' && data[2] == 'D' && data[3] == 'F'))
-                    Fail(null, "6.8", 1, "An embedded file is not a PDF (PDF/A-2 embeds only PDF/A files).");
+                    Fail(null, "6.8", 5, "An embedded file is not a PDF (PDF/A-2 embeds only PDF/A files).");
             }
         }
     }

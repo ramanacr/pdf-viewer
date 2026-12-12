@@ -54,13 +54,13 @@ internal sealed partial class PdfAChecker
         if (Linearized() && RawTrailers().FirstOrDefault() is { } firstPage && RawTrailers().Count > 1)
         {
             var main = RawTrailers()[^1];
-            if (!IsFileId(firstPage["ID"])) Fail("6.1.3", 2, "The first-page trailer of the linearized file has no file identifier.");
+            if (!IsFileId(firstPage["ID"])) Fail("6.1.3", 1, "The first-page trailer of the linearized file has no file identifier.");
             else if (main["ID"] != null && (!IsFileId(main["ID"]) || !SameIds(firstPage["ID"], main["ID"])))
-                Fail("6.1.3", 4, "The first-page and main trailers of the linearized file have different file identifiers.");
+                Fail("6.1.3", 4, "6.1.3", 1, "The first-page and main trailers of the linearized file have different file identifiers.");
         }
         else if (!IsFileId(last["ID"])) Fail("6.1.3", 1, "The trailer has no valid file identifier (/ID with two non-empty strings).");
         if (Trailer.ContainsKey("Encrypt") || last.ContainsKey("Encrypt"))
-            Fail("6.1.3", _part == 1 ? 2 : 2, "The document is encrypted (the trailer has /Encrypt).");
+            Fail("6.1.3", 2, "The document is encrypted (the trailer has /Encrypt).");
         int eof = LastIndexOf("%%EOF");
         if (eof < 0) Fail("6.1.3", 3, "The file does not end with %%EOF.");
         else
@@ -78,7 +78,7 @@ internal sealed partial class PdfAChecker
             int eols = 0;
             while (p < _file.Length && IsEol(_file[p])) { eols++; p++; }
             bool single = eols == 1 || (eols == 2 && _file[xref + 4] == '\r' && _file[xref + 5] == '\n');
-            if (!single) Fail("6.1.4", 1, "The xref keyword and the subsection header are not separated by a single EOL.", $"offset {xref}");
+            if (!single) Fail("6.1.4", 2, "The xref keyword and the subsection header are not separated by a single EOL.", $"offset {xref}");
             CheckXrefSubsections(p, xref);
         }
         if (_part == 1 && AllObjects().Any(o => o.Object is PdfStream { } st && st.Dictionary.GetName("Type") is "XRef" or "ObjStm"))
@@ -102,7 +102,7 @@ internal sealed partial class PdfAChecker
             else if (System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*\d+\s+\d+\s*$"))
             {
                 if (!System.Text.RegularExpressions.Regex.IsMatch(line, @"^\d+ \d+$"))
-                    Fail("6.1.4", 2, "An xref subsection header's numbers are not separated by a single space.", $"offset {xref}");
+                    Fail("6.1.4", 1, "An xref subsection header's numbers are not separated by a single space.", $"offset {xref}");
             }
             else if (line.Trim().Length > 0) break;
             p = e;
@@ -230,8 +230,8 @@ internal sealed partial class PdfAChecker
             }
             if (c == 'e' && At(i, "endobj"))
             {
-                if (!IsEol(_file[i - 1])) Fail("6.1.8", "6.1.9", 2, "The endobj keyword is not preceded by an end of line.", Ref(number));
-                if (i + 6 < limit && !IsEol(_file[i + 6])) Fail("6.1.8", "6.1.9", 3, "The endobj keyword is not followed by an end of line.", Ref(number));
+                if (!IsEol(_file[i - 1])) Fail("6.1.8", "6.1.9", 1, "The endobj keyword is not preceded by an end of line.", Ref(number));
+                if (i + 6 < limit && !IsEol(_file[i + 6])) Fail("6.1.8", "6.1.9", 1, "The endobj keyword is not followed by an end of line.", Ref(number));
                 return;
             }
             if (c == 'o' && At(i, " obj") ) return;
@@ -389,7 +389,7 @@ internal sealed partial class PdfAChecker
         foreach (var filter in Filters(d))
         {
             if (filter is "LZWDecode" or "LZW") Fail("6.1.10", "6.1.7.2", 1, "A stream uses the LZW filter.", Ref(number));
-            if (filter == "Crypt" && _part >= 2) Fail(null, "6.1.7.2", 2, "A stream uses a Crypt filter.", Ref(number));
+            if (filter == "Crypt" && _part >= 2) Fail(null, "6.1.7.2", 1, "A stream uses a Crypt filter.", Ref(number));
             if (_part >= 2 && filter is not ("ASCIIHexDecode" or "ASCII85Decode" or "FlateDecode" or "RunLengthDecode" or "CCITTFaxDecode" or "JBIG2Decode" or "DCTDecode" or "JPXDecode" or "Crypt" or "LZWDecode"))
                 Fail(null, "6.1.7.2", 1, $"A stream uses the non-standard filter /{filter}.", Ref(number));
         }
@@ -397,16 +397,16 @@ internal sealed partial class PdfAChecker
         if (s.CachedRawBytes.HasValue || start <= 0 || start > _file.Length) return;
         // "stream" then CRLF or LF (a lone CR is not allowed).
         bool lf = start >= 7 && _file[start - 1] == '\n' && (At(start - 7, "stream") || (_file[start - 2] == '\r' && At(start - 8, "stream")));
-        if (!lf) Fail(c1, c2, 1, "The stream keyword is not followed by CRLF or LF.", Ref(number));
-        if (_r.Resolve(d["Length"]) is not PdfInteger { Value: >= 0 } len) { Fail(c1, c2, 2, "A stream has no valid /Length.", Ref(number)); return; }
+        if (!lf) Fail(c1, c2, 2, "The stream keyword is not followed by CRLF or LF.", Ref(number));
+        if (_r.Resolve(d["Length"]) is not PdfInteger { Value: >= 0 } len) { Fail(c1, c2, 1, "A stream has no valid /Length.", Ref(number)); return; }
         long end = start + len.Value;
-        if (end > _file.Length) { Fail(c1, c2, 2, "A stream's /Length runs past the end of the file.", Ref(number)); return; }
+        if (end > _file.Length) { Fail(c1, c2, 1, "A stream's /Length runs past the end of the file.", Ref(number)); return; }
         bool closed = At(end, "\r\nendstream") || At(end, "\nendstream") || At(end, "\rendstream");
         if (!closed)
         {
             // Either the length is wrong, or endstream is not on its own line.
-            if (At(end, "endstream")) Fail(c1, c2, 1, "The endstream keyword is not preceded by an end of line.", Ref(number));
-            else Fail(c1, c2, 2, "A stream's /Length does not match its data.", Ref(number));
+            if (At(end, "endstream")) Fail(c1, c2, 2, "The endstream keyword is not preceded by an end of line.", Ref(number));
+            else Fail(c1, c2, 1, "A stream's /Length does not match its data.", Ref(number));
         }
     }
 
@@ -443,12 +443,12 @@ internal sealed partial class PdfAChecker
                 break;
             case PdfArray a:
                 if (!seen.Add(a)) return;
-                if (_part == 1 && a.Count > 8191) Fail("6.1.12", 4, $"An array has {a.Count} elements.", Ref(owner));
+                if (_part == 1 && a.Count > 8191) Fail("6.1.12", 5, $"An array has {a.Count} elements.", Ref(owner));
                 foreach (var item in a) VisitValue(item, owner, depth + 1, seen);
                 break;
             case PdfDictionary dict:
                 if (!seen.Add(dict)) return;
-                if (_part == 1 && dict.Count > 4095) Fail("6.1.12", 5, $"A dictionary has {dict.Count} entries.", Ref(owner));
+                if (_part == 1 && dict.Count > 4095) Fail("6.1.12", 6, $"A dictionary has {dict.Count} entries.", Ref(owner));
                 foreach (var (key, value) in dict.Entries)
                 {
                     CheckName(key, owner);
