@@ -28,7 +28,11 @@ internal sealed partial class PdfAChecker
             string where = $"page {page.PageNumber}";
             if (_r.Resolve(page.Dictionary["Annots"]) is not PdfArray annots) continue;
             foreach (var item in annots)
-                if (_r.Resolve(item) is PdfDictionary annot) CheckAnnotation(annot, where);
+                if (_r.Resolve(item) is PdfDictionary annot)
+                {
+                    if (_part == 4) CheckAnnotation4(annot, where);
+                    else CheckAnnotation(annot, where);
+                }
         }
         if (Catalog != null && _r.Resolve(Catalog["AcroForm"]) is PdfDictionary form)
         {
@@ -188,6 +192,7 @@ internal sealed partial class PdfAChecker
     private void CheckEmbeddedFiles()
     {
         if (Catalog == null) return;
+        if (_part == 4) { CheckEmbeddedFiles4(); return; }
         var specs = new List<PdfDictionary>();
         var specNumbers = new List<int>();
         var associated = new HashSet<int>();
@@ -226,6 +231,12 @@ internal sealed partial class PdfAChecker
     private void CheckPermissions()
     {
         if (_part == 1 || Catalog == null || _r.Resolve(Catalog["Perms"]) is not PdfDictionary perms) return;
+        if (_part == 4)
+        {
+            foreach (var key in perms.Entries.Keys)
+                if (key != "DocMDP") Fail4("6.1.11", 1, $"The permissions dictionary has /{key}; PDF/A-4 allows only /DocMDP.");
+            return;
+        }
         foreach (var key in perms.Entries.Keys)
             if (key is not ("UR3" or "DocMDP")) Fail(null, "6.1.12", 1, $"The permissions dictionary has /{key}; only /UR3 and /DocMDP are allowed.");
     }

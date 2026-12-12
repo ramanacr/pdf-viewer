@@ -28,10 +28,13 @@ internal sealed partial class PdfAChecker
         int lineEnd = 0;
         while (lineEnd < _file.Length && !IsEol(_file[lineEnd])) lineEnd++;
         string headerLine = Encoding.Latin1.GetString(_file, 0, Math.Min(lineEnd, 64));
-        bool header = _part == 1
-            ? System.Text.RegularExpressions.Regex.IsMatch(headerLine, @"^%PDF-\d\.\d$")
-            : System.Text.RegularExpressions.Regex.IsMatch(headerLine, @"^%PDF-1\.[0-7]$");
-        if (!header) Fail("6.1.2", 1, $"The file header \"{Short(headerLine)}\" is not %PDF-1.n on a line of its own.");
+        bool header = _part switch
+        {
+            1 => System.Text.RegularExpressions.Regex.IsMatch(headerLine, @"^%PDF-\d\.\d$"),
+            4 => System.Text.RegularExpressions.Regex.IsMatch(headerLine, @"^%PDF-2\.\d$"),
+            _ => System.Text.RegularExpressions.Regex.IsMatch(headerLine, @"^%PDF-1\.[0-7]$"),
+        };
+        if (!header) Fail("6.1.2", 1, $"The file header \"{Short(headerLine)}\" is not %PDF-{(_part == 4 ? 2 : 1)}.n on a line of its own.");
         int line = lineEnd;
         if (line < _file.Length && _file[line] == '\r') line++;
         if (line < _file.Length && _file[line] == '\n') line++;

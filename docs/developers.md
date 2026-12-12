@@ -161,6 +161,10 @@ Minor versions only add API. See the [roadmap](../ROADMAP.md#engine-packages-1x)
   (`PdfEngine.Vector.Export`) write reflowable XHTML from the same reading as the export to Word:
   headings, paragraphs, lists, tables, images and web links. The HTML is one file with its images
   inside; the EPUB 3 book has a chapter for each top-level heading and a navigation document.
+- **PDF/A-4.** `PdfAValidator` and `PdfAConverter` take `PdfAFlavor.A4` and `PdfAFlavor.A4f`
+  (ISO 19005-4:2020, new `PdfAConformance.F`). Issues use the PDF/A-4 clause numbers. The converter
+  writes a PDF 2.0 file without document information, identified with `pdfaid:part` 4 and
+  `pdfaid:rev` 2020. PDF/A-4f keeps embedded files and associates them with the document.
 
 ## Changes in 1.0
 
