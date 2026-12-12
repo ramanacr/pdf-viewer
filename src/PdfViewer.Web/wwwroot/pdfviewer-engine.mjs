@@ -15,7 +15,7 @@
 // JavaScript, sends no telemetry, and fetches nothing but the document the host names and the
 // engine's own files (the runtime and the bundled fonts) from baseUrl.
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const MAX_FILE_BYTES = 512 * 1024 * 1024;
 const START_TIMEOUT_MS = 60000;
 const CALL_TIMEOUT_MS = { docOpen: 60000, docRender: 60000, docText: 60000, docClose: 10000 };
