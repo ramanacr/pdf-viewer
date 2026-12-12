@@ -7,14 +7,14 @@
 //   VIEWER_ROOT=publish/web/wwwroot node --test tests/sdk/e2e/*.e2e.mjs
 //
 // Needs the playwright package (and its Chromium). Without VIEWER_ROOT the tests are skipped.
-// The PDFs are written by docs/sdk/examples/sample-pdf.js in the host page: no PDF is committed.
+// The PDFs are written by docs/sdk/examples/sample-pdf.js in the host page, apart from one small
+// encrypted file written for these tests (LOCKED_PDF). No third-party PDF is committed.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
@@ -104,55 +104,26 @@ async function withPage(fn) {
 }
 
 /**
- * A one-page PDF encrypted with the standard security handler (RC4, 40-bit key, revision 2), its
- * user password `password`; `allowPrint` false takes printing out of its permissions. Written
- * here, so no encrypted file is committed. Returned as base64, for the host page to decode.
+ * A one-page PDF ("Locked report"), written for this test: encrypted with the standard security
+ * handler (RC4, 40-bit key, revision 2), user password 'open sesame', and printing taken out of
+ * its permissions (/P -8). Kept as base64 rather than built here, because building it means the
+ * MD5 of a password that revision 2 calls for. Not a third-party file.
  */
-function encryptedPdf(password, { allowPrint = true } = {}) {
-    const PAD = Buffer.from('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A', 'hex');
-    const pad = text => Buffer.concat([Buffer.from(text, 'latin1'), PAD]).subarray(0, 32);
-    const md5 = (...parts) => createHash('md5').update(Buffer.concat(parts)).digest();
-    const rc4 = (key, data) => {
-        const S = [...Array(256).keys()];
-        for (let i = 0, j = 0; i < 256; i++) { j = (j + S[i] + key[i % key.length]) & 255; [S[i], S[j]] = [S[j], S[i]]; }
-        const out = Buffer.alloc(data.length);
-        for (let k = 0, i = 0, j = 0; k < data.length; k++) {
-            i = (i + 1) & 255; j = (j + S[i]) & 255; [S[i], S[j]] = [S[j], S[i]];
-            out[k] = data[k] ^ S[(S[i] + S[j]) & 255];
-        }
-        return out;
-    };
-    const O = rc4(md5(pad(`owner ${password}`)).subarray(0, 5), pad(password));
-    const P = allowPrint ? -4 : -4 & ~4;          // bit 3: print
-    const p = Buffer.alloc(4); p.writeInt32LE(P);
-    const id = Buffer.alloc(16, 0x5a);
-    const key = md5(pad(password), O, p, id).subarray(0, 5);
-    const U = rc4(key, PAD);
-    const text = Buffer.from('BT /F1 24 Tf 72 700 Td (Locked report) Tj ET\n', 'latin1');
-    const content = rc4(md5(key, Buffer.from([5, 0, 0, 0, 0])).subarray(0, 10), text);   // object 5, generation 0
-    const objects = [
-        Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
-        Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
-        Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>'),
-        Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
-        Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from('\nendstream')]),
-        Buffer.from(`<< /Filter /Standard /V 1 /R 2 /O <${O.toString('hex')}> /U <${U.toString('hex')}> /P ${P} >>`),
-    ];
-    const parts = [Buffer.from('%PDF-1.4\n')];
-    let length = parts[0].length;
-    const offsets = objects.map((body, i) => {
-        const at = length;
-        const chunk = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), body, Buffer.from('\nendobj\n')]);
-        parts.push(chunk);
-        length += chunk.length;
-        return at;
-    });
-    let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-    for (const at of offsets) tail += `${String(at).padStart(10, '0')} 00000 n \n`;
-    tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 6 0 R /ID [<${id.toString('hex')}> <${id.toString('hex')}>] >>\nstartxref\n${length}\n%%EOF\n`;
-    parts.push(Buffer.from(tail));
-    return Buffer.concat(parts).toString('base64');
-}
+const LOCKED_PDF = [
+    'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5',
+    'cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVu',
+    'dCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAv',
+    'Q29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9u',
+    'dCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNDUgPj4Kc3RyZWFtCgn6hzAlYPa/9tJBRKyC4NnS',
+    'zFzzAFDe2Nkc5dd3RW6TxKjsqfySZXMpXu7WlQplbmRzdHJlYW0KZW5kb2JqCjYgMCBvYmoKPDwgL0ZpbHRlciAvU3RhbmRh',
+    'cmQgL1YgMSAvUiAyIC9PIDxkNjg0ZTEzZDU5NTA4NGRhMzFjMGJjNGFiNjFkYjM3ZDc0Y2I5Mzg4MzA0YTVhNWUwZGNiMzQ3',
+    'MWY1YTYwMjgzPiAvVSA8OGVkMWNiMTgzY2FlYzk3ZDA2NmFjYzNkNGUyYWJhZjlhYzM3ZTRiNTEzMjBmYTM4MmU5M2EzMjk0',
+    'ZTE4ZTJjOT4gL1AgLTggPj4KZW5kb2JqCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBu',
+    'IAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzEx',
+    'IDAwMDAwIG4gCjAwMDAwMDA0MDYgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA3IC9Sb290IDEgMCBSIC9FbmNyeXB0IDYg',
+    'MCBSIC9JRCBbPDVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhPiA8NWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1',
+    'YTVhNWE+XSA+PgpzdGFydHhyZWYKNjAxCiUlRU9GCg==',
+].join('');
 
 /** Runs `body`, the source of an async function body written in this file, in the host page. */
 const run = (page, body) => page.evaluate(`(async () => { ${body} })()`);
@@ -707,9 +678,9 @@ test('0.8 commands: undo and redo, download, theme and night pages, the side pan
         // A password given by the page opens an encrypted file without asking the reader; a wrong one rejects.
         const locked = await run(page, `
             const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
-            const wrong = await view.previewFile({ content: { arrayBuffer: bytes('${encryptedPdf('open sesame', { allowPrint: false })}') }, metaData: { password: 'nope' } },
+            const wrong = await view.previewFile({ content: { arrayBuffer: bytes('${LOCKED_PDF}') }, metaData: { password: 'nope' } },
                 { embedMode: 'SIZED_CONTAINER' }).then(() => 'resolved', e => e.code);
-            const opened = await view.previewFile({ content: { arrayBuffer: bytes('${encryptedPdf('open sesame', { allowPrint: false })}') }, metaData: { fileName: 'locked.pdf', password: 'open sesame' } },
+            const opened = await view.previewFile({ content: { arrayBuffer: bytes('${LOCKED_PDF}') }, metaData: { fileName: 'locked.pdf', password: 'open sesame' } },
                 { embedMode: 'SIZED_CONTAINER' });
             const a = await opened.getAPIs();
             return { wrong, pages: (await a.getPDFMetadata()).numPages, print: await a.print().then(() => 'resolved', e => e.code),
