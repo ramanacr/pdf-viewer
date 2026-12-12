@@ -917,8 +917,25 @@
                 setZoomLevel: level => call('setZoomLevel', [level]),
                 getZoomLimits: () => call('getZoomLimits'),
             });
+            const bookmarks = Object.freeze({
+                getBookmarks: () => call('getBookmarks'),
+                openBookmark: id => call('openBookmark', [id]),
+            });
+            const attachments = Object.freeze({
+                getAttachments: () => call('getAttachments').then(list => list.map(a => ({
+                    ...a,
+                    created: a.created ? new Date(a.created) : null,
+                    modified: a.modified ? new Date(a.modified) : null,
+                }))),
+                getAttachmentBuffer: name => call('getAttachmentBuffer', [name]).then(buffer => ({ buffer: new Int8Array(buffer) })),
+            });
             const apis = Object.freeze({
                 getPDFMetadata: () => call('getPDFMetadata'),
+                getPageZoom: pageNumber => call('getPageZoom', [pageNumber]),
+                enableTextSelection: enabled => call('enableTextSelection', [enabled]),
+                clearPageSelection: pageNumber => call('clearPageSelection', [pageNumber]),
+                getBookmarkAPIs: () => bookmarks,
+                getAttachmentAPIs: () => attachments,
                 getCurrentPage: () => call('getCurrentPage'),
                 gotoLocation: (pageNumber, x, y) => call('gotoLocation', [pageNumber, x === undefined ? 0 : x, y === undefined ? 0 : y]),
                 getSelectedContent: () => call('getSelectedContent'),
@@ -1130,7 +1147,8 @@
                     const pending = this._pending.get(m.requestId);
                     if (!pending) break;
                     this._pending.delete(m.requestId);
-                    if (m.ok) pending.resolve(m.value === undefined ? null : m.value);
+                    // A reply with bytes beside it (getAttachmentBuffer) resolves with the bytes.
+                    if (m.ok) pending.resolve(m.data instanceof ArrayBuffer ? m.data : m.value === undefined ? null : m.value);
                     else pending.reject(fail(m.error && typeof m.error.code === 'string' ? m.error.code : ErrorCode.VIEWER_LOAD_FAILED,
                         m.error && typeof m.error.message === 'string' ? m.error.message : 'The viewer failed.'));
                     break;

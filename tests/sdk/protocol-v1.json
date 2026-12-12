@@ -4,10 +4,12 @@
   "toViewer": ["call", "open", "range"],
   "toHost": ["close", "event", "fetchRange", "ready", "response", "save", "scroll", "search", "size"],
   "methods": [
-    "addAnnotations", "addCustomStamp", "deleteAnnotations", "exportXfdf", "getAnnotationManager",
-    "getAnnotations", "getCurrentPage", "getPDFMetadata", "getSelectedContent", "getZoomLimits",
-    "gotoLocation", "importXfdf", "saveResult", "search", "searchClear", "searchNext",
-    "searchPrevious", "selectAnnotation", "setAnnotationConfig", "setSaveOptions", "setZoomLevel",
+    "addAnnotations", "addCustomStamp", "clearPageSelection", "deleteAnnotations",
+    "enableTextSelection", "exportXfdf", "getAnnotationManager", "getAnnotations",
+    "getAttachmentBuffer", "getAttachments", "getBookmarks", "getCurrentPage", "getPDFMetadata",
+    "getPageZoom", "getSelectedContent", "getZoomLimits", "gotoLocation", "importXfdf",
+    "openBookmark", "saveResult", "search", "searchClear", "searchNext", "searchPrevious",
+    "selectAnnotation", "setAnnotationConfig", "setSaveOptions", "setZoomLevel",
     "unselectAnnotation", "updateAnnotation", "zoomIn", "zoomOut"
   ],
   "events": [

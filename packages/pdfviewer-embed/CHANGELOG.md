@@ -9,6 +9,21 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
+## Unreleased
+
+### Added
+- `getPageZoom(pageNumber)`, `enableTextSelection(enabled)` and `clearPageSelection(pageNumber)`
+  on the APIs. Turning text selection off also hides the text markup tools, as in Adobe's API.
+- `getBookmarkAPIs()`: `getBookmarks()` lists the outline with ids, `openBookmark(id)` goes to an
+  entry.
+- `getAttachmentAPIs()`: `getAttachments()` lists the embedded files and file attachment
+  annotations, `getAttachmentBuffer(name)` reads one as `{ buffer: Int8Array }`.
+- Viewer: the methods above (protocol 1, additive), and reading attachments in the web viewer.
+
+### Changed
+- Docs and types: `gotoLocation` no longer claims Adobe counts from the bottom-left (Adobe does
+  not document its origin). Behaviour is unchanged.
+
 ## 0.5.0 (2026-12-11)
 
 ### Added

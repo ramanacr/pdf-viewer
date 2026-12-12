@@ -427,8 +427,13 @@ Every method returns a Promise.
 | --- | --- |
 | `getPDFMetadata()` | `{ numPages, pdfTitle, author, subject, keywords, creator, producer, creationDate, modDate, pdfVersion, isEncrypted, isTagged, canCopy, canPrint, wasRepaired, isSigned, certificationLevel, fileSize, fileName, id }`. Dates are `"YYYY-MM-DDTHH:mm:ss"` as written in the file, or `null`. `isSigned` is `true` when the file has a signed signature field or a certification signature; `certificationLevel` is the certification signature's DocMDP level (1, 2 or 3), or `null`. See [signed and certified files](#signed-and-certified-files). |
 | `getCurrentPage()` | The page number. |
-| `gotoLocation(pageNumber, x, y)` | Scrolls the point (x, y) of the page to the top-left of the view. **x and y are PDF points from the top-left corner of the page as shown** (Adobe's are from the bottom-left). Both default to 0. |
+| `gotoLocation(pageNumber, x, y)` | Scrolls the point (x, y) of the page to the top-left of the view. **x and y are PDF points from the top-left corner of the page as shown.** Adobe does not document its origin; if you port code that assumed the bottom-left, use `pageHeight - y`. Both default to 0. |
+| `getPageZoom(pageNumber)` | The zoom of that page (all pages share one zoom, so this is the view's zoom). Rejects with `INVALID_ARGUMENT` for a page the document does not have. |
 | `getSelectedContent()` | `{ type: 'text', data }`: the selected text, `''` when none. Rejects with `NOT_ALLOWED` when the document forbids copying (see [Copy protection](#copy-protection)). |
+| `enableTextSelection(enabled)` | `false` clears the selection and stops the reader selecting text (dragging, Ctrl+A); like Adobe, it also hides the highlight, underline and strikeout tools. `true` turns it back on. On by default. |
+| `clearPageSelection(pageNumber)` | Clears the selection when it is on that page. |
+| `getBookmarkAPIs()` | `{ getBookmarks(), openBookmark(id) }`; see [Bookmarks and attachments](#bookmarks-and-attachments). |
+| `getAttachmentAPIs()` | `{ getAttachments(), getAttachmentBuffer(name) }`; see [Bookmarks and attachments](#bookmarks-and-attachments). |
 | `getZoomAPIs()` | `{ zoomIn(), zoomOut(), setZoomLevel(level), getZoomLimits() }`. The first three resolve with the new zoom; the limits are `{ minZoom: 0.1, maxZoom: 8 }`. |
 | `search(term)` | Needs `enableSearchAPIs: true`. Resolves with a search object: `onResultsUpdate(callback)`, `next()`, `previous()`, `clear()`. Works in documents that forbid copying too (see [Copy protection](#copy-protection)). |
 
@@ -439,6 +444,30 @@ methods then reject with `SEARCH_ENDED`.
 
 A viewer object belongs to one document. After `previewFile` shows another file, its methods
 reject with `NO_DOCUMENT`.
+
+### Bookmarks and attachments
+
+```js
+const bookmarks = await apis.getBookmarkAPIs();
+const list = await bookmarks.getBookmarks();
+// [{ id: 1, title: 'Quarterly report', pageNumber: 1, children: [] }, ...]
+await bookmarks.openBookmark(list[0].id);   // true, or false when it has no page in this file
+
+const attachments = await apis.getAttachmentAPIs();
+const files = await attachments.getAttachments();
+// [{ name: 'sales.csv', description, mimeType: 'text/csv', created, modified, size, pageNumber }]
+const { buffer } = await attachments.getAttachmentBuffer('sales.csv');   // an Int8Array
+```
+
+- Bookmark ids number the outline depth first from 1, so they stay the same while the file is
+  open. `pageNumber` is `null` for an entry that points nowhere in the file (a web link, a broken
+  target).
+- Attachments are the document's embedded files and its file attachment annotations.
+  `pageNumber` is the page of an annotation, `null` for a document-level file. `created` and
+  `modified` are `Date`s, or `null` when the file does not say. `size` is in bytes, or `null`.
+- `getAttachmentBuffer(name)` takes the first attachment of that name and rejects with
+  `INVALID_ARGUMENT` when there is none. It reads the file for every call: keep the buffer if you
+  need it twice.
 
 ### Error codes
 
@@ -1142,18 +1171,17 @@ promised. Until 1.0 a minor version can change the API, and the changelog says h
   [versions and compatibility](#versions-and-compatibility)).
 
 ### 0.6: the rest of the Adobe PDF Embed API
-- APIs: `getPageZoom`, `enableTextSelection`, bookmarks (list them, go to one) and file
-  attachments (list them, download one).
-- `gotoLocation` with Adobe's coordinates (from the bottom left of the page). Today's coordinates
-  from the top left stay available behind an option until 1.0.
-- Events: `PAGE_CLICK`, `HYPERLINK_OPEN`, `BOOKMARK_ITEM_CLICK`, `PAGES_IN_VIEW_CHANGE`,
-  `PDF_VIEWER_OPEN` and `PDF_VIEWER_CLOSE`, `CURRENT_ACTIVE_TOOL`, `ANNOTATION_MODE_STARTED` and
-  `ANNOTATION_MODE_ENDED`, `ANNOTATION_COMMENT_ADDED`.
+Names as Adobe documents them; undocumented ones are left out.
+- APIs (done): `getPageZoom`, `enableTextSelection`, `clearPageSelection`, `getBookmarkAPIs`
+  (list the outline, go to an entry) and `getAttachmentAPIs` (list the files, read one).
+- Events: `PREVIEW_PAGE_CLICK`, `HYPERLINK_OPEN`, `BOOKMARK_ITEM_CLICK`, `PAGES_IN_VIEW_CHANGE`,
+  `CURRENT_ACTIVE_PAGE`, `PDF_VIEWER_OPEN`, `PDF_VIEWER_CLOSE` and `PDF_VIEWER_READY`,
+  `APP_RENDERING_START`, `ANNOTATION_MODE_STARTED`, `ANNOTATION_MODE_ENDED` and
+  `ANNOTATION_COUNT`; the `enableFilePreviewEvents` and `listenOn` options.
 - Callbacks: `GET_USER_PROFILE_API` and `STATUS_API`.
 - Annotation manager: `removeAnnotationsFromPDF`, `startAnnotationMode` and
   `endAnnotationMode`; `setConfig` with the tools to show and their default colours.
-- Configuration: `showPageControls`, `dockPageControls`, `showDisabledSaveButton`, and the
-  `CONTINUOUS` and `SINGLE_PAGE` view modes.
+- Configuration: `showDisabledSaveButton`, and the `CONTINUOUS` and `SINGLE_PAGE` view modes.
 
 ### 0.7: forms and their data
 - Read and set field values from your page, and reset the form.

@@ -38,6 +38,17 @@ export async function docsExamples(): Promise<void> {
 
     const apis = await viewer.getAPIs();
     const meta = await apis.getPDFMetadata();
+    const pageZoom: number = await apis.getPageZoom(1);
+    await apis.enableTextSelection(false);
+    await apis.clearPageSelection(1);
+    const [first] = await apis.getBookmarkAPIs().getBookmarks();
+    const opened: boolean = first ? await apis.getBookmarkAPIs().openBookmark(first.id) : false;
+    const childTitles: string[] = first ? first.children.map(c => c.title) : [];
+    const files = await apis.getAttachmentAPIs().getAttachments();
+    const modified: Date | null = files[0]?.modified ?? null;
+    const { buffer } = await apis.getAttachmentAPIs().getAttachmentBuffer('data.csv');
+    const firstByte: number | undefined = buffer[0];
+    void pageZoom; void opened; void childTitles; void modified; void firstByte;
     const pages: number = meta.numPages;
     const level: 1 | 2 | 3 | null = meta.certificationLevel;
     void pages; void level;
@@ -71,6 +82,12 @@ export async function docsExamples(): Promise<void> {
 
     const doc = await createEngine().open('/files/report.pdf');
     void doc.pageCount;
+}
+
+export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>>): Promise<void> {
+    const apis = await viewer.getAPIs();
+    // @ts-expect-error a bookmark is opened by its id, a number
+    void apis.getBookmarkAPIs().openBookmark('Chapter 1');
 }
 
 export function misuse(view: View): void {

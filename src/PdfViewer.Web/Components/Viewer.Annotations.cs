@@ -336,6 +336,7 @@ public sealed partial class Viewer
     private void SetTool(Tool tool)
     {
         if (!CanEditAnnotations) return;
+        if (IsMarkupTool(tool) && !_textSelectionEnabled) return;
         // A markup tool on selected text marks it at once, as Acrobat does.
         if (IsMarkupTool(tool) && _selection is { IsEmpty: false })
         {

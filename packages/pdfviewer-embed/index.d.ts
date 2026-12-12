@@ -266,13 +266,56 @@ export interface ZoomAPIs {
     getZoomLimits(): Promise<{ minZoom: number; maxZoom: number }>;
 }
 
+/** One entry of the document outline. */
+export interface Bookmark {
+    /** Its place in the outline, depth first, from 1: what openBookmark takes. */
+    id: number;
+    title: string;
+    /** The page it goes to; null when it goes nowhere in this document. */
+    pageNumber: number | null;
+    children: Bookmark[];
+}
+
+export interface BookmarkAPIs {
+    getBookmarks(): Promise<Bookmark[]>;
+    /** Resolves false when there is no such bookmark, or it goes nowhere in this document. */
+    openBookmark(id: number): Promise<boolean>;
+}
+
+/** A file embedded in the document. Name and description are the document's text. */
+export interface Attachment {
+    name: string;
+    description: string | null;
+    mimeType: string | null;
+    created: Date | null;
+    modified: Date | null;
+    /** Bytes; null when the data cannot be decoded. */
+    size: number | null;
+    /** For a file attachment annotation: its page. Null for the document's embedded files list. */
+    pageNumber: number | null;
+}
+
+export interface AttachmentAPIs {
+    getAttachments(): Promise<Attachment[]>;
+    /** The first attachment of that name; rejects with INVALID_ARGUMENT when there is none. */
+    getAttachmentBuffer(name: string): Promise<{ buffer: Int8Array }>;
+}
+
 export interface ViewerAPIs {
     getPDFMetadata(): Promise<PDFMetadata>;
     getCurrentPage(): Promise<number>;
-    /** x and y are PDF points from the top-left of the page as shown (Adobe's are from the bottom-left). */
+    /** x and y are PDF points from the top-left of the page as shown. */
     gotoLocation(pageNumber: number, x?: number, y?: number): Promise<void>;
     getSelectedContent(): Promise<{ type: 'text'; data: string }>;
     getZoomAPIs(): ZoomAPIs;
+    /** The zoom of a page (every page has the same zoom: 1 is 100%). */
+    getPageZoom(pageNumber: number): Promise<number>;
+    /** false clears the selection and turns off selecting text and the text markup tools. */
+    enableTextSelection(enabled: boolean): Promise<void>;
+    /** Clears the selection when it is on that page. */
+    clearPageSelection(pageNumber: number): Promise<void>;
+    getBookmarkAPIs(): BookmarkAPIs;
+    getAttachmentAPIs(): AttachmentAPIs;
     /** Needs enableSearchAPIs: true. */
     search(term: string): Promise<SearchObject>;
 }

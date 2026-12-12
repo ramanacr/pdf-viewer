@@ -241,6 +241,7 @@
             <div class="group" role="group" aria-label="Tools">
                 @foreach (var (tool, icon, label) in ToolButtons)
                 {
+                    if (IsMarkupTool(tool) && !_textSelectionEnabled) continue;
                     var t = tool;
                     <button type="button" class="icon-button" title="@label" aria-label="@label" aria-pressed="@(_tool == t || t == Tool.Stamp && _tool == Tool.CustomStamp ? "true" : "false")" @onclick="() => SetTool(t)"><Icon Name="@icon" /></button>
                 }

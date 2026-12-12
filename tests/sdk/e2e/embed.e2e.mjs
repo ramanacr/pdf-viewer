@@ -320,3 +320,75 @@ test('forms: the viewer fills and calculates, and read-only access turns the too
         assert.equal(result.pages, 1);
     });
 });
+
+test('0.6 APIs: page zoom, bookmarks, attachments, and turning text selection off and on', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        const result = await run(page, `
+            const view = makeView({});
+            const viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'SIZED_CONTAINER' });
+            const apis = await viewer.getAPIs();
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+            const codeOf = p => p.then(() => 'resolved', e => e.code);
+            window.apis = apis;
+
+            await apis.getZoomAPIs().setZoomLevel(1.25);
+            const zoom = await apis.getPageZoom(1);
+            const badZoom = await codeOf(apis.getPageZoom(99));
+
+            const bookmarkApis = await apis.getBookmarkAPIs();
+            const bookmarks = await bookmarkApis.getBookmarks();
+            const opened = await bookmarkApis.openBookmark(3);
+            for (let i = 0; i < 100 && await apis.getCurrentPage() !== 3; i++) await new Promise(r => setTimeout(r, 50));
+            const page3 = await apis.getCurrentPage();
+            const missing = await bookmarkApis.openBookmark(99);
+
+            const attachmentApis = await apis.getAttachmentAPIs();
+            const attachments = await attachmentApis.getAttachments();
+            const modifiedIsDate = attachments[0]?.modified instanceof Date;
+            const { buffer } = await attachmentApis.getAttachmentBuffer('sales.csv');
+            const isInt8 = buffer instanceof Int8Array;
+            const csv = new TextDecoder().decode(buffer);
+            const noFile = await codeOf(attachmentApis.getAttachmentBuffer('nope.csv'));
+            return { zoom, badZoom, bookmarks, opened, page3, missing,
+                attachments: attachments.map(a => ({ name: a.name, description: a.description, mimeType: a.mimeType, size: a.size })),
+                modifiedIsDate, isInt8, csv, noFile };
+        `);
+        assert.equal(result.zoom, 1.25);
+        assert.equal(result.badZoom, 'INVALID_ARGUMENT');
+        assert.deepEqual(result.bookmarks.map(b => [b.id, b.pageNumber]), [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5]]);
+        assert.equal(result.bookmarks[0].title, 'Quarterly report');
+        assert.equal(result.bookmarks[4].title, 'Appendix');
+        assert.ok(result.bookmarks.every(b => Array.isArray(b.children)));
+        assert.equal(result.opened, true);
+        assert.equal(result.page3, 3);
+        assert.equal(result.missing, false);
+        assert.deepEqual(result.attachments, [{ name: 'sales.csv', description: 'Sales by region', mimeType: 'text/csv', size: 40 }]);
+        assert.equal(result.modifiedIsDate, true);
+        assert.equal(result.isInt8, true);
+        assert.equal(result.csv, 'region,total\nnorth,1240000\nsouth,980000\n');
+        assert.equal(result.noFile, 'INVALID_ARGUMENT');
+
+        // Ctrl+A in the viewer selects the page's text, unless the page turned text selection off.
+        const selectAll = async () => {
+            await page.locator('#viewer iframe').focus();
+            await page.frameLocator('#viewer iframe').locator('body').press('Control+a');
+            return run(page, `
+                for (let i = 0; i < 40; i++) {
+                    const s = await apis.getSelectedContent();
+                    if (s.data) return s.data;
+                    await new Promise(r => setTimeout(r, 50));
+                }
+                return '';
+            `);
+        };
+        assert.ok((await selectAll()).length > 0, 'Ctrl+A selects text');
+        assert.equal(await run(page, `await apis.clearPageSelection(3); return (await apis.getSelectedContent()).data;`), '');
+        assert.equal(await run(page, `await apis.enableTextSelection(false); return (await apis.getSelectedContent()).data;`), '');
+        assert.equal(await selectAll(), '', 'no selection while it is off');
+        const badFlag = await run(page, `return apis.enableTextSelection('yes').then(() => 'resolved', e => e.code);`);
+        assert.equal(badFlag, 'INVALID_ARGUMENT');
+        await run(page, `await apis.enableTextSelection(true);`);
+        assert.ok((await selectAll()).length > 0, 'Ctrl+A selects text again');
+        assert.deepEqual(errors, []);
+    });
+});

@@ -72,6 +72,7 @@ public sealed partial class Viewer
     {
         CanvasInterop.SetTheme(_config.Theme);
         _theme = _config.Theme;
+        _textSelectionEnabled = true;
         _zoomMode = _config.FitPage ? ZoomMode.FitPage : ZoomMode.FitWidth;
         _twoColumns = _config.TwoColumns;
         _panel = _config.ShowBookmarks ? Panel.Outline : _config.ShowThumbnails ? Panel.Thumbnails : Panel.Results;
@@ -159,7 +160,8 @@ public sealed partial class Viewer
     /// <summary>API calls that only move or ask about the view: they answer at once, also while a ranged file is still loading.</summary>
     private static bool IsViewCall(EmbedMethod method) => method is EmbedMethod.GetCurrentPage or EmbedMethod.GotoLocation
         or EmbedMethod.ZoomIn or EmbedMethod.ZoomOut or EmbedMethod.SetZoomLevel or EmbedMethod.GetZoomLimits
-        or EmbedMethod.GetSelectedContent or EmbedMethod.SetSaveOptions or EmbedMethod.SaveResult;
+        or EmbedMethod.GetSelectedContent or EmbedMethod.SetSaveOptions or EmbedMethod.SaveResult
+        or EmbedMethod.GetPageZoom or EmbedMethod.EnableTextSelection or EmbedMethod.ClearPageSelection;
 
     /// <summary>The document of open request <paramref name="request"/> is open: the host's previewFile promise resolves.</summary>
     private void EmbedOpened(int request)
@@ -364,6 +366,54 @@ public sealed partial class Viewer
                     StepHit(call.Method == EmbedMethod.SearchNext ? 1 : -1);
                 }
                 return EmbedProtocol.Ok(id, null);
+
+            case EmbedMethod.GetPageZoom:
+                if (call.Page > doc.PageCount)
+                    return EmbedProtocol.Error(id, EmbedErrors.InvalidArgument, $"getPageZoom: the document has {doc.PageCount} pages.");
+                // Every page is shown at the same zoom.
+                return EmbedProtocol.Ok(id, w => w.WriteNumberValue(Math.Round(_zoom, 4)));
+
+            case EmbedMethod.EnableTextSelection:
+                _textSelectionEnabled = call.Enabled;
+                if (!call.Enabled)
+                {
+                    ClearSelection();
+                    if (IsMarkupTool(_tool)) SetTool(Tool.Select);
+                }
+                return EmbedProtocol.Ok(id, null);
+
+            case EmbedMethod.ClearPageSelection:
+                if (_selection?.Page == call.Page) ClearSelection();
+                return EmbedProtocol.Ok(id, null);
+
+            case EmbedMethod.GetBookmarks:
+                return EmbedProtocol.Ok(id, EmbedProtocol.Bookmarks(await doc.GetOutlineAsync()));
+
+            case EmbedMethod.OpenBookmark:
+            {
+                var bookmark = EmbedProtocol.FindBookmark(await doc.GetOutlineAsync(), call.BookmarkId);
+                if (bookmark?.Page is not int target) return EmbedProtocol.Ok(id, w => w.WriteBooleanValue(false));
+                GoToPage(target);
+                return EmbedProtocol.Ok(id, w => w.WriteBooleanValue(true));
+            }
+
+            case EmbedMethod.GetAttachments:
+                return EmbedProtocol.Ok(id, EmbedProtocol.Attachments(await doc.GetAttachmentsAsync()));
+
+            case EmbedMethod.GetAttachmentBuffer:
+            {
+                var attachment = (await doc.GetAttachmentsAsync()).FirstOrDefault(a => a.Name == call.AttachmentName);
+                if (attachment == null)
+                    return EmbedProtocol.Error(id, EmbedErrors.InvalidArgument, "getAttachmentBuffer: the document has no attachment of that name.");
+                if (attachment.Size < 0)
+                    return EmbedProtocol.Error(id, EmbedErrors.ViewerError, "getAttachmentBuffer: the attachment's data cannot be read.");
+                byte[] data = await doc.ReadAttachmentAsync(attachment.Index);
+                if (_doc != doc || call.Document != _documentId)
+                    return EmbedProtocol.Error(id, EmbedErrors.NoDocument, "No document is open, or another one replaced it.");
+                // The bytes go beside the reply, transferred, as a SAVE_API file does.
+                CanvasInterop.EmbedPostBytes(EmbedProtocol.Ok(id, null), data);
+                return "";
+            }
         }
         return EmbedProtocol.Error(id, EmbedErrors.InvalidArgument, "Unknown method.");
     }

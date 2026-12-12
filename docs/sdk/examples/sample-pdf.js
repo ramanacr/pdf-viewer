@@ -1,5 +1,6 @@
 // A small PDF written in the browser for the examples, so the repository ships no PDF file:
-// five Letter pages of Helvetica text, an outline (bookmarks) and document information.
+// five Letter pages of Helvetica text, an outline (bookmarks), an attached file (sales.csv) and
+// document information.
 // samplePdf() returns an ArrayBuffer; samplePdfUrl() a blob: URL of the same bytes.
 // sampleFormPdf() returns a one-page order form (AcroForm): text fields, a check box, radio
 // buttons, a combo box and a total that the viewer calculates (quantity × price) without
@@ -43,7 +44,12 @@
         });
         objects[outline - 1] = `<< /Type /Outlines /First ${items[0]} 0 R /Last ${items[items.length - 1]} 0 R /Count ${items.length} >>`;
         objects[pageTree - 1] = `<< /Type /Pages /Kids [${pageIds.map(p => `${p} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-        objects[catalog - 1] = `<< /Type /Catalog /Pages ${pageTree} 0 R /Outlines ${outline} 0 R /PageMode /UseOutlines >>`;
+        // An attached file (the attachment APIs list it and hand over its bytes).
+        const csv = 'region,total\nnorth,1240000\nsouth,980000\n';
+        const file = add(`<< /Type /EmbeddedFile /Subtype /text#2Fcsv /Length ${csv.length} /Params << /Size ${csv.length} /ModDate (D:20261201120000Z) >> >>\nstream\n${csv}endstream`);
+        const spec = add(`<< /Type /Filespec /F (sales.csv) /UF (sales.csv) /Desc (Sales by region) /EF << /F ${file} 0 R >> >>`);
+        objects[catalog - 1] = `<< /Type /Catalog /Pages ${pageTree} 0 R /Outlines ${outline} 0 R /PageMode /UseOutlines` +
+            ` /Names << /EmbeddedFiles << /Names [(sales.csv) ${spec} 0 R] >> >> >>`;
         const info = add('<< /Title (Quarterly report: SDK example) /Author (PDF Viewer examples) /Producer (sample-pdf.js) >>');
 
         let pdf = '%PDF-1.7\n';
