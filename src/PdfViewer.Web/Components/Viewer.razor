@@ -96,7 +96,7 @@
                     <Icon Name="save" /><span class="label">@(Saving ? "Saving…" : "Save")</span>
                 </button>
             }
-            @if (_doc != null && !Embedded)
+            @if (_doc != null && ShowsEditTextButton)
             {
                 <button type="button" class="icon-button" title="@(CanEditText || _textMode ? "Edit text: double-click a paragraph to change it" : _doc.TextEditRestriction ?? "The text cannot be edited")"
                         aria-label="Edit text" aria-pressed="@(_textMode ? "true" : "false")" disabled="@(!CanEditText && !_textMode)" @onclick="ToggleTextModeAsync"><Icon Name="edit-text" /></button>
@@ -144,7 +144,7 @@
                 {
                     <button type="button" role="menuitem" class="menu-item" disabled="@(Saving || !IsDirty)" @onclick="async () => { CloseMoreMenu(); await SaveFromButton(); }"><Icon Name="save" /> @(Saving ? "Saving…" : "Save")</button>
                 }
-                @if (_doc != null && !Embedded)
+                @if (_doc != null && ShowsEditTextButton)
                 {
                     <button type="button" role="menuitemcheckbox" class="menu-item" aria-checked="@(_textMode ? "true" : "false")" disabled="@(!CanEditText && !_textMode)"
                             @onclick="async () => { CloseMoreMenu(); await ToggleTextModeAsync(); }"><Icon Name="edit-text" /> Edit text</button>
@@ -241,7 +241,7 @@
             <div class="group" role="group" aria-label="Tools">
                 @foreach (var (tool, icon, label) in ToolButtons)
                 {
-                    if (IsMarkupTool(tool) && !_textSelectionEnabled) continue;
+                    if (IsMarkupTool(tool) && !_textSelectionEnabled || !ShowsToolButton(tool)) continue;
                     var t = tool;
                     <button type="button" class="icon-button" title="@label" aria-label="@label" aria-pressed="@(_tool == t || t == Tool.Stamp && _tool == Tool.CustomStamp ? "true" : "false")" @onclick="() => SetTool(t)"><Icon Name="@icon" /></button>
                 }

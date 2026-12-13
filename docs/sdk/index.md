@@ -215,6 +215,8 @@ same View.
 | `showThumbnails` | `true`, `false` | `true` | The pages tab of the side panel (full window, light box). |
 | `showFullScreen` | `true`, `false` | `true` | Sized container only. |
 | `showAnnotationTools` | `true`, `false` | `true` | The annotation toolbar, in full window and light box. See [annotations](#annotations). |
+| `annotationTools` | An array of `highlight`, `underline`, `strikeout`, `note`, `freetext`, `callout`, `ink`, `square` (or `shape`), `circle`, `line`, `arrow`, `polygon`, `polyline`, `stamp` | every tool | The tools the annotation toolbar shows; the select button always shows. `stamp` also covers custom stamps. `startAnnotationMode` can still start any tool. |
+| `enableTextEditing` | `true`, `false` | `false` | The toolbar's Edit text button, in full window and light box: the reader edits the page text in place. See [editing text](#editing-text). |
 | `enableAnnotationAPIs` | `true`, `false` | `false` | Needed for `getAnnotationManager()` and its events. |
 | `includePDFAnnotations` | `true`, `false` | `false` | The file's own annotations of the [supported types](#annotation-json) are listed and can be changed. With `false` they are drawn but not managed. |
 | `enableFormFilling` | `true`, `false` | `true` in full window and light box, else `false` | See [forms](#forms). |
@@ -421,6 +423,7 @@ view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER,
 | `PDF_VIEWER_CLOSE` | `{}` | The viewer is removed: `destroy()`, the light box closed, or another embed mode replacing it. |
 | `HYPERLINK_OPEN` | `type: 'external'`, `pageNumber`, `x`, `y`, `url` | The reader clicks a web or email link; the viewer then asks before it opens it. `x` and `y` are the link's top-left corner in points from the top-left of the page, as `gotoLocation` takes them. |
 | `BOOKMARK_ITEM_CLICK` | `title`, `fileName` | The reader chooses an entry in the outline panel (not `openBookmark`). |
+| `TEXT_EDITED` | `action` (`edit`, `undo` or `redo`), `pageNumber` (the edited page; `null` for an undo or redo) | The reader edited the page text (`enableTextEditing`), or took an edit back or made it again. The text is not sent: read the document from [`SAVE_API`](#saving-save_api). |
 | `FORM_FIELD_VALUE_CHANGED` | `name`, `value` (an array for a list box) | The reader changed a form field, once the value is written (a value the field's validation refuses fires nothing). Not for the [form APIs](#form-apis)' own changes, nor for calculated fields. |
 
 In a normal open the order is `PDF_VIEWER_OPEN`, `PDF_VIEWER_READY` (for a new frame),
@@ -466,7 +469,7 @@ Every method returns a Promise.
 | `getFormAPIs()` | `{ getFields(), setFieldValues(values), resetForm(names), exportFormData(format), importFormData(data) }`; see [form APIs](#form-apis). |
 | `getZoomAPIs()` | `{ zoomIn(), zoomOut(), setZoomLevel(level), getZoomLimits() }`. The first three resolve with the new zoom; the limits are `{ minZoom: 0.1, maxZoom: 8 }`. |
 | `search(term, options)` | Needs `enableSearchAPIs: true`. Resolves with a search object: `onResultsUpdate(callback)`, `next()`, `previous()`, `clear()`. `options` is `{ matchCase }`: `true` finds only text with the same capital and small letters (default `false`). Works in documents that forbid copying too (see [Copy protection](#copy-protection)). |
-| `undo()`, `redo()` | Undo or redo the last change, as the toolbar's buttons do: the annotations (the reader's and your page's). Resolve with `{ canUndo, canRedo }` after the step; when there is nothing to undo, nothing changes. |
+| `undo()`, `redo()` | Undo or redo the last change, as the toolbar's buttons do: the annotations (the reader's and your page's), or the text edits while [Edit text](#editing-text) is on. Resolve with `{ canUndo, canRedo }` after the step; when there is nothing to undo, nothing changes. |
 | `print()` | Opens the browser's print dialog, as the Print button does, also when `showPrintPDF` is `false`. Resolves when the dialog closes (in most browsers). Rejects with `NOT_ALLOWED` when the document does not allow printing, and `TOO_LARGE` above 500 pages. See [printing](#printing). |
 | `download()` | Saves the PDF in the browser, as the Download button does, also when `showDownloadPDF` is `false`. `downloadWithAnnotations` decides what is saved. Fires `DOCUMENT_DOWNLOAD`. |
 | `setTheme(theme)` | `'system'`, `'light'` or `'dark'`, as the `theme` key of the config, after the file is open. |
@@ -973,6 +976,21 @@ not check signatures (the Windows viewer does).
 - The same engine as the Windows viewer: see the [web viewer's limits](https://github.com/ramanacr/pdf-viewer/tree/main/src/PdfViewer.Web#limits)
   (fonts a PDF does not embed, CMYK JPEG images, certificate encryption).
 
+### Editing text
+
+With `enableTextEditing: true` (full window and light box), the toolbar has an **Edit text**
+button. The reader double-clicks a paragraph and types; a click elsewhere, Done or `Ctrl`+`Enter`
+writes the edit, and Esc drops it. Each edit written fires `TEXT_EDITED`, and so do the toolbar's
+Undo and Redo of one, as well as `undo()` and `redo()` from your page while Edit text is on.
+
+- Edits are part of the document: [`SAVE_API`](#saving-save_api), `download()` with
+  `downloadWithAnnotations: true`, and printing with `printWithAnnotations: true` take them.
+- The button is disabled for a file opened with `hasReadOnlyAccess: true`, one whose
+  permissions forbid changes, a certified one, and one read by ranges until all of it has arrived
+  (its tooltip says why).
+- The editor uses the document's fonts where they have the characters, and the bundled Liberation
+  fonts otherwise. It is the same editor as in the web demo, with the same limits.
+
 ### Printing
 
 Print renders every page to a 150 dpi image and prints the images through a hidden frame. The
@@ -1162,6 +1180,8 @@ doc.pageCount;                                     // 12
 doc.pageSize(0);                                   // { width: 595.28, height: 841.89 }, in points
 await doc.renderPage(0, canvas, 1.5 * devicePixelRatio, { signal });
 const text = await doc.textContent(0);             // the page's text, in reading order
+const lines = await doc.textItems(0);              // [{ text, x, y, width, height, angle }]
+const hits = await doc.search('total');            // [{ pageIndex, rects, before, match, after }]
 doc.dispose();
 engine.dispose();
 ```
@@ -1177,18 +1197,38 @@ The engine runs in a dedicated Web Worker (the viewer's render worker), so drawi
 
 ### `engine.open(source, options)`
 
-`source` is a URL (`string` or `URL`), an `ArrayBuffer`, a typed array or a `Blob`. A URL is fetched whole, with the page's cookies on the same origin only; `options.headers` (an object such as `{ Authorization: 'Bearer …' }`) adds request headers, and `options.withCredentials: true` sends cookies to another origin too (the server's CORS rules apply). An `ArrayBuffer` is copied, not detached. Other options: `signal` (an `AbortSignal`) and `password`. It resolves to a document:
+`source` is a URL (`string` or `URL`), an `ArrayBuffer`, a typed array or a `Blob`. A URL is fetched with the page's cookies on the same origin only; `options.headers` (an object such as `{ Authorization: 'Bearer …' }`) adds request headers, and `options.withCredentials: true` sends cookies to another origin too (the server's CORS rules apply). A file above 1 MB on a server that answers range requests is read by ranges (below); `options.rangeRequests: false` reads it whole. An `ArrayBuffer` is copied, not detached. Other options: `signal` (an `AbortSignal`) and `password`. It resolves to a document:
 
 | Member | Meaning |
 |---|---|
 | `pageCount` | The number of pages. |
-| `pages` | Each page as `{ width, height, rotation }`: the size as shown, in PDF points (1/72 inch) with the page's `/Rotate` applied, and the `/Rotate` in degrees. |
+| `pages` | Each page as `{ width, height, rotation }`: the size as shown, in PDF points (1/72 inch) with the page's `/Rotate` applied, and the `/Rotate` in degrees. For a file read by ranges, a page not read yet has the first page's size until it is drawn or its text is read; the array is then replaced. |
 | `pageSize(index)` | `{ width, height }` of page `index` (0-based), as in `pages`. |
 | `renderPage(index, canvas, scale, { signal })` | Draws page `index` into an `HTMLCanvasElement` or `OffscreenCanvas` at `scale` pixels per point (multiply by `devicePixelRatio` for a sharp page). The canvas is resized to the page's pixels; set its CSS size yourself. Resolves to `{ width, height, scale }`: a page larger than 4096 × 4096 pixels is drawn at a lower scale. |
-| `textContent(index, { signal })` | The plain text of page `index`, in reading order, for a hidden text layer or a search. |
+| `textContent(index, { signal })` | The plain text of page `index`, in reading order. |
+| `textItems(index, { signal })` | The lines of text of page `index`, in reading order: `[{ text, x, y, width, height, angle }]`. The box holds the line's characters, in points from the top-left of the page as shown (the same space as `pageSize`); multiply by your scale to place a text layer or a highlight over the canvas. `angle` is the direction of the text in degrees, clockwise: 0 for left to right, 90 for top to bottom. |
+| `searchPage(index, term, options)` | The matches of `term` on page `index`: `[{ pageIndex, rects, before, match, after }]`. `rects` are the boxes of the match (`{ x, y, width, height }`, as `textItems`), more than one when it runs over lines; `before` and `after` are the text around it on the page, for a results list. Options: `matchCase`, `wholeWord`, `signal`. The viewer's search rules apply. |
+| `search(term, options)` | Every match in the document, page by page, as `searchPage` gives them. Also `onProgress(pagesSearched, pageCount)`, called after each page. An aborted `signal` stops it between pages. A term is 1 to 1000 characters. |
 | `dispose()` | Closes the document and frees its memory. |
 
 Several calls can be made at once (a render for each visible page, say); the engine runs them one at a time, in the order they were made. With a `signal`, a call that has not started is dropped when it aborts, so pages that scroll out of view cost nothing; a call in progress rejects at once with an `AbortError` and its result is thrown away.
+
+### Large files by ranges
+
+The engine reads a large file as the iframe viewer does (see [large files](#large-files)): it asks
+for one byte (`Range: bytes=0-0`), and an answer `206` with a readable `Content-Range` turns range
+loading on for a file above 1 MB. The worker then asks for the end of the file and, as each page is
+drawn, that page's objects; the engine fetches each range from the URL given to `open` (with the
+same headers and credentials) and checks that it is exactly the bytes asked for. The worker names
+bytes, never a URL. A server without ranges, a file of 1 MB or less, or a `Content-Range` that a
+server on another origin does not expose: the file is read whole. The server requirements are the
+viewer's: one-range requests answered with `206`, and for another origin, CORS that exposes
+`Content-Range`.
+
+`renderPage` and `textItems` need only the page's own bytes. `textContent`, `searchPage` and
+`search` read the rest of the file first, once, in the background of that call. A range that fails
+(network, HTTP error, no answer within 60 seconds) fails the call that needed it with
+`NETWORK_ERROR`, and a later call asks again.
 
 Failures are `PdfEngineError`s with a `code` from the same list as the viewer's [error codes](#error-codes) (`FILE_NOT_FOUND`, `NOT_A_PDF`, `PASSWORD_REQUIRED`, `WRONG_PASSWORD`, `VIEWER_LOAD_FAILED`, `CLOSED`, and so on). A cancelled call rejects with a `DOMException` named `AbortError`.
 
@@ -1232,11 +1272,6 @@ export class PdfEngineRenderer {
 // app.config.ts
 providers: [{ provide: STAR_DOCUMENT_RENDERER, useFactory: () => new PdfEngineRenderer() }]
 ```
-
-### Not yet
-
-- Range loading: a URL is fetched whole before the first page is drawn (the viewer reads large files by ranges; see [Large files](#large-files)).
-- Text runs with their positions (`textContent` gives plain text).
 
 ## Versions and compatibility
 
@@ -1302,15 +1337,16 @@ Names as Adobe documents them; undocumented ones are left out.
 
 ### 0.8: the web viewer's tools in your page
 - Edit text: the web viewer's text editor, turned on by a configuration key, with an event for
-  each edit.
+  each edit (done: `enableTextEditing`, `TEXT_EDITED`).
 - `undo()` and `redo()`, and `print()` and `download()` as methods (done).
-- The annotation toolbar's tools chosen from your page.
+- The annotation toolbar's tools chosen from your page (done: `annotationTools`).
 - The theme and night pages changed after the file is open; the side panel opened, closed or set
   to bookmarks or thumbnails; search with match case (done: `setTheme`, `setNightMode`,
   `openSidePanel`, `closeSidePanel`, `search(term, { matchCase })`).
 - The password of an encrypted file given by your page, instead of asking the reader (done:
   `metaData.password`).
-- Headless engine: loading by ranges, text with its positions on the page, and search.
+- Headless engine: loading by ranges, text with its positions on the page, and search (done:
+  `textItems`, `searchPage`, `search`, and URLs read by ranges).
 
 ### 0.9: before 1.0
 - The browser tests on Firefox and Safari as well as Chromium.

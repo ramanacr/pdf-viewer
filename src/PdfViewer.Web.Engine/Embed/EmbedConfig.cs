@@ -43,6 +43,18 @@ public sealed record EmbedConfig
     /// <summary>Print prints the annotated document.</summary>
     public bool PrintWithAnnotations { get; init; } = true;
 
+    /// <summary>
+    /// The tools the annotation toolbar shows, by the names startAnnotationMode takes ("shape" read
+    /// as "square"); null shows every tool. The select button always shows.
+    /// </summary>
+    public IReadOnlySet<string>? AnnotationTools { get; init; }
+
+    /// <summary>The reader can edit the page text (Edit Text), in the modes with the full toolbar.</summary>
+    public bool EnableTextEditing { get; init; }
+
+    /// <summary>Edit Text can show in this mode.</summary>
+    public bool HasTextEditing => EnableTextEditing && Mode is EmbedMode.FullWindow or EmbedMode.LightBox;
+
     /// <summary>The annotation toolbar can show in this mode.</summary>
     public bool HasAnnotationTools => ShowAnnotationTools && Mode is EmbedMode.FullWindow or EmbedMode.LightBox;
 
@@ -136,6 +148,8 @@ public sealed record EmbedConfig
             PrintWithAnnotations = Flag(config, "printWithAnnotations", false),
             Theme = Text(config, "theme", ["system", "light", "dark"]) ?? "system",
             ShowDisabledSaveButton = Flag(config, "showDisabledSaveButton", false),
+            AnnotationTools = Tools(config, "annotationTools"),
+            EnableTextEditing = Flag(config, "enableTextEditing", false),
         };
     }
 
@@ -148,6 +162,16 @@ public sealed record EmbedConfig
             JsonValueKind.False => false,
             _ => throw new EmbedProtocolException(EmbedErrors.InvalidArgument, $"config.{name} must be true or false."),
         };
+    }
+
+    private static IReadOnlySet<string>? Tools(JsonElement config, string name)
+    {
+        if (config.ValueKind != JsonValueKind.Object || !config.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return null;
+        var modes = EmbedProtocol.AnnotationModes;
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > modes.Count * 2
+            || value.EnumerateArray().Any(t => t.ValueKind != JsonValueKind.String || !modes.Contains(t.GetString()!)))
+            throw new EmbedProtocolException(EmbedErrors.InvalidArgument, $"config.{name} must be an array of {string.Join(", ", modes)}.");
+        return value.EnumerateArray().Select(t => t.GetString() == "shape" ? "square" : t.GetString()!).ToHashSet(StringComparer.Ordinal);
     }
 
     private static string? Text(JsonElement config, string name, string[] allowed)

@@ -14,8 +14,15 @@
 //   { op: 'docOpen', id, bytes, password }       -> { handle, pages: [width, height, rotation, ...] }
 //   { op: 'docRender', id, handle, page, scale } -> the same result as 'render'
 //   { op: 'docText', id, handle, page }          -> the page's text
+//   { op: 'docTextItems', id, handle, page }     -> the page's lines with their boxes (JSON)
+//   { op: 'docSearch', id, handle, page, query, matchCase, wholeWord } -> the page's matches (JSON)
 //   { op: 'docClose', id, handle }               -> null
-// Pages are 1-based here.
+//   { op: 'docOpenRanged', id, file, length, password } -> as docOpen, the file read by ranges:
+//     the worker asks for each range with { op: 'fetchRange', file, requestId, start, end } (end
+//     exclusive), and the engine answers with { op: 'rangeData', file, requestId, ok, data | code,
+//     message }. Answers skip the queue: an open or a render waits for them.
+// An answer to a call on a document read by ranges carries `pages` (as docOpen's) when a page's
+// size changed since the last answer. Pages are 1-based here.
 
 import { fontFilePath } from './font-base.js?v=10';
 
@@ -40,7 +47,40 @@ if (self.location.protocol === 'blob:') {
 // One message at a time, in order: a render waits for the open before it.
 let chain = Promise.resolve();
 const run = msg => (chain = chain.then(() => handle(msg)));
-self.onmessage = e => (exports ? run(e.data) : queue.push(e.data));
+self.onmessage = e => {
+    const msg = e.data;
+    if (msg && msg.op === 'rangeData') receiveRange(msg);
+    else if (exports) run(msg);
+    else queue.push(msg);
+};
+
+/** A range the engine fetched, for the document waiting for it. Never queued: the call in progress waits for it. */
+function receiveRange(msg) {
+    if (!exports || !Number.isInteger(msg.file) || !Number.isInteger(msg.requestId)) return;
+    const ok = msg.ok === true && msg.data instanceof ArrayBuffer;
+    try {
+        exports.ReceiveRange(msg.file, msg.requestId, ok, ok ? null : String(msg.code ?? 'NETWORK_ERROR'),
+            ok ? null : String(msg.message ?? 'The range could not be fetched.'), ok ? new Uint8Array(msg.data) : null);
+    } catch {
+        // A malformed answer: its request times out and fails.
+    }
+}
+
+/** A range request of a document read by ranges, to the engine (JSON from EmbedProtocol.FetchRange). */
+function postRange(json) {
+    const r = JSON.parse(json);
+    self.postMessage({ op: 'fetchRange', file: r.file, requestId: r.requestId, start: r.start, end: r.end });
+}
+
+/** The answer to a call, with the page sizes when they changed (a document read by ranges). */
+function answer(msg, result, transfer) {
+    const out = { id: msg.id, ok: true, result };
+    if (Number.isInteger(msg.handle)) {
+        const pages = exports.TakePageInfo(msg.handle);
+        if (pages.length) out.pages = Array.from(pages);
+    }
+    self.postMessage(out, transfer);
+}
 
 const pending = new Map();   // render id -> the bitmap delivered during that call
 const fonts = new Map();     // font file -> bytes, between fetchFont and takeFont
@@ -97,11 +137,9 @@ async function handle(msg) {
                 const r = pending.get(msg.id);
                 pending.delete(msg.id);
                 const bitmap = await createImageBitmap(r.pixels);
-                self.postMessage({
-                    id: msg.id, ok: true,
-                    result: { bitmap, width: r.width, height: r.height, scale: r.scale, interpretMs: r.interpretMs, drawMs: r.drawMs,
+                answer(msg, { bitmap, width: r.width, height: r.height, scale: r.scale, interpretMs: r.interpretMs, drawMs: r.drawMs,
                               textWithoutFont: r.textWithoutFont, imagesNotDecoded: r.imagesNotDecoded, workerMs: performance.now() - started },
-                }, [bitmap]);
+                       [bitmap]);
                 break;
             }
             case 'close':
@@ -113,8 +151,20 @@ async function handle(msg) {
                 self.postMessage({ id: msg.id, ok: true, result: { handle, pages: Array.from(exports.PageInfo(handle)) } });
                 break;
             }
+            case 'docOpenRanged': {
+                const handle = await exports.OpenDocumentRanged(msg.file, msg.length, msg.password ?? null);
+                exports.TakePageInfo(handle);
+                self.postMessage({ id: msg.id, ok: true, result: { handle, pages: Array.from(exports.PageInfo(handle)) } });
+                break;
+            }
             case 'docText':
-                self.postMessage({ id: msg.id, ok: true, result: await exports.PageText(msg.handle, msg.page) });
+                answer(msg, await exports.PageText(msg.handle, msg.page));
+                break;
+            case 'docTextItems':
+                answer(msg, JSON.parse(await exports.PageTextItems(msg.handle, msg.page)));
+                break;
+            case 'docSearch':
+                answer(msg, JSON.parse(await exports.SearchPage(msg.handle, msg.page, String(msg.query), msg.matchCase === true, msg.wholeWord === true)));
                 break;
             case 'docClose':
                 await exports.CloseDocument(msg.handle);
@@ -138,7 +188,7 @@ try {
         .withConfigSrc(new URL('../_framework/blazor.boot.json', import.meta.url).href)
         .withConfig({ cacheBootResources: false })
         .create();
-    runtime.setModuleImports('render-worker', { deliver, fetchFont, takeFont });
+    runtime.setModuleImports('render-worker', { deliver, fetchFont, takeFont, postRange });
     const config = runtime.getConfig();
     const all = await runtime.getAssemblyExports(config.mainAssemblyName + '.dll');
     exports = all.PdfViewer.Web.Interop.RenderWorkerExports;

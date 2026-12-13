@@ -93,6 +93,10 @@ export async function docsExamples(): Promise<void> {
     await apis.openSidePanel();
     await apis.closeSidePanel();
     await view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) }, metaData: { fileName: 'locked.pdf', password: 'secret' } });
+    await view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) } }, { enableTextEditing: true, annotationTools: ['highlight', 'note', 'shape'] });
+    view.registerCallback('EVENT_LISTENER', (event: ViewerEvent) => {
+        if (event.type === 'TEXT_EDITED') { const page: number | null = event.data.pageNumber; const a: 'edit' | 'undo' | 'redo' = event.data.action; void page; void a; }
+    });
 
     const manager = await viewer.getAnnotationManager();
     const highlight: Annotation = {
@@ -130,8 +134,13 @@ export async function docsExamples(): Promise<void> {
         if (e instanceof PdfViewerError && e.code === View.Enum.ErrorCode.FILE_NOT_FOUND) view.destroy();
     }
 
-    const doc = await createEngine().open('/files/report.pdf');
+    const doc = await createEngine().open('/files/report.pdf', { rangeRequests: false });
     void doc.pageCount;
+    const lines = await doc.textItems(0);
+    const firstLine: { x: number; angle: number } = lines[0]; void firstLine;
+    const hits = await doc.search('total', { matchCase: true, onProgress: (done, of) => void (done / of) });
+    const box: number = hits[0].rects[0].width + hits[0].pageIndex; void box;
+    await doc.searchPage(0, 'total', { wholeWord: true });
 }
 
 export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>>): Promise<void> {
@@ -152,6 +161,8 @@ export async function misuseApis(viewer: Awaited<ReturnType<View['previewFile']>
 }
 
 export function misuse(view: View): void {
+    // @ts-expect-error a custom stamp is not a toolbar tool of its own ('stamp' covers it)
+    void view.previewFile({ content: { arrayBuffer: new ArrayBuffer(1) } }, { annotationTools: ['customstamp'] });
     // @ts-expect-error divId is required
     new View({});
     // @ts-expect-error not an embed mode

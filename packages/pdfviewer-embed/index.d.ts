@@ -50,6 +50,7 @@ export type EventType =
     | 'HYPERLINK_OPEN'
     | 'BOOKMARK_ITEM_CLICK'
     | 'FORM_FIELD_VALUE_CHANGED'
+    | 'TEXT_EDITED'
     // The file preview events (FilePreviewEventType), written out for the enum check.
     | 'PREVIEW_PAGE_CLICK'
     | 'PAGES_IN_VIEW_CHANGE'
@@ -178,6 +179,17 @@ export interface PreviewConfig {
     showThumbnails?: boolean;
     showFullScreen?: boolean;
     showAnnotationTools?: boolean;
+    /**
+     * The tools the annotation toolbar shows (the select button always shows). Default: every
+     * tool. 'stamp' also covers custom stamps. startAnnotationMode can still start any tool.
+     */
+    annotationTools?: StartableAnnotationMode[];
+    /**
+     * The reader can edit the page text with the toolbar's Edit text button (FULL_WINDOW and
+     * LIGHT_BOX). Default false. Each edit fires TEXT_EDITED; SAVE_API and download() get the
+     * edited file.
+     */
+    enableTextEditing?: boolean;
     enableAnnotationAPIs?: boolean;
     includePDFAnnotations?: boolean;
     enableFormFilling?: boolean;
@@ -215,6 +227,11 @@ export interface EventDataMap {
     BOOKMARK_ITEM_CLICK: { title: string; fileName: string };
     /** The reader changed a field and the value was written; value is an array for a list box. */
     FORM_FIELD_VALUE_CHANGED: { name: string; value: string | string[] };
+    /**
+     * The reader edited the page text (enableTextEditing): an edit written, or one undone or made
+     * again. pageNumber is the page of an edit, null for an undo or redo. The text is not sent.
+     */
+    TEXT_EDITED: { action: 'edit' | 'undo' | 'redo'; pageNumber: number | null };
     PREVIEW_PAGE_CLICK: { pageNumber: number };
     PAGES_IN_VIEW_CHANGE: { startPage: PageInView; endPage: PageInView };
     CURRENT_ACTIVE_PAGE: { pageNumber: number };

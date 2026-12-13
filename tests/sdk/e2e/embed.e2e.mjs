@@ -72,6 +72,12 @@ before(async () => {
         if (path === '/' || path === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(hostPage()); }
         else if (path === '/sample-pdf.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(samples); }
         else if (path === '/not-a-pdf.pdf') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); res.end('This is plain text, not a PDF file.\n'.repeat(20)); }
+        else if (path === '/big.pdf') serveRanges(req, res, BIG_PDF);
+        // Answers the probe, then refuses every other range.
+        else if (path === '/big-refused.pdf') {
+            if (req.headers.range && req.headers.range !== 'bytes=0-0') { res.writeHead(503, { 'Access-Control-Allow-Origin': '*' }); res.end(); }
+            else serveRanges(req, res, BIG_PDF, []);
+        }
         else { res.writeHead(404); res.end(); }
     });
     const hostPort = await freePort();
@@ -88,6 +94,51 @@ after(async () => {
     hostServer?.close();
     viewerServer?.kill();
 });
+
+// A 3.2 MB PDF for range loading, written here: three pages of text, then 3 MB of filler (an
+// object no page uses) before the cross-reference table. A ranged open reads the end of the file
+// and the pages, never the filler.
+const BIG_PDF = (() => {
+    const filler = 'x'.repeat(3 * 1024 * 1024);
+    const page = (n, w, h) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${n} 0 R >>`;
+    const text = t => { const c = `BT /F1 24 Tf 72 ${500} Td (${t}) Tj ET`; return `<< /Length ${c.length} >>\nstream\n${c}\nendstream`; };
+    const objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [4 0 R 6 0 R 9 0 R] /Count 3 >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        page(5, 612, 792), text('Range page one'),
+        page(7, 792, 612), text('Range page two'),
+        `<< /Length ${filler.length} >>\nstream\n${filler}\nendstream`,
+        page(10, 612, 792), text('Range page three'),
+    ];
+    let out = '%PDF-1.7\n';
+    const offsets = [];
+    objects.forEach((o, i) => { offsets.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xref = out.length;
+    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+    out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return Buffer.from(out, 'latin1');
+})();
+
+/** The ranges of BIG_PDF served so far ('whole' for a request without Range). */
+const servedRanges = [];
+
+/** Serves `data` with single-range support and CORS (Content-Range exposed), as a file server on another origin would; `log` gets each range. */
+function serveRanges(req, res, data, log = servedRanges) {
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length', 'Access-Control-Allow-Headers': 'Range' };
+    if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return; }
+    const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+    if (!m) {
+        log.push('whole');
+        res.writeHead(200, { ...cors, 'Content-Type': 'application/pdf', 'Content-Length': data.length, 'Accept-Ranges': 'bytes' });
+        res.end(data);
+        return;
+    }
+    const start = Number(m[1]), end = Math.min(Number(m[2]), data.length - 1);
+    log.push([start, end + 1]);
+    res.writeHead(206, { ...cors, 'Content-Type': 'application/pdf', 'Content-Range': `bytes ${start}-${end}/${data.length}`, 'Content-Length': end - start + 1 });
+    res.end(data.subarray(start, end + 1));
+}
 
 /** A fresh host page; `fn` runs in it. Console errors of the page are collected for the test to check. */
 async function withPage(fn) {
@@ -690,4 +741,145 @@ test('0.8 commands: undo and redo, download, theme and night pages, the side pan
         assert.equal(await frame.locator('#password-input').count(), 0, 'the reader is not asked for the password');
         assert.deepEqual(errors, []);
     });
+});
+
+test('0.8 text editing and toolbar tools: the page turns Edit text on, hears each edit, and picks the tools', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf' } },
+                { embedMode: 'FULL_WINDOW', enableTextEditing: true, annotationTools: ['note', 'shape'] });
+            window.apis = await viewer.getAPIs();
+            for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+        `);
+        const frame = page.frameLocator('#viewer iframe');
+
+        // Only the tools the page chose, and the select button.
+        const toolbar = frame.getByRole('toolbar', { name: 'Comment and markup tools' });
+        assert.equal(await toolbar.getByRole('button', { name: 'Add a note' }).count(), 1);
+        assert.equal(await toolbar.getByRole('button', { name: 'Draw a rectangle' }).count(), 1);
+        assert.equal(await toolbar.getByRole('button', { name: 'Select text and annotations' }).count(), 1);
+        assert.equal(await toolbar.getByRole('button', { name: 'Draw', exact: true }).count(), 0);
+        assert.equal(await toolbar.getByRole('button', { name: 'Highlight text' }).count(), 0);
+
+        // The reader edits a paragraph: the page hears of it (the page number, never the text).
+        await frame.getByRole('button', { name: 'Edit text' }).first().click();
+        const paragraph = frame.locator('#page-1 .para-hit[data-para]').first();
+        await paragraph.waitFor({ state: 'attached', timeout: 30_000 });
+        await paragraph.dblclick({ force: true });
+        await page.waitForTimeout(500);
+        await page.keyboard.press('End');
+        await page.keyboard.type(' (edited)');
+        await page.keyboard.press('Control+Enter');
+        await page.waitForFunction(() => window.events.some(e => e.type === 'TEXT_EDITED'), null, { timeout: 30_000 });
+
+        // undo() from the page takes the text edit back while Edit text is on.
+        const undone = await run(page, `
+            const state = await apis.undo();
+            for (let i = 0; i < 200 && events.filter(e => e.type === 'TEXT_EDITED').length < 2; i++) await new Promise(r => setTimeout(r, 50));
+            return { state, heard: events.filter(e => e.type === 'TEXT_EDITED').map(e => e.data) };
+        `);
+        assert.deepEqual(undone.heard, [{ action: 'edit', pageNumber: 1 }, { action: 'undo', pageNumber: null }]);
+        assert.deepEqual(undone.state, { canUndo: false, canRedo: true });
+
+        // Without the key, there is no Edit text button; a tool the toolbar lacks is refused by the config check.
+        const off = await run(page, `
+            await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'FULL_WINDOW' });
+            return view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'FULL_WINDOW', annotationTools: ['eraser'] })
+                .then(() => 'resolved', e => e.code);
+        `);
+        assert.equal(off, 'INVALID_ARGUMENT');
+        assert.equal(await frame.getByRole('button', { name: 'Edit text' }).count(), 0);
+        assert.deepEqual(errors, []);
+    });
+});
+
+test('0.8 headless engine: text with its positions, and search, in the real worker', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    // On the viewer's origin, so the engine starts its worker directly (the test server sends no CORS headers).
+    const page = await browser.newPage({ bypassCSP: true });
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    try {
+        await page.goto(viewerOrigin + '/pdfviewer-embed.js');
+        await page.addScriptTag({ content: readFileSync(resolve(repo, 'docs/sdk/examples/sample-pdf.js'), 'utf8') });
+        const result = await page.evaluate(async () => {
+            const { createEngine } = await import('/pdfviewer-engine.mjs');
+            const engine = createEngine();
+            const doc = await engine.open(window.samplePdf());
+            const lines = await doc.textItems(0);
+            const size = doc.pageSize(0);
+            const progress = [];
+            const hits = await doc.search('invoice', { onProgress: done => progress.push(done) });
+            const exact = await doc.search('INVOICE', { matchCase: true });
+            const out = { pageCount: doc.pageCount, size, lines, hits, exact: exact.length, progress };
+            engine.dispose();
+            return out;
+        });
+        assert.ok(result.lines.length >= 3, `lines ${result.lines.length}`);
+        const title = result.lines[0];
+        // The title is drawn at 72 pt from the left, its baseline 700 pt from the bottom of a 792 pt page.
+        assert.ok(Math.abs(title.x - 72) < 2, `x ${title.x}`);
+        assert.ok(title.y > 50 && title.y < 92 && title.y + title.height > 88, `y ${title.y}, height ${title.height}`);
+        assert.equal(title.angle, 0);
+        for (const l of result.lines) assert.ok(l.x >= 0 && l.y >= 0 && l.x + l.width <= result.size.width + 1 && l.y + l.height <= result.size.height + 1, JSON.stringify(l));
+        assert.ok(result.hits.length >= 2, `hits ${result.hits.length}`);
+        for (const h of result.hits) {
+            assert.equal(h.match.toLowerCase(), 'invoice');
+            assert.ok(h.pageIndex >= 0 && h.pageIndex < result.pageCount);
+            assert.ok(h.rects.length >= 1 && h.rects[0].width > 0 && h.rects[0].height > 0);
+        }
+        assert.equal(result.exact, 0);
+        assert.deepEqual(result.progress, Array.from({ length: result.pageCount }, (_, i) => i + 1));
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.close();
+    }
+});
+
+test('0.8 headless engine: a large file on another origin is read by ranges in the real worker', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    const page = await browser.newPage({ bypassCSP: true });
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    servedRanges.length = 0;
+    try {
+        await page.goto(viewerOrigin + '/pdfviewer-embed.js');
+        const result = await page.evaluate(async url => {
+            const { createEngine } = await import('/pdfviewer-engine.mjs');
+            const engine = createEngine();
+            const doc = await engine.open(url);
+            const opened = { pageCount: doc.pageCount, first: doc.pageSize(0) };
+            const canvas = document.createElement('canvas');
+            const drawn = await doc.renderPage(1, canvas, 1);
+            const second = doc.pageSize(1);
+            const lines = (await doc.textItems(2)).map(l => l.text);
+            window.ranged = { engine, doc };
+            const refused = await engine.open(url.replace('big.pdf', 'big-refused.pdf')).then(() => 'opened', e => e.code);
+            return { opened, drawn, second, lines, refused };
+        }, hostOrigin + '/big.pdf');
+        const size = BIG_PDF.length;
+        // Three pages drawn or read, and not the filler: well under half the file.
+        const partial = servedRanges.reduce((n, [start, end]) => n + end - start, 0);
+        assert.ok(partial < size / 2, `${partial} of ${size} bytes before the text was asked for`);
+        result.text = await page.evaluate(async () => {
+            const { engine, doc } = window.ranged;
+            const text = await doc.textContent(0);   // reads the rest of the file first
+            doc.dispose();
+            engine.dispose();
+            return text;
+        });
+        assert.equal(result.opened.pageCount, 3);
+        assert.deepEqual(result.opened.first, { width: 612, height: 792 });
+        assert.deepEqual([result.drawn.width, result.drawn.height], [792, 612]);
+        assert.deepEqual(result.second, { width: 792, height: 612 });
+        assert.deepEqual(result.lines, ['Range page three']);
+        assert.equal(result.refused, 'NETWORK_ERROR');
+        assert.match(result.text, /Range page one/);
+        // Ranges only, never a request for the whole file; the filler only once the whole document is read.
+        assert.ok(servedRanges.length >= 2 && servedRanges.every(r => Array.isArray(r)), JSON.stringify(servedRanges.slice(0, 20)));
+        assert.deepEqual(servedRanges[0], [0, 1]);
+        for (const [start, end] of servedRanges) assert.ok(end - start <= 4 * 1024 * 1024 && end <= size);
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.close();
+    }
 });

@@ -22,7 +22,18 @@ which side they are on.
 - `search(term, { matchCase })`.
 - `metaData.password`: the viewer opens an encrypted file with it and does not ask the reader; a
   wrong one rejects with `WRONG_PASSWORD`.
-- Viewer: these methods and the password in the open message (protocol 1, additive).
+- `enableTextEditing` in the config: the toolbar's Edit text button (full window and light box),
+  and the `TEXT_EDITED` event for each edit written, undone or made again (the page number, never
+  the text).
+- `annotationTools` in the config: the tools the annotation toolbar shows.
+- Headless engine: `textItems(index)` (the lines of a page with their boxes and direction),
+  `searchPage(index, term, options)` and `search(term, options)` (the matches with their boxes and
+  the text around them; `matchCase`, `wholeWord`, `onProgress`, `signal`).
+- Headless engine: a URL above 1 MB on a server that answers range requests is read by ranges
+  (the end of the file, then each page's objects as it is drawn); `rangeRequests: false` reads it
+  whole. For a file read by ranges, `pages` is replaced as pages not read yet get their own size.
+- Viewer: these methods, the password in the open message, the two config keys and the event
+  (protocol 1, additive); the render worker's text and search operations, and its ranged open.
 
 ## 0.7.0 (2026-12-12)
 

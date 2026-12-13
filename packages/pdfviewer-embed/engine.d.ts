@@ -37,6 +37,11 @@ export interface PdfEngineOpenOptions {
     headers?: Record<string, string>;
     /** For a URL source: send cookies to another origin. */
     withCredentials?: boolean;
+    /**
+     * For an http(s) URL source: read a file above 1 MB by ranges when the server answers range
+     * requests (and, from another origin, exposes Content-Range). Default true; false reads it whole.
+     */
+    rangeRequests?: boolean;
 }
 
 export interface PdfEnginePage {
@@ -56,8 +61,49 @@ export interface PdfEngineRenderResult {
     scale: number;
 }
 
+/** A line of text and its box, in points from the top-left of the page as shown. */
+export interface PdfEngineTextItem {
+    text: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    /** The direction of the text in degrees, clockwise on the page as shown: 0 left to right, 90 top to bottom. */
+    angle: number;
+}
+
+export interface PdfEngineRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+export interface PdfEngineSearchHit {
+    /** The page of the match (0-based). */
+    pageIndex: number;
+    /** The boxes of the match (more than one when it runs over lines), in points from the top-left of the page as shown. */
+    rects: PdfEngineRect[];
+    /** Text before and after the match on its page, for a results list; line breaks as spaces. */
+    before: string;
+    match: string;
+    after: string;
+}
+
+export interface PdfEngineSearchOptions {
+    /** Only text with the same capital and small letters. Default false. */
+    matchCase?: boolean;
+    /** Only whole words. Default false. */
+    wholeWord?: boolean;
+    signal?: AbortSignal;
+}
+
 export interface PdfEngineDocument {
     readonly pageCount: number;
+    /**
+     * Each page's size. For a file read by ranges, a page not read yet has the first page's size
+     * until it is drawn or its text is read; this array is then replaced.
+     */
     readonly pages: readonly PdfEnginePage[];
     /** Page `index` (0-based) as shown, in points. */
     pageSize(index: number): { width: number; height: number };
@@ -66,6 +112,12 @@ export interface PdfEngineDocument {
         options?: { signal?: AbortSignal }): Promise<PdfEngineRenderResult>;
     /** The plain text of page `index` (0-based), in reading order. */
     textContent(index: number, options?: { signal?: AbortSignal }): Promise<string>;
+    /** The lines of text of page `index` (0-based), in reading order, with their boxes. */
+    textItems(index: number, options?: { signal?: AbortSignal }): Promise<PdfEngineTextItem[]>;
+    /** The matches of `term` on page `index` (0-based). */
+    searchPage(index: number, term: string, options?: PdfEngineSearchOptions): Promise<PdfEngineSearchHit[]>;
+    /** Every match of `term`, page by page; onProgress is called after each page. */
+    search(term: string, options?: PdfEngineSearchOptions & { onProgress?: (pagesSearched: number, pageCount: number) => void }): Promise<PdfEngineSearchHit[]>;
     /** Closes the document and frees its memory. */
     dispose(): void;
 }

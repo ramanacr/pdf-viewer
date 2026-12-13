@@ -171,6 +171,18 @@ public class EmbedSdkTests
         Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"userName\":\"a\\u0007b\"")).UserName);
         Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1")).UserName);
 
+        // 0.8: Edit Text (full toolbar modes only) and the toolbar's tools.
+        Assert.False(full.EnableTextEditing);
+        var editing = Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"enableTextEditing\":true,\"annotationTools\":[\"note\",\"shape\"]}")).Config;
+        Assert.True(editing.HasTextEditing);
+        Assert.Equal(["note", "square"], editing.AnnotationTools!.Order());
+        Assert.Null(full.AnnotationTools);
+        Assert.False(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"enableTextEditing\":true}", EmbedMode.SizedContainer)).Config.HasTextEditing);
+        Assert.Empty(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"config\":{\"annotationTools\":[]}")).Config.AnnotationTools!);
+        Assert.Contains("annotationTools", Refused("\"type\":\"open\",\"requestId\":1,\"config\":{\"annotationTools\":[\"eraser\"]}").Message);
+        Assert.Contains("annotationTools", Refused("\"type\":\"open\",\"requestId\":1,\"config\":{\"annotationTools\":\"note\"}").Message);
+        Assert.Contains("enableTextEditing", Refused("\"type\":\"open\",\"requestId\":1,\"config\":{\"enableTextEditing\":\"yes\"}").Message);
+
         // 0.8: the password of an encrypted file; an empty one is none.
         Assert.Equal("s3cret", Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"password\":\"s3cret\"")).Password);
         Assert.Null(Assert.IsType<EmbedOpen>(Parse("\"type\":\"open\",\"requestId\":1,\"password\":\"\"")).Password);
