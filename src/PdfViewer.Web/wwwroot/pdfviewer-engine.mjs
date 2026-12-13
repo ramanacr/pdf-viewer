@@ -3,7 +3,7 @@
 //
 //   import { createEngine } from './pdfviewer-engine.mjs';      // or 'pdfviewer-embed/engine'
 //   const engine = createEngine();
-//   const doc = await engine.open('/files/report.pdf', { signal });
+//   const doc = await engine.open('/files/report.pdf', { signal }); // read by ranges when the server allows
 //   doc.pageCount; doc.pageSize(0);                              // { width, height } in points
 //   await doc.renderPage(0, canvas, 1.5 * devicePixelRatio, { signal });
 //   const text = await doc.textContent(0);
@@ -15,12 +15,20 @@
 // viewer's own _framework), so drawing never blocks the page. Importing this module touches no
 // browser global (safe in server-side rendering); only calling it does. It runs no document
 // JavaScript, sends no telemetry, and fetches nothing but the document the host names and the
-// engine's own files (the runtime and the bundled fonts) from baseUrl.
+// engine's own files (the runtime and the bundled fonts) from baseUrl. A document from a URL whose
+// server answers range requests is read by ranges: the end of the file first, then the objects of
+// each page as it is drawn; the worker names bytes, never a URL, and this module fetches them from
+// the URL given to open.
 
 const VERSION = '0.7.0';
 const MAX_FILE_BYTES = 512 * 1024 * 1024;
 const START_TIMEOUT_MS = 60000;
-const CALL_TIMEOUT_MS = { docOpen: 60000, docRender: 60000, docText: 60000, docTextItems: 60000, docSearch: 60000, docClose: 10000 };
+const CALL_TIMEOUT_MS = { docOpen: 60000, docOpenRanged: 60000, docRender: 60000, docText: 60000, docTextItems: 60000, docSearch: 60000, docClose: 10000 };
+// Range loading: files above RANGE_MIN_BYTES are read by ranges when the server allows; the worker
+// asks for at most MAX_RANGE_BYTES at a time, and each range must arrive within FETCH_TIMEOUT_MS.
+const RANGE_MIN_BYTES = 1024 * 1024;
+const MAX_RANGE_BYTES = 4 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 60000;
 const MAX_QUERY_LENGTH = 1000;
 const FONT_PATH = /^\/(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*\/)*$/;
 
@@ -167,6 +175,12 @@ async function bytesOf(source, options, signal) {
         if (source.byteLength > MAX_FILE_BYTES) throw fail(ErrorCode.TOO_LARGE, 'The file is larger than 512 MB.');
         return new Uint8Array(source.buffer, source.byteOffset, source.byteLength).slice().buffer;
     }
+    const init = requestOf(source, options);
+    return await readWhole(await fetchFile(init, null, signal), signal);
+}
+
+/** The request for a document URL: { url, headers, credentials }. */
+function requestOf(source, options) {
     if (typeof source !== 'string' && !(source instanceof URL)) {
         throw fail(ErrorCode.INVALID_ARGUMENT, 'The source must be a URL, an ArrayBuffer, a typed array or a Blob.');
     }
@@ -180,19 +194,30 @@ async function bytesOf(source, options, signal) {
     if (url.protocol !== 'https:' && url.protocol !== 'http:' && url.protocol !== 'blob:') {
         throw fail(ErrorCode.INVALID_ARGUMENT, 'The source URL must be http, https or blob.');
     }
+    return { url, headers: options.headers || undefined, credentials: options.withCredentials === true ? 'include' : 'same-origin' };
+}
+
+/** Fetches the document URL, with a Range header when `range` is given; fails on 404 and other errors. */
+async function fetchFile(init, range, signal) {
+    let headers = init.headers;
+    if (range) {
+        headers = new Headers(init.headers || undefined);
+        headers.set('Range', range);
+    }
     let response;
     try {
-        response = await fetch(url, {
-            signal: signal || undefined,
-            headers: options.headers || undefined,
-            credentials: options.withCredentials === true ? 'include' : 'same-origin',
-        });
+        response = await fetch(init.url, { signal: signal || undefined, headers, credentials: init.credentials });
     } catch (e) {
         if (signal && signal.aborted) throw abortError(signal);
         throw fail(ErrorCode.NETWORK_ERROR, 'The file could not be fetched (network or CORS).');
     }
     if (response.status === 404) throw fail(ErrorCode.FILE_NOT_FOUND, 'The file was not found (HTTP 404).');
     if (!response.ok) throw fail(ErrorCode.HTTP_ERROR, `The file could not be fetched (HTTP ${response.status}).`);
+    return response;
+}
+
+/** The whole body of a response, at most MAX_FILE_BYTES. */
+async function readWhole(response, signal) {
     const length = Number(response.headers.get('content-length'));
     if (Number.isFinite(length) && length > MAX_FILE_BYTES) throw fail(ErrorCode.TOO_LARGE, 'The file is larger than 512 MB.');
     try {
@@ -206,13 +231,70 @@ async function bytesOf(source, options, signal) {
     }
 }
 
+/** "bytes 0-0/12345" -> { start, end (inclusive), total }, or null. */
+function parseContentRange(value) {
+    const m = typeof value === 'string' ? /^\s*bytes\s+(\d+)-(\d+)\/(\d+)\s*$/i.exec(value) : null;
+    if (!m) return null;
+    const r = { start: Number(m[1]), end: Number(m[2]), total: Number(m[3]) };
+    return Number.isSafeInteger(r.total) && r.start <= r.end && r.end < r.total ? r : null;
+}
+
+/**
+ * Opens a URL source: asks for one byte (bytes=0-0, a CORS-safelisted Range) to learn whether the
+ * server answers ranges and the file's length (Content-Range, which a cross-origin server must
+ * expose). Resolves with { range: { init, length } } for a file to read by ranges, else { bytes }.
+ */
+async function openUrl(source, options, signal) {
+    const init = requestOf(source, options);
+    if (options.rangeRequests === false || init.url.protocol === 'blob:') return { bytes: await readWhole(await fetchFile(init, null, signal), signal) };
+    const probe = await fetchFile(init, 'bytes=0-0', signal);
+    if (probe.status !== 206) return { bytes: await readWhole(probe, signal) };   // no ranges: this is the whole file
+    const range = parseContentRange(probe.headers.get('Content-Range'));
+    if (probe.body) probe.body.cancel().catch(() => {});
+    if (range && range.start === 0 && range.total > MAX_FILE_BYTES) throw fail(ErrorCode.TOO_LARGE, 'The file is larger than 512 MB.');
+    if (!range || range.start !== 0 || range.total <= RANGE_MIN_BYTES) {
+        // Small, or Content-Range unreadable (a cross-origin server that does not expose it): read whole.
+        return { bytes: await readWhole(await fetchFile(init, null, signal), signal) };
+    }
+    return { range: { init, length: range.total } };
+}
+
+/** Bytes [start, end) of a file read by ranges: exactly them (HTTP 206, a matching Content-Range), within FETCH_TIMEOUT_MS. */
+async function fetchRange(file, start, end, signal) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || end > file.length || end - start > MAX_RANGE_BYTES) {
+        throw fail(ErrorCode.INVALID_ARGUMENT, 'The range is not inside the file.');
+    }
+    const timed = new AbortController();
+    const timer = setTimeout(() => timed.abort(), FETCH_TIMEOUT_MS);
+    const onAbort = () => timed.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+        const response = await fetchFile(file.init, `bytes=${start}-${end - 1}`, timed.signal);
+        const range = parseContentRange(response.headers.get('Content-Range'));
+        if (response.status !== 206 || (range && (range.start !== start || range.end !== end - 1 || range.total !== file.length))) {
+            if (response.body) response.body.cancel().catch(() => {});
+            throw fail(ErrorCode.HTTP_ERROR, response.status !== 206
+                ? `The server did not answer a range request (HTTP ${response.status}).`
+                : 'The server answered another range than the one asked for, or the file changed.');
+        }
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength !== end - start) throw fail(ErrorCode.HTTP_ERROR, 'The server sent another number of bytes than the range asked for.');
+        return buffer;
+    } catch (e) {
+        if (e instanceof PdfEngineError) throw e;
+        throw fail(ErrorCode.NETWORK_ERROR, timed.signal.aborted && !signal.aborted ? 'A range of the file did not arrive in time.' : 'A range of the file could not be fetched.');
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
 /** A failure the worker reported, as an error with a code. */
 function workerError(op, message) {
     const text = String(message || 'The engine failed.');
-    if (op === 'docOpen') {
-        const bar = text.indexOf('|');
-        if (bar > 0 && OPEN_FAILURES[text.slice(0, bar)]) return fail(OPEN_FAILURES[text.slice(0, bar)], text.slice(bar + 1));
-    }
+    // "Reason|message": an open failure, or a later call that could not read the file (ranges).
+    const bar = text.indexOf('|');
+    if (bar > 0 && Object.hasOwn(OPEN_FAILURES, text.slice(0, bar))) return fail(OPEN_FAILURES[text.slice(0, bar)], text.slice(bar + 1));
     if (/document is closed/i.test(text)) return fail(ErrorCode.CLOSED, 'The document is closed.');
     return fail(ErrorCode.VIEWER_ERROR, text);
 }
@@ -229,6 +311,8 @@ class Engine {
         this._tail = Promise.resolve();   // one call at a time, in order
         this._disposed = false;
         this._documents = new Set();
+        this._files = new Map();  // file number -> { init, length, controller }: documents read by ranges
+        this._nextFile = 0;
     }
 
     /** Opens a document from a URL, an ArrayBuffer (or typed array) or a Blob. */
@@ -238,14 +322,67 @@ class Engine {
         if (options.password !== undefined && options.password !== null && typeof options.password !== 'string') {
             throw fail(ErrorCode.INVALID_ARGUMENT, 'password must be a string.');
         }
+        if (options.rangeRequests !== undefined && options.rangeRequests !== null && typeof options.rangeRequests !== 'boolean') {
+            throw fail(ErrorCode.INVALID_ARGUMENT, 'rangeRequests must be true or false.');
+        }
         this._alive();
         if (signal && signal.aborted) throw abortError(signal);
-        const [bytes] = await Promise.all([bytesOf(source, options, signal), this._start()]);
-        const result = await this._call({ op: 'docOpen', bytes, password: options.password ?? null }, [bytes], signal,
-            r => this._call({ op: 'docClose', handle: r.handle }).catch(() => {}));
-        const doc = new PdfDocument(this, result.handle, result.pages);
+        const isUrl = typeof source === 'string' || source instanceof URL;
+        const [opened] = await Promise.all([isUrl ? openUrl(source, options, signal) : bytesOf(source, options, signal).then(bytes => ({ bytes })), this._start()]);
+        const discard = r => this._call({ op: 'docClose', handle: r.handle }).catch(() => {});
+        if (opened.bytes) {
+            const result = await this._call({ op: 'docOpen', bytes: opened.bytes, password: options.password ?? null }, [opened.bytes], signal, discard);
+            return this._add(new PdfDocument(this, result.handle, result.pages));
+        }
+        this._alive();
+        const number = ++this._nextFile;
+        const file = { ...opened.range, controller: new AbortController() };
+        this._files.set(number, file);
+        let result;
+        try {
+            result = await this._call({ op: 'docOpenRanged', file: number, length: file.length, password: options.password ?? null }, [], signal, discard);
+        } catch (e) {
+            // Also when aborted: the open still in the worker fails at its next range.
+            this._dropFile(number);
+            throw e;
+        }
+        const doc = this._add(new PdfDocument(this, result.handle, result.pages));
+        doc._file = number;
+        return doc;
+    }
+
+    _add(doc) {
         this._documents.add(doc);
         return doc;
+    }
+
+    /** Stops the range requests of a file read by ranges and forgets it. */
+    _dropFile(number) {
+        const file = this._files.get(number);
+        if (!file) return;
+        this._files.delete(number);
+        file.controller.abort();
+    }
+
+    /** A range the worker asks for: fetched from the document's URL and sent back (outside the queue of calls). */
+    async _fetchRange(msg) {
+        // The worker is busy with a call that waits for this range: that call is alive.
+        for (const call of this._calls.values()) this._watch(call);
+        if (!Number.isInteger(msg.file) || !Number.isInteger(msg.requestId)) return;
+        const file = this._files.get(msg.file);
+        const closed = { op: 'rangeData', file: msg.file, requestId: msg.requestId, ok: false, code: ErrorCode.CLOSED, message: 'The document is closed.' };
+        let reply = [closed, []];
+        if (file) {
+            try {
+                const data = await fetchRange(file, msg.start, msg.end, file.controller.signal);
+                reply = [{ op: 'rangeData', file: msg.file, requestId: msg.requestId, ok: true, data }, [data]];
+            } catch (e) {
+                reply = [{ op: 'rangeData', file: msg.file, requestId: msg.requestId, ok: false, code: e.code || ErrorCode.NETWORK_ERROR, message: String(e.message || '') }, []];
+            }
+            // Closed meanwhile: the call waiting for the range fails at once rather than at its timeout.
+            if (this._files.get(msg.file) !== file) reply = [closed, []];
+        }
+        if (this._worker) this._worker.postMessage(...reply);
     }
 
     /** Closes every document and stops the worker. Calls in progress reject with CLOSED. */
@@ -254,6 +391,7 @@ class Engine {
         this._disposed = true;
         for (const doc of this._documents) doc._closed = true;
         this._documents.clear();
+        for (const number of [...this._files.keys()]) this._dropFile(number);
         this._stop(fail(ErrorCode.CLOSED, 'The engine was disposed.'));
     }
 
@@ -287,6 +425,8 @@ class Engine {
                     const error = fail(ErrorCode.VIEWER_LOAD_FAILED, 'The engine failed to start: ' + String(msg.message || ''));
                     this._stop(error);
                     reject(error);
+                } else if (msg.op === 'fetchRange') {
+                    this._fetchRange(msg);
                 } else {
                     this._answer(msg);
                 }
@@ -323,8 +463,22 @@ class Engine {
         if (!call) return;
         this._calls.delete(msg.id);
         clearTimeout(call.timer);
+        if (Array.isArray(msg.pages)) {
+            for (const doc of this._documents) if (doc._handle === call.handle) doc._setPages(msg.pages);
+        }
         if (msg.ok) call.resolve(msg.result);
-        else call.reject(workerError(call.op, msg.message));
+        else if (call.handle !== undefined && call.op !== 'docClose' && ![...this._documents].some(d => d._handle === call.handle)) {
+            // The document was closed while the call ran (a file read by ranges stops at once).
+            call.reject(fail(ErrorCode.CLOSED, 'The document is closed.'));
+        } else call.reject(workerError(call.op, msg.message));
+    }
+
+    /** (Re)starts a call's watchdog: the worker is stopped when a call gets no answer, and asks for no range, in time. */
+    _watch(call) {
+        clearTimeout(call.timer);
+        call.timer = setTimeout(() => {
+            this._stop(fail(ErrorCode.VIEWER_ERROR, 'The engine stopped answering.'));
+        }, CALL_TIMEOUT_MS[call.op] || 60000);
     }
 
     /**
@@ -341,10 +495,9 @@ class Engine {
             if (!worker) throw fail(ErrorCode.CLOSED, 'The engine was disposed.');
             const id = ++this._nextId;
             return await new Promise((resolve, reject) => {
-                const timer = setTimeout(() => {
-                    this._stop(fail(ErrorCode.VIEWER_ERROR, 'The engine stopped answering.'));
-                }, CALL_TIMEOUT_MS[msg.op] || 60000);
-                this._calls.set(id, { resolve, reject, op: msg.op, timer });
+                const call = { resolve, reject, op: msg.op, handle: msg.handle, timer: 0 };
+                this._watch(call);
+                this._calls.set(id, call);
                 worker.postMessage({ ...msg, id }, transfer);
             });
         };
@@ -368,13 +521,22 @@ class PdfDocument {
         this._engine = engine;
         this._handle = handle;
         this._closed = false;
+        this._file = 0;
+        this._setPages(info);
+    }
+
+    _setPages(info) {
         const pages = [];
         for (let i = 0; i + 2 < info.length; i += 3) {
             pages.push(Object.freeze({ width: info[i], height: info[i + 1], rotation: info[i + 2] }));
         }
         /** The number of pages. */
         this.pageCount = pages.length;
-        /** Each page's size as shown, in PDF points (1/72 inch, its /Rotate applied), and its /Rotate in degrees. */
+        /**
+         * Each page's size as shown, in PDF points (1/72 inch, its /Rotate applied), and its /Rotate
+         * in degrees. For a file read by ranges, a page not read yet has the first page's size
+         * until it is drawn or its text is read (or the whole file has been read).
+         */
         this.pages = Object.freeze(pages);
     }
 
@@ -481,6 +643,7 @@ class PdfDocument {
         if (this._closed) return;
         this._closed = true;
         this._engine._documents.delete(this);
+        if (this._file) this._engine._dropFile(this._file);
         if (!this._engine._disposed) this._engine._call({ op: 'docClose', handle: this._handle }).catch(() => {});
     }
 
@@ -529,4 +692,4 @@ export function createEngine(options = {}) {
 /** The engine's version (the embed SDK's version). */
 export const version = VERSION;
 
-export const _internals = Object.freeze({ baseOf, fontPathOf, workerUrl, workerError, bytesOf, MAX_FILE_BYTES });
+export const _internals = Object.freeze({ baseOf, fontPathOf, workerUrl, workerError, bytesOf, openUrl, fetchRange, parseContentRange, MAX_FILE_BYTES, RANGE_MIN_BYTES, MAX_RANGE_BYTES });

@@ -53,6 +53,9 @@ test('worker failures become error codes, never document content', () => {
     assert.equal(_internals.workerError('docOpen', 'NotReadable|Not a PDF.').message, 'Not a PDF.');
     assert.equal(_internals.workerError('docText', 'The document is closed.').code, ErrorCode.CLOSED);
     assert.equal(_internals.workerError('docRender', 'Boom').code, ErrorCode.VIEWER_ERROR);
+    // A file read by ranges: a range that failed after the open.
+    assert.equal(_internals.workerError('docRender', 'NetworkError|The file could not be read.').code, ErrorCode.NETWORK_ERROR);
+    assert.equal(_internals.workerError('docRender', 'toString|x').code, ErrorCode.VIEWER_ERROR);
 });
 
 test('sources: an ArrayBuffer is copied, a view and a Blob are read', async () => {
@@ -125,6 +128,10 @@ class FakeWorker {
             case 'docRender': {
                 const bitmap = { width: Math.round(this.size(msg.page)[0] * msg.scale), height: Math.round(this.size(msg.page)[1] * msg.scale), closed: false, close() { this.closed = true; } };
                 const result = { bitmap, width: bitmap.width, height: bitmap.height, scale: msg.scale };
+                if (msg.handle === 9 && msg.page === 2) {
+                    queueMicrotask(() => this.onmessage({ data: { id: msg.id, ok: true, result, pages: [595.28, 841.89, 0, 792, 612, 90] } }));
+                    break;
+                }
                 if (this.hold) this.held.push(() => answer(result));
                 else answer(result);
                 break;
@@ -143,6 +150,26 @@ class FakeWorker {
                 this.open.delete(msg.handle);
                 answer(null);
                 break;
+            case 'docOpenRanged':
+                // As the real worker: asks for the end of the file, and opens once it has it.
+                this.rangedOpen = msg;
+                queueMicrotask(() => this.onmessage({ data: { op: 'fetchRange', file: msg.file, requestId: 1, start: msg.length - 16, end: msg.length } }));
+                break;
+            case 'rangeData': {
+                this.ranges = [...(this.ranges ?? []), msg];
+                const open = this.rangedOpen;
+                if (open && msg.requestId === 1) {
+                    this.rangedOpen = null;
+                    if (!msg.ok) {
+                        queueMicrotask(() => this.onmessage({ data: { id: open.id, ok: false, message: 'NetworkError|The file could not be read.' } }));
+                        break;
+                    }
+                    this.open.add(9);
+                    // Page 2 is not read yet: the first page's size, until it is drawn.
+                    queueMicrotask(() => this.onmessage({ data: { id: open.id, ok: true, result: { handle: 9, pages: [595.28, 841.89, 0, 595.28, 841.89, 0] } } }));
+                }
+                break;
+            }
         }
     }
     size(page) { return page === 1 ? [595.28, 841.89] : [792, 612]; }
@@ -301,4 +328,142 @@ test('an engine on another origin starts its worker through a module shim', () =
     assert.ok(shim);
     engine.dispose();
     assert.equal(engine._shim, null);
+}));
+
+// A file on a server that answers ranges, for the fake fetch: `options` change its behaviour.
+const MB = 1024 * 1024;
+function rangeServer(size, options = {}) {
+    const file = new Uint8Array(size).map((_, i) => (i * 31) & 255);
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+        const headers = new Headers(init.headers);
+        const range = headers.get('Range');
+        calls.push({ url: String(url), range, auth: headers.get('Authorization'), credentials: init.credentials });
+        const m = range && !options.noRanges ? /^bytes=(\d+)-(\d+)$/.exec(range) : null;
+        if (!m) return new Response(file.slice(), { status: 200, headers: { 'Content-Length': String(size) } });
+        const start = Number(m[1]), end = Math.min(Number(m[2]), size - 1);
+        const answer = {};
+        if (!options.hideContentRange) answer['Content-Range'] = options.wrongRange ? `bytes 0-${end - start}/${size}` : `bytes ${start}-${end}/${size}`;
+        return new Response(file.slice(start, options.short ? end : end + 1), { status: 206, headers: answer });
+    };
+    return { calls, file };
+}
+
+test('a URL above 1 MB on a server with ranges is read by ranges: one probe byte, nothing else', async () => {
+    const saved = globalThis.fetch;
+    try {
+        const { calls } = rangeServer(3 * MB);
+        const opened = await _internals.openUrl('https://files.example/big.pdf', { headers: { Authorization: 'Bearer t' }, withCredentials: true }, null);
+        assert.equal(opened.range.length, 3 * MB);
+        assert.equal(opened.bytes, undefined);
+        assert.deepEqual(calls.map(c => [c.range, c.auth, c.credentials]), [['bytes=0-0', 'Bearer t', 'include']]);
+    } finally {
+        globalThis.fetch = saved;
+    }
+});
+
+test('a small file, a server without ranges, a hidden Content-Range, rangeRequests: false and blob: URLs are read whole', async () => {
+    const saved = globalThis.fetch;
+    try {
+        let server = rangeServer(MB);
+        assert.equal((await _internals.openUrl('https://files.example/small.pdf', {}, null)).bytes.byteLength, MB);
+        assert.deepEqual(server.calls.map(c => c.range), ['bytes=0-0', null]);
+        server = rangeServer(3 * MB, { noRanges: true });
+        assert.equal((await _internals.openUrl('https://files.example/a.pdf', {}, null)).bytes.byteLength, 3 * MB);
+        assert.deepEqual(server.calls.map(c => c.range), ['bytes=0-0']);   // the 200 answer is the whole file
+        server = rangeServer(3 * MB, { hideContentRange: true });
+        assert.equal((await _internals.openUrl('https://files.example/a.pdf', {}, null)).bytes.byteLength, 3 * MB);
+        assert.deepEqual(server.calls.map(c => c.range), ['bytes=0-0', null]);
+        server = rangeServer(3 * MB);
+        assert.equal((await _internals.openUrl('https://files.example/a.pdf', { rangeRequests: false }, null)).bytes.byteLength, 3 * MB);
+        assert.deepEqual(server.calls.map(c => c.range), [null]);
+        server = rangeServer(3 * MB);
+        assert.equal((await _internals.openUrl('blob:https://host.example/0f1e', {}, null)).bytes.byteLength, 3 * MB);
+        assert.deepEqual(server.calls.map(c => c.range), [null]);
+    } finally {
+        globalThis.fetch = saved;
+    }
+});
+
+test('a file above 512 MB is refused from its Content-Range, before any of it is read', async () => {
+    const saved = globalThis.fetch;
+    try {
+        const calls = [];
+        globalThis.fetch = async (url, init) => {
+            calls.push(new Headers(init.headers).get('Range'));
+            return new Response(new Uint8Array(1), { status: 206, headers: { 'Content-Range': `bytes 0-0/${513 * MB}` } });
+        };
+        await rejectsWith(_internals.openUrl('https://files.example/huge.pdf', {}, null), ErrorCode.TOO_LARGE);
+        assert.deepEqual(calls, ['bytes=0-0']);
+    } finally {
+        globalThis.fetch = saved;
+    }
+});
+
+test('a range is exactly the bytes asked for, or fails', async () => {
+    const saved = globalThis.fetch;
+    const signal = new AbortController().signal;
+    try {
+        let server = rangeServer(3 * MB);
+        const file = { init: { url: new URL('https://files.example/a.pdf'), headers: { Authorization: 'Bearer t' }, credentials: 'same-origin' }, length: 3 * MB };
+        const data = new Uint8Array(await _internals.fetchRange(file, 100, 116, signal));
+        assert.deepEqual(data, server.file.slice(100, 116));
+        assert.deepEqual([server.calls[0].range, server.calls[0].auth], ['bytes=100-115', 'Bearer t']);
+        for (const [start, end] of [[-1, 5], [5, 5], [0, 3 * MB + 1], [0, 4 * MB + 1], [0.5, 2]]) {
+            await rejectsWith(_internals.fetchRange(file, start, end, signal), ErrorCode.INVALID_ARGUMENT);
+        }
+        rangeServer(3 * MB, { wrongRange: true });
+        await rejectsWith(_internals.fetchRange(file, 100, 116, signal), ErrorCode.HTTP_ERROR);
+        rangeServer(3 * MB, { short: true });
+        await rejectsWith(_internals.fetchRange(file, 100, 116, signal), ErrorCode.HTTP_ERROR);
+        rangeServer(3 * MB, { noRanges: true });
+        await rejectsWith(_internals.fetchRange(file, 100, 116, signal), ErrorCode.HTTP_ERROR);
+        globalThis.fetch = async () => { throw new TypeError('network'); };
+        await rejectsWith(_internals.fetchRange(file, 100, 116, signal), ErrorCode.NETWORK_ERROR);
+    } finally {
+        globalThis.fetch = saved;
+    }
+});
+
+test('a document read by ranges: the worker asks for bytes, the engine fetches them from the URL, and page sizes follow', () => withBrowser(async () => {
+    const { calls, file } = rangeServer(3 * MB);
+    const engine = createEngine({ baseUrl: BASE });
+    const doc = await engine.open('https://files.example/big.pdf', { headers: { Authorization: 'Bearer t' } });
+    const worker = FakeWorker.last;
+    assert.deepEqual(worker.posted.find(m => m.op === 'docOpenRanged').length, 3 * MB);
+    assert.equal(worker.posted.some(m => m.op === 'docOpen'), false);
+    const reply = worker.ranges[0];
+    assert.equal(reply.ok, true);
+    assert.deepEqual(new Uint8Array(reply.data), file.slice(3 * MB - 16));
+    assert.deepEqual(calls.map(c => [c.url, c.range, c.auth]), [
+        ['https://files.example/big.pdf', 'bytes=0-0', 'Bearer t'],
+        ['https://files.example/big.pdf', `bytes=${3 * MB - 16}-${3 * MB - 1}`, 'Bearer t'],
+    ]);
+    // Page 2 not read yet: the first page's size; once drawn, its own.
+    assert.deepEqual(doc.pageSize(1), { width: 595.28, height: 841.89 });
+    await doc.renderPage(1, new FakeCanvas(), 1);
+    assert.deepEqual(doc.pageSize(1), { width: 792, height: 612 });
+    assert.equal(doc.pages[1].rotation, 90);
+    // Closed: a range asked for later is refused at once, without a request.
+    doc.dispose();
+    const before = calls.length;
+    worker.onmessage({ data: { op: 'fetchRange', file: reply.file, requestId: 2, start: 0, end: 16 } });
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(calls.length, before);
+    assert.deepEqual([worker.ranges[1].ok, worker.ranges[1].code], [false, ErrorCode.CLOSED]);
+    engine.dispose();
+}));
+
+test('a range that fails during a ranged open fails the open with its code', () => withBrowser(async () => {
+    rangeServer(3 * MB);
+    const saved = globalThis.fetch;
+    globalThis.fetch = async (url, init) => new Headers(init.headers).get('Range') === 'bytes=0-0'
+        ? saved(url, init) : new Response(null, { status: 503 });
+    const engine = createEngine({ baseUrl: BASE });
+    await rejectsWith(engine.open('https://files.example/big.pdf'), ErrorCode.NETWORK_ERROR);
+    const reply = FakeWorker.last.ranges[0];
+    assert.deepEqual([reply.ok, reply.code], [false, ErrorCode.HTTP_ERROR]);
+    assert.equal(engine._files.size, 0);
+    await rejectsWith(engine.open('https://files.example/big.pdf', { rangeRequests: 'yes' }), ErrorCode.INVALID_ARGUMENT);
+    engine.dispose();
 }));

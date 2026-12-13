@@ -29,8 +29,11 @@ which side they are on.
 - Headless engine: `textItems(index)` (the lines of a page with their boxes and direction),
   `searchPage(index, term, options)` and `search(term, options)` (the matches with their boxes and
   the text around them; `matchCase`, `wholeWord`, `onProgress`, `signal`).
+- Headless engine: a URL above 1 MB on a server that answers range requests is read by ranges
+  (the end of the file, then each page's objects as it is drawn); `rangeRequests: false` reads it
+  whole. For a file read by ranges, `pages` is replaced as pages not read yet get their own size.
 - Viewer: these methods, the password in the open message, the two config keys and the event
-  (protocol 1, additive); the render worker's text and search operations.
+  (protocol 1, additive); the render worker's text and search operations, and its ranged open.
 
 ## 0.7.0 (2026-12-12)
 

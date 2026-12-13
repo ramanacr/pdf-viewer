@@ -134,7 +134,7 @@ export async function docsExamples(): Promise<void> {
         if (e instanceof PdfViewerError && e.code === View.Enum.ErrorCode.FILE_NOT_FOUND) view.destroy();
     }
 
-    const doc = await createEngine().open('/files/report.pdf');
+    const doc = await createEngine().open('/files/report.pdf', { rangeRequests: false });
     void doc.pageCount;
     const lines = await doc.textItems(0);
     const firstLine: { x: number; angle: number } = lines[0]; void firstLine;

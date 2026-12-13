@@ -37,6 +37,11 @@ export interface PdfEngineOpenOptions {
     headers?: Record<string, string>;
     /** For a URL source: send cookies to another origin. */
     withCredentials?: boolean;
+    /**
+     * For an http(s) URL source: read a file above 1 MB by ranges when the server answers range
+     * requests (and, from another origin, exposes Content-Range). Default true; false reads it whole.
+     */
+    rangeRequests?: boolean;
 }
 
 export interface PdfEnginePage {
@@ -95,6 +100,10 @@ export interface PdfEngineSearchOptions {
 
 export interface PdfEngineDocument {
     readonly pageCount: number;
+    /**
+     * Each page's size. For a file read by ranges, a page not read yet has the first page's size
+     * until it is drawn or its text is read; this array is then replaced.
+     */
     readonly pages: readonly PdfEnginePage[];
     /** Page `index` (0-based) as shown, in points. */
     pageSize(index: number): { width: number; height: number };

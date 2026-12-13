@@ -1197,12 +1197,12 @@ The engine runs in a dedicated Web Worker (the viewer's render worker), so drawi
 
 ### `engine.open(source, options)`
 
-`source` is a URL (`string` or `URL`), an `ArrayBuffer`, a typed array or a `Blob`. A URL is fetched whole, with the page's cookies on the same origin only; `options.headers` (an object such as `{ Authorization: 'Bearer …' }`) adds request headers, and `options.withCredentials: true` sends cookies to another origin too (the server's CORS rules apply). An `ArrayBuffer` is copied, not detached. Other options: `signal` (an `AbortSignal`) and `password`. It resolves to a document:
+`source` is a URL (`string` or `URL`), an `ArrayBuffer`, a typed array or a `Blob`. A URL is fetched with the page's cookies on the same origin only; `options.headers` (an object such as `{ Authorization: 'Bearer …' }`) adds request headers, and `options.withCredentials: true` sends cookies to another origin too (the server's CORS rules apply). A file above 1 MB on a server that answers range requests is read by ranges (below); `options.rangeRequests: false` reads it whole. An `ArrayBuffer` is copied, not detached. Other options: `signal` (an `AbortSignal`) and `password`. It resolves to a document:
 
 | Member | Meaning |
 |---|---|
 | `pageCount` | The number of pages. |
-| `pages` | Each page as `{ width, height, rotation }`: the size as shown, in PDF points (1/72 inch) with the page's `/Rotate` applied, and the `/Rotate` in degrees. |
+| `pages` | Each page as `{ width, height, rotation }`: the size as shown, in PDF points (1/72 inch) with the page's `/Rotate` applied, and the `/Rotate` in degrees. For a file read by ranges, a page not read yet has the first page's size until it is drawn or its text is read; the array is then replaced. |
 | `pageSize(index)` | `{ width, height }` of page `index` (0-based), as in `pages`. |
 | `renderPage(index, canvas, scale, { signal })` | Draws page `index` into an `HTMLCanvasElement` or `OffscreenCanvas` at `scale` pixels per point (multiply by `devicePixelRatio` for a sharp page). The canvas is resized to the page's pixels; set its CSS size yourself. Resolves to `{ width, height, scale }`: a page larger than 4096 × 4096 pixels is drawn at a lower scale. |
 | `textContent(index, { signal })` | The plain text of page `index`, in reading order. |
@@ -1212,6 +1212,23 @@ The engine runs in a dedicated Web Worker (the viewer's render worker), so drawi
 | `dispose()` | Closes the document and frees its memory. |
 
 Several calls can be made at once (a render for each visible page, say); the engine runs them one at a time, in the order they were made. With a `signal`, a call that has not started is dropped when it aborts, so pages that scroll out of view cost nothing; a call in progress rejects at once with an `AbortError` and its result is thrown away.
+
+### Large files by ranges
+
+The engine reads a large file as the iframe viewer does (see [large files](#large-files)): it asks
+for one byte (`Range: bytes=0-0`), and an answer `206` with a readable `Content-Range` turns range
+loading on for a file above 1 MB. The worker then asks for the end of the file and, as each page is
+drawn, that page's objects; the engine fetches each range from the URL given to `open` (with the
+same headers and credentials) and checks that it is exactly the bytes asked for. The worker names
+bytes, never a URL. A server without ranges, a file of 1 MB or less, or a `Content-Range` that a
+server on another origin does not expose: the file is read whole. The server requirements are the
+viewer's: one-range requests answered with `206`, and for another origin, CORS that exposes
+`Content-Range`.
+
+`renderPage` and `textItems` need only the page's own bytes. `textContent`, `searchPage` and
+`search` read the rest of the file first, once, in the background of that call. A range that fails
+(network, HTTP error, no answer within 60 seconds) fails the call that needed it with
+`NETWORK_ERROR`, and a later call asks again.
 
 Failures are `PdfEngineError`s with a `code` from the same list as the viewer's [error codes](#error-codes) (`FILE_NOT_FOUND`, `NOT_A_PDF`, `PASSWORD_REQUIRED`, `WRONG_PASSWORD`, `VIEWER_LOAD_FAILED`, `CLOSED`, and so on). A cancelled call rejects with a `DOMException` named `AbortError`.
 
@@ -1255,10 +1272,6 @@ export class PdfEngineRenderer {
 // app.config.ts
 providers: [{ provide: STAR_DOCUMENT_RENDERER, useFactory: () => new PdfEngineRenderer() }]
 ```
-
-### Not yet
-
-- Range loading: a URL is fetched whole before the first page is drawn (the viewer reads large files by ranges; see [Large files](#large-files)).
 
 ## Versions and compatibility
 
@@ -1333,7 +1346,7 @@ Names as Adobe documents them; undocumented ones are left out.
 - The password of an encrypted file given by your page, instead of asking the reader (done:
   `metaData.password`).
 - Headless engine: loading by ranges, text with its positions on the page, and search (done:
-  `textItems`, `searchPage`, `search`).
+  `textItems`, `searchPage`, `search`, and URLs read by ranges).
 
 ### 0.9: before 1.0
 - The browser tests on Firefox and Safari as well as Chromium.
