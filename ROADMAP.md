@@ -32,8 +32,8 @@ stable API. One npm release per step; details in the
 2. 0.6 (released): the rest of the Adobe API: bookmarks, file attachments, page
    zoom, the missing events, the user profile and status callbacks, annotation mode.
 3. 0.7 (released): form field values and form data (XFDF, FDF, JSON) from your page.
-4. 0.8: text editing, undo and redo, print and download, passwords, viewer state from your page;
-   a fuller headless engine.
+4. 0.8 (released): text editing, undo and redo, print and download, passwords, viewer state from
+   your page; a fuller headless engine.
 5. 0.9: Firefox and Safari tested, accessibility review, more languages.
 6. 1.0: a stable API.
 
@@ -44,6 +44,11 @@ to build one.
 
 ## Done recently
 
+- **Web embed SDK 0.8.0** (December 2026): [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)
+  adds undo and redo, print and download, theme, night pages and side panel from your page,
+  passwords given by your page, text editing and a choice of annotation tools in the config; the
+  headless engine gains text with its positions, search, and large files read by ranges
+  ([changelog](packages/pdfviewer-embed/CHANGELOG.md)).
 - **Web embed SDK 0.7.0** (December 2026): [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)
   reads and sets form fields from your page, resets the form, and moves form data in and out as
   XFDF, FDF and JSON, with an event when the reader changes a field
