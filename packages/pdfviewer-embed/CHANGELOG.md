@@ -9,7 +9,7 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
-## Unreleased
+## 0.8.0 (2026-12-13)
 
 ### Added
 - `undo()` and `redo()` on the APIs, as the toolbar's buttons; both resolve with
