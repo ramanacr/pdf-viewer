@@ -1335,7 +1335,7 @@ Names as Adobe documents them; undocumented ones are left out.
 - An event when the reader changes a field (done: `FORM_FIELD_VALUE_CHANGED`).
 - Form data in and out as XFDF, FDF and JSON (done).
 
-### 0.8: the web viewer's tools in your page
+### 0.8: the web viewer's tools in your page (released December 2026)
 - Edit text: the web viewer's text editor, turned on by a configuration key, with an event for
   each edit (done: `enableTextEditing`, `TEXT_EDITED`).
 - `undo()` and `redo()`, and `print()` and `download()` as methods (done).
