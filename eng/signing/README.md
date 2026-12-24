@@ -53,6 +53,9 @@ git checkout v4.4.0
 ./scripts/release_signed.ps1 -Tag v4.4.0
 ```
 
+Pushing the tag starts `web-viewer.yml`, which builds the web viewer zips (about 10 minutes); the script waits for
+that run and puts them in the draft too.
+
 `release_signed.ps1` checks that HEAD is the pushed tag with no local changes, that the certificate
 is available, then runs `build_publish.ps1` with `PDFVIEWER_SIGN_THUMBPRINT`. `sign_files.ps1` then
 signs with `signtool sign /sha1 <thumbprint> /s My /fd SHA256 /tr http://time.certum.pl /td SHA256`.
