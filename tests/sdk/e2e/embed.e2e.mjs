@@ -17,6 +17,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { deflateSync } from 'node:zlib';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const viewerRoot = process.env.VIEWER_ROOT ? resolve(process.env.VIEWER_ROOT) : null;
@@ -72,6 +73,7 @@ before(async () => {
         if (path === '/' || path === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(hostPage()); }
         else if (path === '/sample-pdf.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(samples); }
         else if (path === '/not-a-pdf.pdf') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); res.end('This is plain text, not a PDF file.\n'.repeat(20)); }
+        else if (path === '/images.pdf') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); res.end(IMAGES_PDF); }
         else if (path === '/big.pdf') serveRanges(req, res, BIG_PDF);
         // Answers the probe, then refuses every other range.
         else if (path === '/big-refused.pdf') {
@@ -118,6 +120,31 @@ const BIG_PDF = (() => {
     out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
     out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
     return Buffer.from(out, 'latin1');
+})();
+
+// Two pages with one image each, written here. Page 1: 16,897 x 3,242 RGB in one colour, 164 MB of
+// samples (over the limit for a decoded stream, under the pixel limits): drawn at half its size.
+// Page 2: 20,000 x 20,000, over the pixel limits: left out.
+const IMAGES_PDF = (() => {
+    const row = Buffer.alloc(16897 * 3);
+    for (let i = 0; i < row.length; i += 3) { row[i] = 40; row[i + 1] = 90; row[i + 2] = 160; }
+    const samples = deflateSync(Buffer.concat(Array(3242).fill(row)), { level: 1 });
+    const image = (w, h, space, data) => Buffer.concat([
+        Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /${space} /BitsPerComponent 8 /Filter /FlateDecode /Length ${data.length} >>\nstream\n`),
+        data, Buffer.from('\nendstream')]);
+    const page = n => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 400] /Resources << /XObject << /Im ${n} 0 R >> >> /Contents 5 0 R >>`;
+    const content = 'q 500 0 0 300 50 50 cm /Im Do Q';
+    const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>', page(6), page(7),
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+        image(16897, 3242, 'DeviceRGB', samples), image(20000, 20000, 'DeviceGray', deflateSync(Buffer.alloc(64)))];
+    const parts = [Buffer.from('%PDF-1.7\n')], offsets = [];
+    let length = parts[0].length;
+    const add = b => { parts.push(b); length += b.length; };
+    objects.forEach((o, i) => { offsets.push(length); add(Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), Buffer.from(o), Buffer.from('\nendobj\n')])); });
+    const xref = length;
+    add(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')
+        + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
+    return Buffer.concat(parts);
 })();
 
 /** The ranges of BIG_PDF served so far ('whole' for a request without Range). */
@@ -373,8 +400,13 @@ test('errors: a missing file and a file that is not a PDF reject with their code
             return { missing, notPdf, badMode };
         `);
         assert.deepEqual(codes, { missing: 'FILE_NOT_FOUND', notPdf: 'NOT_A_PDF', badMode: 'INVALID_ARGUMENT' });
-        const errors = await page.evaluate(() => window.events.filter(e => e.type === 'PREVIEW_ERROR').map(e => e.data.code));
-        assert.deepEqual(errors, ['FILE_NOT_FOUND', 'NOT_A_PDF', 'INVALID_ARGUMENT']);
+        const errors = await page.evaluate(() => window.events.filter(e => e.type === 'PREVIEW_ERROR').map(e => e.data));
+        assert.deepEqual(errors.map(e => e.code), ['FILE_NOT_FOUND', 'NOT_A_PDF', 'INVALID_ARGUMENT']);
+        // The trace tells how far each came; the second reached the viewer. It names no file.
+        for (const { trace } of errors) assert.deepEqual(Object.keys(trace).sort(), ['longestStallMs', 'pageHidden', 'steps', 'totalMs']);
+        assert.ok(!errors[0].trace.steps.some(s => s.step === 'file-ready'));
+        assert.ok(errors[1].trace.steps.some(s => s.step === 'sent-to-viewer'), JSON.stringify(errors[1].trace));
+        assert.ok(!JSON.stringify(errors.map(e => e.trace)).includes('.pdf'));
     });
 });
 
@@ -879,6 +911,100 @@ test('0.8 headless engine: a large file on another origin is read by ranges in t
         assert.deepEqual(servedRanges[0], [0, 1]);
         for (const [start, end] of servedRanges) assert.ok(end - start <= 4 * 1024 * 1024 && end <= size);
         assert.deepEqual(errors, []);
+    } finally {
+        await page.close();
+    }
+});
+
+test('Enter works in the find box and in the password dialog of the sandboxed viewer', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        const messages = [];
+        page.on('console', m => messages.push(m.text()));
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'report.pdf' } }, { embedMode: 'SIZED_CONTAINER' });
+        `);
+        assert.ok(!(await page.locator('#viewer iframe').getAttribute('sandbox')).includes('allow-forms'));
+        const frame = page.frameLocator('#viewer iframe');
+        await frame.locator('#search-input').press('Control+f');
+        const box = frame.locator('#search-input');
+        await box.fill('page');
+        await box.press('Enter');
+        const status = frame.locator('#search-status');
+        const text = async pattern => {
+            for (let i = 0; i < 200; i++) { const t = (await status.textContent()).trim(); if (pattern.test(t)) return t; await page.waitForTimeout(50); }
+            assert.fail(`${pattern} not reached: ${await status.textContent()}`);
+        };
+        await text(/^1 of [2-9]/);
+        await box.press('Enter');
+        await text(/^2 of /);
+        await box.press('Shift+Enter');
+        await text(/^1 of /);
+
+        // The reader types the password: a wrong one first, then the right one, each with Enter.
+        await run(page, `
+            const bytes = Uint8Array.from(atob('${LOCKED_PDF}'), c => c.charCodeAt(0)).buffer;
+            window.opening = view.previewFile({ content: { arrayBuffer: bytes }, metaData: { fileName: 'locked.pdf' } }, { embedMode: 'SIZED_CONTAINER' });
+        `);
+        const password = frame.locator('#password-input');
+        await password.fill('nope');
+        await password.press('Enter');
+        await frame.locator('.dialog p').filter({ hasText: /does not open/ }).waitFor({ timeout: 30_000 });
+        await password.fill('open sesame');
+        await password.press('Enter');
+        const pages = await run(page, `return (await (await (await opening).getAPIs()).getPDFMetadata()).numPages;`);
+        assert.equal(pages, 1);
+        assert.deepEqual(messages.filter(m => /form submission/i.test(m)), []);
+        assert.deepEqual(errors, []);
+    });
+});
+
+for (const renderInWorker of [false, true])
+    test(`a very large image is drawn, and one over the limits is reported (renderInWorker ${renderInWorker})`, { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+        await withPage(async (page, errors) => {
+            await run(page, `
+                window.view = makeView({ renderInWorker: ${renderInWorker} });
+                window.viewer = await view.previewFile({ content: { location: { url: '/images.pdf' } }, metaData: { fileName: 'images.pdf' } }, { embedMode: 'SIZED_CONTAINER' });
+                for (let i = 0; i < 1200 && !events.some(e => e.type === 'APP_RENDERING_DONE'); i++) await new Promise(r => setTimeout(r, 50));
+            `);
+            // The middle of page 1 has the image's colour.
+            const canvas = page.frameLocator('#viewer iframe').locator('canvas').first();
+            const middle = await canvas.evaluate(async c => {
+                for (let i = 0; i < 400; i++) {
+                    const [r, g, b, a] = c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data;
+                    if (a === 255 && r < 250) return [r, g, b];
+                    await new Promise(done => setTimeout(done, 50));
+                }
+                return null;
+            });
+            assert.ok(middle && Math.abs(middle[0] - 40) < 3 && Math.abs(middle[1] - 90) < 3 && Math.abs(middle[2] - 160) < 3, String(middle));
+
+            await run(page, `await (await viewer.getAPIs()).gotoLocation(2);`);
+            await page.waitForFunction(() => window.events.some(e => e.type === 'PAGE_CONTENT_MISSING'), null, { timeout: 60_000 });
+            const missing = await page.evaluate(() => window.events.filter(e => e.type === 'PAGE_CONTENT_MISSING').map(e => e.data));
+            assert.deepEqual(missing, [{ pageNumber: 2, imagesNotDrawn: 1, textNotDrawn: 0 }]);
+            assert.deepEqual(errors, []);
+        });
+    });
+
+test('a viewer on the page\'s own origin gives one warning about the shared thread, unless renderInWorker is set', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    const page = await browser.newPage({ bypassCSP: true });
+    try {
+        const warnings = [];
+        page.on('console', m => { if (m.type() === 'warning' && m.text().includes('renderInWorker')) warnings.push(m.text()); });
+        await page.goto(viewerOrigin + '/pdfviewer-embed.js');
+        await page.setContent('<div id="viewer" style="width:900px;height:700px"></div>');
+        await page.addScriptTag({ url: viewerOrigin + '/pdfviewer-embed.js' });
+        await page.addScriptTag({ content: readFileSync(resolve(repo, 'docs/sdk/examples/sample-pdf.js'), 'utf8') });
+        const open = options => page.evaluate(async options => {
+            const view = new PdfViewer.View({ divId: 'viewer', ...options });
+            await view.previewFile({ content: { arrayBuffer: window.samplePdf() }, metaData: { fileName: 'a.pdf' } }, { embedMode: 'SIZED_CONTAINER' });
+        }, options);
+        await open({ renderInWorker: false });
+        assert.equal(warnings.length, 0);
+        await open({});
+        await open({});
+        assert.equal(warnings.length, 1);
     } finally {
         await page.close();
     }

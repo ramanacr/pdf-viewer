@@ -978,6 +978,9 @@ internal sealed class PdfContentInterpreter
         /// <summary>Damaged or unsupported content was skipped or drawn by best effort (diagnostics only).</summary>
         private void Recover() => _features |= PdfFeatureSet.Recovered;
 
+        /// <summary>An image nobody draws (over a limit, an unknown filter) is not in the list: hosts can say so.</summary>
+        private void LeaveOutImage() => _features |= PdfFeatureSet.Recovered | PdfFeatureSet.ImagesLeftOut;
+
         /// <summary>
         /// A content stream's decoded bytes, or none when its data cannot be decoded (corrupt data,
         /// an unknown filter): PDFium draws nothing for such a stream and goes on with the page.
@@ -2524,9 +2527,11 @@ internal sealed class PdfContentInterpreter
             // Hidden by optional content: interpret for state balance but discard painting output.
             int mark = _commands.Count;
             int fallbackMark = _fallbacks.Count;
+            var leftOut = _features & PdfFeatureSet.ImagesLeftOut;
             Execute(content, resources, gs, ctx);
             _commands.RemoveRange(mark, _commands.Count - mark);
             _fallbacks.RemoveRange(fallbackMark, _fallbacks.Count - fallbackMark);
+            _features = _features & ~PdfFeatureSet.ImagesLeftOut | leftOut;
         }
 
         // ------------------------------------------------------------------ images
@@ -2555,7 +2560,7 @@ internal sealed class PdfContentInterpreter
             // pixel ceiling, one with a filter nobody decodes, one without a usable colour space.
             if (pixels > _limits.MaxImagePixels || (_imagePixels += pixels) > _limits.MaxImagePixelsPerPage)
             {
-                Recover();
+                LeaveOutImage();
                 return;
             }
 
@@ -2565,7 +2570,7 @@ internal sealed class PdfContentInterpreter
             {
                 if (!NativeImageFilters.Contains(filter))
                 {
-                    Recover();
+                    LeaveOutImage();
                     return;
                 }
             }

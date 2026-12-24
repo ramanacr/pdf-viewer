@@ -49,6 +49,7 @@ export type EventType =
     | 'PDF_VIEWER_CLOSE'
     | 'HYPERLINK_OPEN'
     | 'BOOKMARK_ITEM_CLICK'
+    | 'PAGE_CONTENT_MISSING'
     | 'FORM_FIELD_VALUE_CHANGED'
     | 'TEXT_EDITED'
     // The file preview events (FilePreviewEventType), written out for the enum check.
@@ -97,6 +98,19 @@ export declare class PdfViewerError extends Error {
     readonly code: ErrorCode;
     /** Extra facts, such as `{ status }` for HTTP_ERROR. */
     readonly detail?: unknown;
+    /** For a failed `previewFile`: how far it came. */
+    readonly trace?: OpenTrace;
+}
+
+/** How far a `previewFile` came: names and numbers only, never the file's name, URL or content. */
+export interface OpenTrace {
+    /** The steps done, in order, each with the milliseconds since `previewFile` was called. */
+    readonly steps: ReadonlyArray<{ readonly step: 'file-ready' | 'viewer-ready' | 'sent-to-viewer' | 'opened'; readonly ms: number }>;
+    readonly totalMs: number;
+    /** The longest time this page's thread could not run meanwhile. */
+    readonly longestStallMs: number;
+    /** The page was hidden for part of the time: browsers slow the timers of hidden pages. */
+    readonly pageHidden: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -114,7 +128,10 @@ export interface ViewOptions {
     fontBaseUrl?: string | URL;
     /** What to do when the viewer has this page's origin: one console warning, or refuse. Default 'warn'. */
     isolation?: 'warn' | 'require';
-    /** Draw pages in a Web Worker (preview). Default false. */
+    /**
+     * Draw pages in a Web Worker (preview). Default false. A viewer on this page's origin shares this
+     * page's thread: without the worker, a heavy page freezes this page while it is drawn.
+     */
     renderInWorker?: boolean;
 }
 
@@ -216,9 +233,11 @@ export interface EventDataMap {
     ZOOM_CHANGE: { zoom: number };
     DOCUMENT_DOWNLOAD: { fileName: string };
     DOCUMENT_PRINT: { fileName: string };
-    PREVIEW_ERROR: { code: ErrorCode; message: string };
+    PREVIEW_ERROR: { code: ErrorCode; message: string; trace: OpenTrace };
     APP_RENDERING_START: { fileName: string };
     APP_RENDERING_DONE: { pageNumber: number; ms: number; bytesRead: number; fileSize: number; ranged: boolean };
+    /** A page was drawn without some of its content (once per page of a document). Images over a pixel limit count as one. */
+    PAGE_CONTENT_MISSING: { pageNumber: number; imagesNotDrawn: number; textNotDrawn: number };
     PDF_VIEWER_OPEN: { fileName: string };
     PDF_VIEWER_READY: Record<string, never>;
     PDF_VIEWER_CLOSE: Record<string, never>;

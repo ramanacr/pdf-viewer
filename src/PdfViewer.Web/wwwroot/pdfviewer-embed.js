@@ -36,6 +36,14 @@
     const BOOT_TIMEOUT_MS = 60000;
     // A host fetch that gets no answer in this time fails, as the viewer's own wait for a range does.
     const FETCH_TIMEOUT_MS = 60000;
+    // A time limit whose timer ran this much late was not the server's fault alone: this page stood
+    // still, and an answer may be waiting behind the timer. It then gets the grace time to arrive.
+    const LATE_TIMER_MS = 2000;
+    const LATE_GRACE_MS = 5000;
+    // A page that stood still this long while a file opened is worth a line in the console.
+    const STALL_WARN_MS = 5000;
+    const HEARTBEAT_MS = 250;
+    const WORKER_DOCS = 'https://ramanacr.github.io/pdf-viewer/sdk/#rendering-in-a-worker';
     const ISOLATION_DOCS = 'https://ramanacr.github.io/pdf-viewer/sdk/#same-origin-viewer';
 
     const EmbedMode = Object.freeze({ FULL_WINDOW: 'FULL_WINDOW', SIZED_CONTAINER: 'SIZED_CONTAINER', IN_LINE: 'IN_LINE', LIGHT_BOX: 'LIGHT_BOX' });
@@ -70,7 +78,7 @@
         ZOOM_CHANGE: 'ZOOM_CHANGE', DOCUMENT_DOWNLOAD: 'DOCUMENT_DOWNLOAD', DOCUMENT_PRINT: 'DOCUMENT_PRINT', PREVIEW_ERROR: 'PREVIEW_ERROR',
         APP_RENDERING_DONE: 'APP_RENDERING_DONE', APP_RENDERING_START: 'APP_RENDERING_START',
         PDF_VIEWER_OPEN: 'PDF_VIEWER_OPEN', PDF_VIEWER_READY: 'PDF_VIEWER_READY', PDF_VIEWER_CLOSE: 'PDF_VIEWER_CLOSE',
-        HYPERLINK_OPEN: 'HYPERLINK_OPEN', BOOKMARK_ITEM_CLICK: 'BOOKMARK_ITEM_CLICK',
+        HYPERLINK_OPEN: 'HYPERLINK_OPEN', BOOKMARK_ITEM_CLICK: 'BOOKMARK_ITEM_CLICK', PAGE_CONTENT_MISSING: 'PAGE_CONTENT_MISSING',
         FORM_FIELD_VALUE_CHANGED: 'FORM_FIELD_VALUE_CHANGED', TEXT_EDITED: 'TEXT_EDITED',
         // File preview events: only to listeners registered with { enableFilePreviewEvents: true }, as in Adobe's API.
         PREVIEW_PAGE_CLICK: 'PREVIEW_PAGE_CLICK', PAGES_IN_VIEW_CHANGE: 'PAGES_IN_VIEW_CHANGE', CURRENT_ACTIVE_PAGE: 'CURRENT_ACTIVE_PAGE',
@@ -227,6 +235,68 @@
         });
     }
 
+    const now = () => global.performance.now();
+
+    /**
+     * setTimeout for a time limit: `expire(stalledMs)` runs after `ms`. When the timer itself was
+     * late (this page's thread was busy or the computer slept), an answer that came in time may still
+     * be queued, so the limit is put off once by the grace time. Returns the function that cancels it.
+     */
+    function timeLimit(ms, expire, lateMs = LATE_TIMER_MS, graceMs = LATE_GRACE_MS) {
+        const start = now();
+        let timer = setTimeout(() => {
+            const stalled = now() - start - ms;
+            if (stalled < lateMs) expire(0);
+            else timer = setTimeout(() => expire(stalled), graceMs);
+        }, ms);
+        return () => clearTimeout(timer);
+    }
+
+    const stalledNote = ms => (ms > 0 ? ` This page itself stood still for about ${Math.round(ms / 1000)} s meanwhile.` : '');
+
+    /**
+     * How far one previewFile came, for a failure or a stall that nobody can repeat: when each step
+     * was done (ms since previewFile) and the longest time this page's thread could not run. Names
+     * and numbers only, never the file's name, URL or content; it stays in this page.
+     */
+    class OpenTrace {
+        constructor() {
+            this._start = this._beat = now();
+            this._steps = [];
+            this._stall = 0;
+            this._hidden = false;
+            this._timer = setInterval(() => this._tick(), HEARTBEAT_MS);
+            this._tick();
+        }
+
+        _tick() {
+            const t = now();
+            this._stall = Math.max(this._stall, t - this._beat - HEARTBEAT_MS);
+            this._beat = t;
+            // A hidden tab's timers are slowed by the browser: that is not a stall.
+            if (global.document && global.document.hidden) this._hidden = true;
+        }
+
+        step(name) { if (this._timer !== null) this._steps.push({ step: name, ms: Math.round(now() - this._start) }); }
+
+        /** Stops the clock; the same facts each time it is asked. */
+        end() {
+            if (this._timer !== null) {
+                clearInterval(this._timer);
+                this._timer = null;
+                this._tick();
+                this._facts = Object.freeze({ steps: Object.freeze(this._steps), totalMs: Math.round(now() - this._start),
+                    longestStallMs: Math.round(this._stall), pageHidden: this._hidden });
+            }
+            return this._facts;
+        }
+    }
+
+    function describeTrace(trace) {
+        const steps = trace.steps.map(s => `${s.step} ${s.ms} ms`).join(', ') || 'none';
+        return `Steps done: ${steps}. Total ${trace.totalMs} ms; the longest time this page stood still: ${trace.longestStallMs} ms${trace.pageHidden ? ' (the page was hidden for a while, which slows timers)' : ''}.`;
+    }
+
     /**
      * An AbortController that aborts when `parent` aborts and, until clearTimer(), after `ms`
      * (a NETWORK_ERROR that says it timed out). dispose() ends both links.
@@ -238,8 +308,9 @@
             if (parent.aborted) onParent();
             else parent.addEventListener('abort', onParent, { once: true });
         }
-        let timer = ms > 0 ? setTimeout(() => controller.abort(fail(ErrorCode.NETWORK_ERROR, `The server did not answer in ${Math.round(ms / 1000)} s.`)), ms) : null;
-        const clearTimer = () => { if (timer !== null) clearTimeout(timer); timer = null; };
+        const clearTimer = ms > 0
+            ? timeLimit(ms, stalled => controller.abort(fail(ErrorCode.NETWORK_ERROR, `The server did not answer in ${Math.round(ms / 1000)} s.${stalledNote(stalled)}`)))
+            : () => { };
         return {
             signal: controller.signal,
             abort: reason => controller.abort(reason),
@@ -804,7 +875,10 @@
         return { enabled: true, autoSaveFrequency: seconds, enableFocusPolling: o.enableFocusPolling === true, showSaveButton: o.showSaveButton !== false };
     }
 
-    let sameOriginWarned = false;
+    /** Failures whose cause is often in the network, the server or the browser: how far the open came goes to the console. */
+    const TRACED_ERRORS = new Set([ErrorCode.NETWORK_ERROR, ErrorCode.HTTP_ERROR, ErrorCode.VIEWER_LOAD_FAILED, ErrorCode.VIEWER_ERROR]);
+
+    let sameOriginWarned = false, mainThreadWarned = false;
 
     /**
      * The sandbox of the frame keeps the viewer apart from the page only when their origins
@@ -822,12 +896,22 @@
         console.warn(`PdfViewer: the viewer (${viewerOrigin}) has the same origin as this page. The iframe sandbox then does not isolate it: a fault in the viewer could reach this page. For production, serve the viewer from another origin (for example a subdomain). See ${ISOLATION_DOCS}`);
     }
 
+    /**
+     * A frame of this page's origin shares its thread: a heavy page drawn there freezes this page
+     * too. Said once per page, and only when the page left renderInWorker out (false is a choice).
+     */
+    function warnMainThread(viewerOrigin, renderInWorker) {
+        if (viewerOrigin !== global.location.origin || renderInWorker !== undefined || mainThreadWarned) return;
+        mainThreadWarned = true;
+        console.warn(`PdfViewer: the viewer has the same origin as this page, so both run on one thread: this page cannot respond while the viewer draws a heavy page (seconds, for a large file). Set renderInWorker: true to draw in a Web Worker, or renderInWorker: false to keep it so without this warning. See ${WORKER_DOCS}`);
+    }
+
     /** One viewer in one element of the page: new PdfViewer.View({ divId, locale, baseUrl, fontBaseUrl, isolation, renderInWorker }). */
     class View {
         constructor(options) {
-            const { divId, locale = 'en-US', baseUrl, fontBaseUrl, isolation = 'warn', renderInWorker = false } = options || {};
+            const { divId, locale = 'en-US', baseUrl, fontBaseUrl, isolation = 'warn', renderInWorker } = options || {};
             if (isolation !== 'warn' && isolation !== 'require') throw fail(ErrorCode.INVALID_ARGUMENT, "isolation must be 'warn' or 'require'.");
-            if (typeof renderInWorker !== 'boolean') throw fail(ErrorCode.INVALID_ARGUMENT, 'renderInWorker must be true or false.');
+            if (renderInWorker !== undefined && typeof renderInWorker !== 'boolean') throw fail(ErrorCode.INVALID_ARGUMENT, 'renderInWorker must be true or false.');
             const document = global.document;
             const container = typeof divId === 'string' ? document.getElementById(divId) : null;
             if (!container) throw fail(ErrorCode.INVALID_ARGUMENT, `No element has the id "${divId}".`);
@@ -836,11 +920,12 @@
             }
             this._container = container;
             this._locale = typeof locale === 'string' ? locale : 'en-US';
-            this._renderInWorker = renderInWorker;
+            this._renderInWorker = renderInWorker === true;
             this._base = viewerBase(baseUrl);
             this._fontBase = fontBasePath(fontBaseUrl, this._base);
             this._viewerOrigin = this._base.origin;
             checkIsolation(this._viewerOrigin, isolation);
+            warnMainThread(this._viewerOrigin, renderInWorker);
             this._listeners = [];
             this._managers = [];
             this._saveHandler = null;
@@ -907,14 +992,22 @@
          * with a PdfViewerError (its code says why).
          */
         previewFile(file, config) {
-            return this._preview(file, config).catch(error => {
+            const trace = new OpenTrace();
+            return this._preview(file, config, trace).then(viewer => {
+                const facts = trace.end();
+                if (facts.longestStallMs >= STALL_WARN_MS && !facts.pageHidden) console.warn(`PdfViewer: this page stood still while a file opened. ${describeTrace(facts)}`);
+                return viewer;
+            }, error => {
                 const e = error instanceof PdfViewerError ? error : fail(ErrorCode.VIEWER_LOAD_FAILED, String(error && error.message || error));
-                this._emit({ type: Events.PREVIEW_ERROR, data: { code: e.code, message: e.message } });
+                const facts = trace.end();
+                e.trace = facts;
+                if (TRACED_ERRORS.has(e.code)) console.warn(`PdfViewer: a file did not open (${e.code}). ${describeTrace(facts)}`);
+                this._emit({ type: Events.PREVIEW_ERROR, data: { code: e.code, message: e.message, trace: facts } });
                 throw e;
             });
         }
 
-        async _preview(file, config) {
+        async _preview(file, config, trace) {
             if (!file || typeof file !== 'object') throw fail(ErrorCode.INVALID_ARGUMENT, 'previewFile needs { content, metaData }.');
             const meta = plainData(file.metaData, 'file.metaData');
             const fileName = typeof meta.fileName === 'string' && meta.fileName.trim() ? meta.fileName.trim() : 'document.pdf';
@@ -939,12 +1032,12 @@
             const preparing = new AbortController();
             this._preparing = preparing;
             const signal = preparing.signal;
-            const content = prepareContent(file.content, signal);
+            const content = prepareContent(file.content, signal).then(prepared => { trace.step('file-ready'); return prepared; });
             // Both run at once: the viewer boots while the file (or its end) downloads.
             let prepared, buffer, userName;
             try {
                 // The reader's name (GET_USER_PROFILE_API) is asked for at the same time.
-                [prepared, , userName] = await Promise.all([content, ready, this._userName()]);
+                [prepared, , userName] = await Promise.all([content, ready.then(() => trace.step('viewer-ready')), this._userName()]);
                 if (signal.aborted) throw abortError(signal);
                 const ranged = prepared.range && this._viewerFeatures.has('range') ? prepared.range : null;
                 buffer = ranged ? (ranged.initial || new ArrayBuffer(0)) : await readWhole(prepared, signal);
@@ -974,7 +1067,9 @@
                 data: buffer,
             }, [buffer]);
             if (ranged) ranged.initial = null;
+            trace.step('sent-to-viewer');
             const result = await opened;
+            trace.step('opened');
             this._document = requestId;
             this._searches.clear();
             this._managers = this._managers.filter(m => m._document === requestId);
@@ -1165,9 +1260,9 @@
             this._frame = frame;
             this._frameMode = mode;
             this._frameReady = new Promise((resolve, reject) => {
-                const timer = setTimeout(() => reject(fail(ErrorCode.VIEWER_LOAD_FAILED, 'The viewer did not start. Check baseUrl and that the viewer files are served.')), BOOT_TIMEOUT_MS);
-                this._resolveReady = () => { clearTimeout(timer); resolve(); };
-                this._rejectReady = e => { clearTimeout(timer); reject(e); };
+                const clearTimer = timeLimit(BOOT_TIMEOUT_MS, stalled => reject(fail(ErrorCode.VIEWER_LOAD_FAILED, `The viewer did not start. Check baseUrl and that the viewer files are served.${stalledNote(stalled)}`)));
+                this._resolveReady = () => { clearTimer(); resolve(); };
+                this._rejectReady = e => { clearTimer(); reject(e); };
             });
             return this._frameReady;
         }
@@ -1373,7 +1468,7 @@
     };
     // For tests of the range sources (tests/sdk); not part of the API.
     Object.defineProperty(PdfViewer, '_internals', {
-        value: Object.freeze({ UrlRangeSource, LinearizedRangeSource, RangeServer, checkRange, parseContentRange, bufferOf, fontBasePath, MAX_RANGE_BYTES, MAX_RANGE_REQUESTS, FETCH_TIMEOUT_MS }),
+        value: Object.freeze({ UrlRangeSource, LinearizedRangeSource, RangeServer, OpenTrace, timeLimit, checkRange, parseContentRange, bufferOf, fontBasePath, MAX_RANGE_BYTES, MAX_RANGE_REQUESTS, FETCH_TIMEOUT_MS }),
     });
     // For pdfviewer-embed.mjs: a module knows its own URL, a classic script reads currentScript.
     Object.defineProperty(PdfViewer, '_setScriptUrl', {

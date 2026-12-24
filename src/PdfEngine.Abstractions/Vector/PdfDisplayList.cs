@@ -35,7 +35,12 @@ public enum PdfFeatureSet
     /// renderer: an unknown operator ignored, a stream that could not be decoded skipped, the
     /// commands before a parse error kept (as PDFium does).
     /// </summary>
-    Recovered = 1 << 9
+    Recovered = 1 << 9,
+    /// <summary>
+    /// An image was left out of <see cref="IPdfDisplayList.Commands"/>: it is over a pixel limit of the
+    /// engine, or uses a filter that no renderer decodes. A host can tell its reader that the page is not complete.
+    /// </summary>
+    ImagesLeftOut = 1 << 10
 }
 
 /// <summary>

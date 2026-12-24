@@ -243,7 +243,7 @@ test('renderPage draws into the host canvas at the given scale', () => withBrows
     const doc = await engine.open(new ArrayBuffer(4));
     const canvas = new FakeCanvas();
     const result = await doc.renderPage(0, canvas, 2);
-    assert.deepEqual(result, { width: 1191, height: 1684, scale: 2 });
+    assert.deepEqual(result, { width: 1191, height: 1684, scale: 2, imagesNotDrawn: 0, textNotDrawn: 0 });
     assert.equal(canvas.width, 1191);
     assert.equal(canvas.height, 1684);
     assert.equal(canvas.drawn.length, 1);

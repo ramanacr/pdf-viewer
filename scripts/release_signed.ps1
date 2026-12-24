@@ -16,7 +16,9 @@
 #   3. Runs scripts/build_publish.ps1, which signs PdfViewer.exe before it goes into the
 #      installer, then PdfViewerSetup.exe, each with a Certum timestamp.
 #   4. Checks both signatures: valid, trusted, made by this certificate, timestamped.
-#   5. Creates (or updates) the DRAFT release with the files. It never touches a published release.
+#   5. Downloads the web viewer files that the web-viewer.yml workflow built for the tag. They must be
+#      in the draft: a published release is immutable. Pushing the tag starts that run (about 10 minutes).
+#   6. Creates (or updates) the DRAFT release with the files. It never touches a published release.
 # Then look at the draft on GitHub and publish it there.
 # =====================================================================
 
@@ -78,10 +80,14 @@ try {
     [IO.File]::WriteAllBytes((Join-Path $publish "PdfViewer-codesign.cer"),
         $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
 
-    # 5. The draft release.
+    # 5. The web viewer, ready to host, and its fonts, as CI built them from this commit.
+    $webFiles = @(& (Join-Path $PSScriptRoot "get_web_viewer.ps1") -Tag $Tag -Commit $localSha -Repository $Repository -Destination (Join-Path $publish "web-viewer"))
+
+    # 6. The draft release.
     $assets = @("PdfViewerSetup.exe", "PdfViewer.exe", "PdfViewer-codesign.cer", "SampleDocument.pdf", "System.Speech.dll",
                 "THIRD_PARTY_NOTICES.md", "sbom.cyclonedx.json", "sbom.spdx.json") |
         ForEach-Object { Join-Path $publish $_ } | Where-Object { Test-Path $_ }
+    $assets += $webFiles
     $notes = @"
 ## Signed download
 

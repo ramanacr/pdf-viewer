@@ -102,8 +102,17 @@ Open Font License 1.1. They are files in the viewer's `fonts/` folder, next to `
    browser's HTTP cache. If that copy does not match either, it is not used, and its text is
    reported as missing.
 
-When you host the viewer, publish it with the Noto fonts: run `eng/webdemo/noto_fonts.py` as in
-the viewer's [README](https://github.com/ramanacr/pdf-viewer/tree/main/src/PdfViewer.Web#run-locally).
+When you host the viewer, host it with the Noto fonts. App releases after 4.4.0 have them ready
+as [release downloads](https://github.com/ramanacr/pdf-viewer/releases/latest):
+
+- `pdfviewer-web-<version>.zip`: the whole viewer, ready to host, with all the fonts and their
+  licences. Unpack it to a folder of your site. For a folder that is not the site's root, set the
+  `<base href>` in `index.html` to that folder, such as `/pdf-viewer/`.
+- `pdfviewer-fonts-<version>.zip`: only the font folder (the Liberation files and `noto/`), for a
+  viewer you publish yourself. Unpack it over the viewer's `fonts/`, or to the folder that `fontBaseUrl` names.
+
+To build the fonts yourself, run `eng/webdemo/noto_fonts.py` as in the viewer's
+[README](https://github.com/ramanacr/pdf-viewer/tree/main/src/PdfViewer.Web#run-locally).
 Without them, the viewer still works; only text that needs them is not drawn.
 
 To keep the fonts in another folder of the viewer's origin (for example one folder shared by
@@ -159,7 +168,7 @@ view.registerCallback('EVENT_LISTENER', (event: ViewerEvent) => {
 | `fontBaseUrl` | Where the viewer's bundled fonts are: a folder on the viewer's own origin. Default: `fonts/` next to the viewer. See [Self-hosted fonts](#self-hosted-fonts). |
 | `locale` | Accepted. The viewer is in English only for now. |
 | `isolation` | `'warn'` (default) or `'require'`: what to do when the viewer has the same origin as your page. `'warn'` writes one console warning; `'require'` throws `INVALID_ARGUMENT`. See [Same-origin viewer](#same-origin-viewer). |
-| `renderInWorker` | `true` to draw pages in a Web Worker, so the reader's main thread stays free; `false` (default) draws them on the main thread. Preview: see [Rendering in a worker](#rendering-in-a-worker). |
+| `renderInWorker` | `true` to draw pages in a Web Worker, so the reader's main thread stays free; `false` (default) draws them on the main thread, which a same-origin viewer shares with your page. Preview: see [Rendering in a worker](#rendering-in-a-worker). |
 
 `view.destroy()` removes the viewer from the page (not in the Adobe API).
 
@@ -415,7 +424,8 @@ view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER,
 | `TEXT_COPY` | `copiedText` | The reader copies selected text (`Ctrl`+`C`). |
 | `DOCUMENT_DOWNLOAD` | `fileName` | The reader downloads the file. |
 | `DOCUMENT_PRINT` | `fileName` | The pages are ready and the print dialog opens. |
-| `PREVIEW_ERROR` | `code`, `message` | `previewFile` failed (the Promise rejects too). |
+| `PREVIEW_ERROR` | `code`, `message`, `trace` | `previewFile` failed (the Promise rejects too). `trace` tells how far it came: see [When a file does not open](#when-a-file-does-not-open). |
+| `PAGE_CONTENT_MISSING` | `pageNumber`, `imagesNotDrawn`, `textNotDrawn` | A page was drawn without some of its content: images that are damaged, over a size limit or in an unknown format (those over a pixel limit count as one), or text no font could be loaded for. Once per page of a document. The reader sees a notice too. |
 | `APP_RENDERING_DONE` | `pageNumber`, `ms`, `bytesRead`, `fileSize`, `ranged` | The first page of a file is on screen. `ms` counts from the viewer's open; `bytesRead` is what it had read of the file by then. |
 | `PDF_VIEWER_OPEN` | `fileName` | `previewFile` starts. |
 | `PDF_VIEWER_READY` | `{}` | The viewer has started in its frame (once per frame). |
@@ -428,6 +438,28 @@ view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER,
 
 In a normal open the order is `PDF_VIEWER_OPEN`, `PDF_VIEWER_READY` (for a new frame),
 `APP_RENDERING_START`, `DOCUMENT_OPEN`, `APP_RENDERING_DONE`.
+
+### When a file does not open
+
+The error of `previewFile` and the `PREVIEW_ERROR` event have a `trace`:
+
+```js
+{ steps: [{ step: 'viewer-ready', ms: 2140 }, { step: 'file-ready', ms: 2615 }],
+  totalMs: 62630, longestStallMs: 38, pageHidden: false }
+```
+
+| Step | Done when |
+| --- | --- |
+| `file-ready` | Your page has the file, or for a file read by ranges, its length and its end. |
+| `viewer-ready` | The viewer has started in its frame. |
+| `sent-to-viewer` | The file went to the viewer. |
+| `opened` | The viewer opened it. |
+
+The first step that is missing is the one that failed. `longestStallMs` is the longest time that your
+page's thread could not run: a high value means that something on the page (or a same-origin viewer
+that draws on it) blocked it, not the server. For network, HTTP and viewer failures the same facts go to the
+console, and also when a file opens after a stall of 5 s or more. The trace has no file name,
+URL or content, and the SDK sends it nowhere.
 
 **File preview events** come only to a callback registered with `enableFilePreviewEvents: true`,
 as in Adobe's API:
@@ -1155,6 +1187,11 @@ thumbnails and printing.
 const view = new PdfViewer.View({ divId: 'viewer', renderInWorker: true });
 ```
 
+- **Same-origin viewer:** a frame of your page's origin runs on your page's thread. Without the worker,
+  your whole page stops responding while the viewer draws a heavy page: up to 11 s was measured
+  with large files, against 1.4 s with the worker. The SDK writes one console warning when
+  the viewer has your page's origin and `renderInWorker` is not set. Browsers can also run a viewer on another
+  subdomain of your site in your page's process, with the same effect.
 - **Measured** in headless Chrome, engine tour, zoom and scroll: total blocking time 110 to 188 ms
   on the main thread, 0 ms with the worker; the longest gap of a 10 ms timer 166 to 244 ms, against
   16 to 22 ms. The time to the first page is about the same.
@@ -1204,7 +1241,7 @@ The engine runs in a dedicated Web Worker (the viewer's render worker), so drawi
 | `pageCount` | The number of pages. |
 | `pages` | Each page as `{ width, height, rotation }`: the size as shown, in PDF points (1/72 inch) with the page's `/Rotate` applied, and the `/Rotate` in degrees. For a file read by ranges, a page not read yet has the first page's size until it is drawn or its text is read; the array is then replaced. |
 | `pageSize(index)` | `{ width, height }` of page `index` (0-based), as in `pages`. |
-| `renderPage(index, canvas, scale, { signal })` | Draws page `index` into an `HTMLCanvasElement` or `OffscreenCanvas` at `scale` pixels per point (multiply by `devicePixelRatio` for a sharp page). The canvas is resized to the page's pixels; set its CSS size yourself. Resolves to `{ width, height, scale }`: a page larger than 4096 × 4096 pixels is drawn at a lower scale. |
+| `renderPage(index, canvas, scale, { signal })` | Draws page `index` into an `HTMLCanvasElement` or `OffscreenCanvas` at `scale` pixels per point (multiply by `devicePixelRatio` for a sharp page). The canvas is resized to the page's pixels; set its CSS size yourself. Resolves to `{ width, height, scale, imagesNotDrawn, textNotDrawn }`: a page larger than 4096 × 4096 pixels is drawn at a lower scale, and the last two count what is missing from it (0 for a complete page). |
 | `textContent(index, { signal })` | The plain text of page `index`, in reading order. |
 | `textItems(index, { signal })` | The lines of text of page `index`, in reading order: `[{ text, x, y, width, height, angle }]`. The box holds the line's characters, in points from the top-left of the page as shown (the same space as `pageSize`); multiply by your scale to place a text layer or a highlight over the canvas. `angle` is the direction of the text in degrees, clockwise: 0 for left to right, 90 for top to bottom. |
 | `searchPage(index, term, options)` | The matches of `term` on page `index`: `[{ pageIndex, rects, before, match, after }]`. `rects` are the boxes of the match (`{ x, y, width, height }`, as `textItems`), more than one when it runs over lines; `before` and `after` are the text around it on the page, for a results list. Options: `matchCase`, `wholeWord`, `signal`. The viewer's search rules apply. |

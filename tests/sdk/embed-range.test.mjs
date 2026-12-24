@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const sdkPath = fileURLToPath(new URL('../../src/PdfViewer.Web/wwwroot/pdfviewer-embed.js', import.meta.url));
 globalThis.document = { baseURI: 'https://host.test/page.html', currentScript: null };
 runInThisContext(readFileSync(sdkPath, 'utf8'), { filename: sdkPath });
-const { UrlRangeSource, LinearizedRangeSource, RangeServer, checkRange, parseContentRange, bufferOf, MAX_RANGE_BYTES, MAX_RANGE_REQUESTS, FETCH_TIMEOUT_MS } = globalThis.PdfViewer._internals;
+const { UrlRangeSource, LinearizedRangeSource, RangeServer, OpenTrace, timeLimit, checkRange, parseContentRange, bufferOf, MAX_RANGE_BYTES, MAX_RANGE_REQUESTS, FETCH_TIMEOUT_MS } = globalThis.PdfViewer._internals;
 
 const MB = 1024 * 1024;
 const file = new Uint8Array(3 * MB).map((_, i) => (i * 31) & 255);
@@ -185,6 +185,42 @@ test('a host fetch with no answer times out, and its slot is free again', async 
     assert.equal(answer.error.code, 'NETWORK_ERROR');
     assert.match(answer.error.message, /did not answer/);
     assert.equal(ranges.inflight, 0);
+});
+
+/** Keeps this thread busy, as a heavy page drawn on it does. */
+function block(ms) { const end = performance.now() + ms; while (performance.now() < end); }
+
+test('a time limit whose timer was late lets a queued answer in first', async () => {
+    // On time: it expires, and says there was no stall.
+    assert.equal(await new Promise(resolve => timeLimit(10, resolve, 100, 50)), 0);
+
+    // The thread stands still past the limit while the answer waits in the queue behind the timer.
+    const order = [];
+    const cancel = timeLimit(20, () => order.push('expired'), 50, 60);
+    setTimeout(() => { order.push('answer'); cancel(); }, 25);
+    block(120);
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.deepEqual(order, ['answer']);
+
+    // No answer after the stall either: it expires, with the length of the stall.
+    const stalled = new Promise(resolve => timeLimit(20, resolve, 50, 30));
+    block(150);
+    assert.ok(await stalled >= 100);
+});
+
+test('the trace of an open has its steps, its longest stall, and nothing of the file', async () => {
+    const trace = new OpenTrace();
+    trace.step('viewer-ready');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    block(600);
+    trace.step('file-ready');
+    const facts = trace.end();
+    trace.step('late');
+    assert.equal(trace.end(), facts);
+    assert.deepEqual(facts.steps.map(s => s.step), ['viewer-ready', 'file-ready']);
+    assert.ok(facts.steps[1].ms >= 600 && facts.totalMs >= facts.steps[1].ms);
+    assert.ok(facts.longestStallMs >= 300, `longestStallMs ${facts.longestStallMs}`);
+    assert.deepEqual(Object.keys(facts).sort(), ['longestStallMs', 'pageHidden', 'steps', 'totalMs']);
 });
 
 test('the slots hold at most six waiting reads; a slot frees only when its read ends', async () => {

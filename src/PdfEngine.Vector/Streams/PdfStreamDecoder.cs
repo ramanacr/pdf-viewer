@@ -62,6 +62,30 @@ internal sealed class PdfStreamDecoder
     /// <param name="expectedBytes">The size of the image's samples (width × height × components × bits), which the decompression ratio does not limit.</param>
     public PdfDecodedStream DecodeImageStream(PdfStream stream, long expectedBytes = 0) => Decode(stream, stopAtImageFilter: true, expectedBytes);
 
+    /// <summary>
+    /// The samples of an image stream whose last filter is Flate, to be read piece by piece: for an
+    /// image with more sample bytes than <see cref="PdfSecurityLimits.MaxDecodedStreamBytes"/>. Null
+    /// for any other filter chain (the caller then decodes it whole, within the limits).
+    /// </summary>
+    public FlateSampleReader? OpenFlateSamples(PdfStream stream)
+    {
+        var filters = GetFilters(stream.Dictionary);
+        if (filters.Count == 0 || filters[^1].Name is not ("FlateDecode" or "Fl")) return null;
+        for (int i = 0; i < filters.Count - 1; i++)
+            if (NormalizeImageFilter(filters[i].Name) != null) return null;
+
+        byte[] current = stream.GetRawBytes().ToArray();
+        for (int i = 0; i < filters.Count - 1; i++)
+        {
+            if (filters[i].Name == "Crypt" && stream.Decrypted) continue;
+            current = DecodeFilter(current, filters[i].Name, filters[i].Parms);
+        }
+        var parms = filters[^1].Parms;
+        return FlateSampleReader.TryCreate(current,
+            ClampToInt(parms?.GetInteger("Predictor") ?? 1), ClampToInt(parms?.GetInteger("Columns") ?? 1),
+            ClampToInt(parms?.GetInteger("Colors") ?? 1), ClampToInt(parms?.GetInteger("BitsPerComponent") ?? 8));
+    }
+
     private PdfDecodedStream Decode(PdfStream stream, bool stopAtImageFilter, long expectedBytes = 0)
     {
         ReadOnlyMemory<byte> rawData = stream.GetRawBytes();

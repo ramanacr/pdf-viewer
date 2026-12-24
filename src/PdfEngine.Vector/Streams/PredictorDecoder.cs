@@ -74,49 +74,56 @@ internal static class PredictorDecoder
             int rowBytes = Math.Min(bytesPerRow, input.Length - inOffset - 1);
             ReadOnlySpan<byte> rowData = input.Slice(inOffset + 1, rowBytes);
 
-            switch (filterType)
-            {
-                case 1: // Sub
-                    for (int i = 0; i < rowBytes; i++)
-                    {
-                        byte left = i >= bytesPerPixel ? currentRow[i - bytesPerPixel] : (byte)0;
-                        currentRow[i] = (byte)(rowData[i] + left);
-                    }
-                    break;
-
-                case 2: // Up
-                    for (int i = 0; i < rowBytes; i++)
-                        currentRow[i] = (byte)(rowData[i] + priorRow[i]);
-                    break;
-
-                case 3: // Average
-                    for (int i = 0; i < rowBytes; i++)
-                    {
-                        int left = i >= bytesPerPixel ? currentRow[i - bytesPerPixel] : 0;
-                        currentRow[i] = (byte)(rowData[i] + ((left + priorRow[i]) >> 1));
-                    }
-                    break;
-
-                case 4: // Paeth
-                    for (int i = 0; i < rowBytes; i++)
-                    {
-                        int a = i >= bytesPerPixel ? currentRow[i - bytesPerPixel] : 0;
-                        int b = priorRow[i];
-                        int c = i >= bytesPerPixel ? priorRow[i - bytesPerPixel] : 0;
-                        currentRow[i] = (byte)(rowData[i] + PaethPredictor(a, b, c));
-                    }
-                    break;
-
-                default: // 0 = None; unknown tags are copied raw.
-                    rowData.CopyTo(currentRow);
-                    break;
-            }
+            UnfilterPngRow(filterType, rowData, currentRow, priorRow, bytesPerPixel);
 
             Array.Copy(currentRow, 0, output, (long)r * bytesPerRow, rowBytes);
             (priorRow, currentRow) = (currentRow, priorRow);
         }
 
         return output;
+    }
+
+    /// <summary>Undoes one PNG filter row into <paramref name="currentRow"/>; a short row is decoded as far as it goes.</summary>
+    internal static void UnfilterPngRow(byte filterType, ReadOnlySpan<byte> rowData, Span<byte> currentRow, ReadOnlySpan<byte> priorRow, int bytesPerPixel)
+    {
+        int rowBytes = rowData.Length;
+        switch (filterType)
+        {
+            case 1: // Sub
+                for (int i = 0; i < rowBytes; i++)
+                {
+                    byte left = i >= bytesPerPixel ? currentRow[i - bytesPerPixel] : (byte)0;
+                    currentRow[i] = (byte)(rowData[i] + left);
+                }
+                break;
+
+            case 2: // Up
+                for (int i = 0; i < rowBytes; i++)
+                    currentRow[i] = (byte)(rowData[i] + priorRow[i]);
+                break;
+
+            case 3: // Average
+                for (int i = 0; i < rowBytes; i++)
+                {
+                    int left = i >= bytesPerPixel ? currentRow[i - bytesPerPixel] : 0;
+                    currentRow[i] = (byte)(rowData[i] + ((left + priorRow[i]) >> 1));
+                }
+                break;
+
+            case 4: // Paeth
+                for (int i = 0; i < rowBytes; i++)
+                {
+                    int a = i >= bytesPerPixel ? currentRow[i - bytesPerPixel] : 0;
+                    int b = priorRow[i];
+                    int c = i >= bytesPerPixel ? priorRow[i - bytesPerPixel] : 0;
+                    currentRow[i] = (byte)(rowData[i] + PaethPredictor(a, b, c));
+                }
+                break;
+
+            default: // 0 = None; unknown tags are copied raw.
+                rowData.CopyTo(currentRow);
+                break;
+        }
     }
 
     private static byte[] DecodeTiff(ReadOnlySpan<byte> input, long bytesPerRowLong, int colors, int bitsPerComponent)
@@ -130,41 +137,47 @@ internal static class PredictorDecoder
         {
             int rowBytes = Math.Min(bytesPerRow, output.Length - rowStart);
             var row = output.AsSpan(rowStart, rowBytes);
-
-            switch (bitsPerComponent)
-            {
-                case 8:
-                    for (int i = colors; i < rowBytes; i++)
-                        row[i] = (byte)(row[i] + row[i - colors]);
-                    break;
-
-                case 16:
-                    {
-                        int step = colors * 2;
-                        for (int i = step; i + 1 < rowBytes; i += 2)
-                        {
-                            int value = ((row[i] << 8) | row[i + 1]) + ((row[i - step] << 8) | row[i - step + 1]);
-                            row[i] = (byte)(value >> 8);
-                            row[i + 1] = (byte)value;
-                        }
-                        break;
-                    }
-
-                default: // 1, 2 or 4 bits per component: difference packed samples within the row.
-                    {
-                        int mask = (1 << bitsPerComponent) - 1;
-                        long samples = (long)rowBytes * 8 / bitsPerComponent;
-                        for (long s = colors; s < samples; s++)
-                        {
-                            int value = (ReadSample(row, s, bitsPerComponent) + ReadSample(row, s - colors, bitsPerComponent)) & mask;
-                            WriteSample(row, s, bitsPerComponent, value);
-                        }
-                        break;
-                    }
-            }
+            UndoTiffRow(row, colors, bitsPerComponent);
         }
 
         return output;
+    }
+
+    /// <summary>Undoes TIFF predictor 2 (each sample is a difference from the one to its left) in one row, in place.</summary>
+    internal static void UndoTiffRow(Span<byte> row, int colors, int bitsPerComponent)
+    {
+        int rowBytes = row.Length;
+        switch (bitsPerComponent)
+        {
+            case 8:
+                for (int i = colors; i < rowBytes; i++)
+                    row[i] = (byte)(row[i] + row[i - colors]);
+                break;
+
+            case 16:
+                {
+                    int step = colors * 2;
+                    for (int i = step; i + 1 < rowBytes; i += 2)
+                    {
+                        int value = ((row[i] << 8) | row[i + 1]) + ((row[i - step] << 8) | row[i - step + 1]);
+                        row[i] = (byte)(value >> 8);
+                        row[i + 1] = (byte)value;
+                    }
+                    break;
+                }
+
+            default: // 1, 2 or 4 bits per component: difference packed samples within the row.
+                {
+                    int mask = (1 << bitsPerComponent) - 1;
+                    long samples = (long)rowBytes * 8 / bitsPerComponent;
+                    for (long s = colors; s < samples; s++)
+                    {
+                        int value = (ReadSample(row, s, bitsPerComponent) + ReadSample(row, s - colors, bitsPerComponent)) & mask;
+                        WriteSample(row, s, bitsPerComponent, value);
+                    }
+                    break;
+                }
+        }
     }
 
     private static int ReadSample(Span<byte> row, long index, int bits)
