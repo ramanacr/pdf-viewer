@@ -1,0 +1,105 @@
+name: Web Viewer Release
+
+# Builds the web viewer, ready to host, for each app release (tag v4.5.0, not sdk-v* and engine-v*):
+# pdfviewer-web-<version>.zip is the published site with the Liberation and Noto fonts,
+# pdfviewer-fonts-<version>.zip the font folder alone (for fontBaseUrl, or a viewer built without them).
+#
+# This workflow only keeps them as a build artifact. The project's releases are immutable: files go
+# in while the release is a draft, so scripts/release_signed.ps1 downloads the artifact of the tag's
+# run (scripts/get_web_viewer.ps1) and uploads it with the other files. A pull request that changes
+# this workflow or the fonts builds the files too. The Noto fonts are not committed: see
+# eng/webdemo/noto_fonts.py.
+on:
+  push:
+    tags: [ "v[0-9]*" ]
+  workflow_dispatch:   # choose the tag as the ref to build its files again
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - ".github/workflows/web-viewer.yml"
+      - "eng/webdemo/noto-fonts.json"
+      - "eng/webdemo/noto_fonts.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-viewer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        fetch-depth: 0   # the version comes from the latest release tag (Directory.Build.props)
+        persist-credentials: false
+
+    - name: Setup .NET 9.0 SDK
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      with:
+        dotnet-version: '9.0.x'
+
+    # As in web-demo.yml: the runner's newer SDK would ask for another workload.
+    - name: Use the .NET 9 SDK
+      shell: bash
+      run: |
+        sdk=$(dotnet --list-sdks | awk '/^9\./ {print $1}' | sort -V | tail -1)
+        test -n "$sdk"
+        echo "{ \"sdk\": { \"version\": \"$sdk\", \"rollForward\": \"latestPatch\" } }" > global.json
+
+    - name: Install the wasm-tools workload
+      run: dotnet workload install wasm-tools
+
+    - name: Publish
+      run: dotnet publish src/PdfViewer.Web/PdfViewer.Web.csproj --configuration Release --output publish/web
+
+    - name: Cache the Noto archives
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/noto-fonts
+        key: noto-fonts-${{ hashFiles('eng/webdemo/noto-fonts.json') }}
+
+    - name: Add the Noto fonts
+      shell: bash
+      run: |
+        python3 -I eng/webdemo/noto_fonts.py check
+        python3 -m venv "$RUNNER_TEMP/noto-venv"
+        py="$RUNNER_TEMP/noto-venv/bin/python"
+        python3 -I eng/webdemo/noto_fonts.py requirements > "$RUNNER_TEMP/noto-requirements.txt"
+        "$py" -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps -r "$RUNNER_TEMP/noto-requirements.txt"
+        "$py" -I eng/webdemo/noto_fonts.py build --cache ~/.cache/noto-fonts --out publish/web/wwwroot/fonts/noto
+
+    # Every font goes out with its licence: OFL.txt for Liberation, OFL-<id>.txt for each Noto source.
+    - name: Pack
+      shell: bash
+      run: |
+        version=0.0.0-dev
+        [[ "$GITHUB_REF" =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] && version="${BASH_REMATCH[1]}"
+        site=publish/web/wwwroot
+        test -s "$site/index.html"
+        test -s "$site/pdfviewer-embed.js"
+        test -s "$site/fonts/OFL.txt"
+        test -s "$site/fonts/noto/index.json"
+        for id in $(python3 -I -c 'import json; print(" ".join(f["id"] for f in json.load(open("eng/webdemo/noto-fonts.json"))["fonts"]))'); do
+          test -s "$site/fonts/noto/OFL-$id.txt"
+        done
+        # A host that serves the viewer under a path edits <base href> in index.html: no stale compressed copy of it.
+        rm -f "$site/index.html.br" "$site/index.html.gz"
+        cp LICENSE THIRD_PARTY_NOTICES.md "$site/"
+        out="$GITHUB_WORKSPACE/publish/release"
+        mkdir -p "$out"
+        (cd "$site" && zip -q -r -X "$out/pdfviewer-web-$version.zip" .)
+        (cd "$site/fonts" && zip -q -r -X "$out/pdfviewer-fonts-$version.zip" . -x '*.br' '*.gz')
+        (cd "$out" && sha256sum *.zip > "pdfviewer-web-$version.sha256" && cat ./*.sha256 && ls -lh)
+
+    - name: Upload the files
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: web-viewer
+        path: publish/release
+        retention-days: ${{ github.event_name == 'pull_request' && 5 || 90 }}
+        if-no-files-found: error

@@ -207,6 +207,8 @@ path can make the native link exceed the 260-character path limit; a short path 
 
 `.github/workflows/web-demo.yml` publishes the app on every pull request and push to `main`, then adds the Noto fonts with `eng/webdemo/noto_fonts.py` (archives cached by the manifest's hash). From `main` it deploys one Pages site: the documentation in `docs/` (home page, privacy policy) built with Jekyll at the site root, and this app under `/pdf-viewer/demo/`. The deploy runs when Pages uses GitHub Actions as its source and the repository variable `WEB_DEMO_PAGES` is `true`.
 
+`.github/workflows/web-viewer.yml` makes the same build for each app release tag, and `scripts/release_signed.ps1` puts it in the draft release: `pdfviewer-web-<version>.zip` (the whole site with the Noto fonts, `<base href="/">`) and `pdfviewer-fonts-<version>.zip` (the `fonts/` folder alone).
+
 ## Limits
 
 1. **Fonts that a PDF does not embed** (see [fonts](#fonts)). The bundled Liberation fonts

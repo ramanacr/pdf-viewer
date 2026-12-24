@@ -236,8 +236,8 @@ Copyright (c) 2012 Red Hat, Inc.
 
 The archive's licence adds the reserved font names: Arimo, Tinos and Cousine (Google Corporation) and Liberation (Red Hat, Inc.).
 
-## Noto Fonts (web demo only)
-License: SIL Open Font License 1.1. Published with the web demo in `fonts/noto`, but not stored in this repository. The web demo workflow (`.github/workflows/web-demo.yml`) runs `eng/webdemo/noto_fonts.py`. The script downloads each release archive below, checks its SHA-256 and the SHA-256 of the file taken from it against `eng/webdemo/noto-fonts.json`, and writes the files with the licence of each archive as `OFL-<id>.txt` next to them. The script and symbol faces are shipped unmodified. The CJK faces are cut into Unicode slices (subsets with the same names and copyright, without layout tables and hinting) with fontTools 4.66.1 (MIT, used only to build, not shipped). The Windows application and the Android app do not include them.
+## Noto Fonts (web viewer only)
+License: SIL Open Font License 1.1. Published with the web demo in `fonts/noto` and in the `pdfviewer-web` and `pdfviewer-fonts` downloads of a release, but not stored in this repository. The workflows `.github/workflows/web-demo.yml` and `.github/workflows/web-viewer.yml` run `eng/webdemo/noto_fonts.py`. The script downloads each release archive below, checks its SHA-256 and the SHA-256 of the file taken from it against `eng/webdemo/noto-fonts.json`, and writes the files with the licence of each archive as `OFL-<id>.txt` next to them. The script and symbol faces are shipped unmodified. The CJK faces are cut into Unicode slices (subsets with the same names and copyright, without layout tables and hinting) with fontTools 4.66.1 (MIT, used only to build, not shipped). The Windows application and the Android app do not include them.
 
 | Family | Release | File used |
 |---|---|---|

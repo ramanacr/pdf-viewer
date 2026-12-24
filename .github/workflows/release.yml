@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read   # the web viewer files that web-viewer.yml built for the tag
 
 jobs:
   release:
@@ -88,6 +89,7 @@ jobs:
         $assets = @("publish/PdfViewerSetup.exe", "publish/PdfViewer.exe", "publish/PdfViewer-codesign.cer",
                     "publish/SampleDocument.pdf", "publish/System.Speech.dll", "publish/THIRD_PARTY_NOTICES.md",
                     "publish/sbom.cyclonedx.json", "publish/sbom.spdx.json") | Where-Object { Test-Path $_ }
+        $assets += @(./scripts/get_web_viewer.ps1 -Tag $env:TAG -Commit (git rev-parse HEAD) -Repository $env:GITHUB_REPOSITORY -Destination publish/web-viewer)
         $notes = @"
         ## Signed download
 

@@ -71,7 +71,7 @@ export const RULES = [
   // --- Files that the Windows job never reads ----------------------------------------------
   {
     name: 'other workflows',
-    test: /^\.github\/workflows\/(android|android-release|msix|npm|packages|release|web-demo)\.yml$/,
+    test: /^\.github\/workflows\/(android|android-release|msix|npm|packages|release|web-demo|web-viewer)\.yml$/,
     needs: NONE,
     why: 'each runs on its own; ci.yml does not read them',
   },
