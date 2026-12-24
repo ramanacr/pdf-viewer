@@ -80,6 +80,12 @@ internal sealed class PdfImageSource : IPdfImageSource
         int components = isMask ? 1 : Math.Max(1, _colorSpace?.NumberOfComponents ?? 3);
         int bits = isMask ? 1 : (int)Math.Clamp(dict.GetInteger("BitsPerComponent") ?? 8, 1, 16);
         long expected = ((long)width * components * bits + 7) / 8 * height;
+        // More samples than one stream may decode to: read in bands, at half the size.
+        if (expected > _limits.MaxDecodedStreamBytes && !isMask && _decoder.OpenFlateSamples(_stream) is { } reader)
+        {
+            using (reader)
+                return DecodeHalved(dict, reader, width, height, expected / height, ct);
+        }
         var decoded = _decoder.DecodeImageStream(_stream, expected);
         ct.ThrowIfCancellationRequested();
 
@@ -134,6 +140,80 @@ internal sealed class PdfImageSource : IPdfImageSource
         }
 
         return new PdfDecodedImage(width, height, PdfDecodedImageFormat.Bgra32, bgra) { JpegMask = jpegMask };
+    }
+
+    /// <summary>
+    /// An image whose samples together exceed <see cref="PdfSecurityLimits.MaxDecodedStreamBytes"/>
+    /// (16,897 × 3,242 RGB is 164 MB), decoded a band of rows at a time and averaged two by two, so
+    /// that neither its samples nor its full-size pixels are ever in memory. The result is half as
+    /// wide and high: backends draw an image into its unit square at whatever size it has. The work
+    /// stays bounded by <see cref="PdfSecurityLimits.MaxImagePixels"/>.
+    /// </summary>
+    private PdfDecodedImage DecodeHalved(PdfDictionary dict, FlateSampleReader reader, int width, int height, long rowBytes, CancellationToken ct)
+    {
+        const int bandPixels = 1 << 20;
+        var smask = _resolver.Resolve(dict["SMask"]) as PdfStream;
+        var smaskData = smask != null ? _decoder.DecodeImageStream(smask) : null;
+        var jpegMask = JpegSoftMask(smask, smaskData);
+        int halfWidth = (width + 1) / 2, halfHeight = (height + 1) / 2;
+        byte[]? alpha = BuildAlpha(dict, width, height, smask, smaskData, ct) is { } plane ? HalvePlane(plane, width, height) : null;
+
+        // Whole pairs of rows, so that no average spans two bands.
+        int bandRows = Math.Min(height, Math.Max(2, bandPixels / width & ~1));
+        var band = new byte[checked((int)(rowBytes * bandRows))];
+        var half = new byte[checked(halfWidth * halfHeight * 4)];
+        for (int y = 0; y < height; y += bandRows)
+        {
+            ct.ThrowIfCancellationRequested();
+            int rows = Math.Min(bandRows, height - y);
+            // Data that ends early reads as zero samples, as it does for an image decoded whole.
+            int read = reader.Read(band.AsSpan(0, (int)(rowBytes * rows)));
+            band.AsSpan(read).Clear();
+            HalveBand(DecodeColor(dict, band, width, rows, ct), width, rows, half.AsSpan(y / 2 * halfWidth * 4), halfWidth);
+        }
+
+        if (alpha != null)
+        {
+            for (int i = 0, p = 3; i < alpha.Length; i++, p += 4)
+                half[p] = (byte)(half[p] * alpha[i] / 255);
+        }
+        return new PdfDecodedImage(halfWidth, halfHeight, PdfDecodedImageFormat.Bgra32, half) { JpegMask = jpegMask };
+    }
+
+    /// <summary>Averages straight BGRA two by two (an odd last column or row on its own); a pixel's colour counts by its alpha.</summary>
+    private static void HalveBand(byte[] bgra, int width, int rows, Span<byte> target, int halfWidth)
+    {
+        for (int y = 0; y < rows; y += 2)
+        {
+            int down = y + 1 < rows ? width * 4 : 0;
+            int q = y / 2 * halfWidth * 4;
+            for (int x = 0; x < width; x += 2, q += 4)
+            {
+                int p0 = (y * width + x) * 4, p1 = x + 1 < width ? p0 + 4 : p0, p2 = p0 + down, p3 = p1 + down;
+                int a0 = bgra[p0 + 3], a1 = bgra[p1 + 3], a2 = bgra[p2 + 3], a3 = bgra[p3 + 3], a = a0 + a1 + a2 + a3;
+                if (a == 0) continue; // all masked out: transparent
+                for (int c = 0; c < 3; c++)
+                    target[q + c] = (byte)((bgra[p0 + c] * a0 + bgra[p1 + c] * a1 + bgra[p2 + c] * a2 + bgra[p3 + c] * a3 + a / 2) / a);
+                target[q + 3] = (byte)((a + 2) / 4);
+            }
+        }
+    }
+
+    /// <summary>An 8-bit plane averaged as <see cref="HalveBand"/> averages pixels.</summary>
+    private static byte[] HalvePlane(byte[] plane, int width, int height)
+    {
+        int halfWidth = (width + 1) / 2;
+        var half = new byte[halfWidth * ((height + 1) / 2)];
+        for (int y = 0, q = 0; y < height; y += 2)
+        {
+            int down = y + 1 < height ? width : 0;
+            for (int x = 0; x < width; x += 2)
+            {
+                int p = y * width + x, right = x + 1 < width ? 1 : 0;
+                half[q++] = (byte)((plane[p] + plane[p + right] + plane[p + down] + plane[p + down + right] + 2) / 4);
+            }
+        }
+        return half;
     }
 
     /// <summary>A soft mask compressed as JPEG, which the backend decodes (the core has no JPEG codec); null otherwise.</summary>

@@ -58,7 +58,7 @@ public sealed class ViewerOptions
 public sealed class ViewerBitmap
 {
     internal ViewerBitmap(int page, int width, int height, double scale, ArraySegment<byte> pixels, TimeSpan build, TimeSpan raster,
-        IReadOnlyList<PdfEngine.Vector.PdfFallbackToken> unsupported)
+        IReadOnlyList<PdfEngine.Vector.PdfFallbackToken> unsupported, bool imagesLeftOut = false)
     {
         Page = page;
         Width = width;
@@ -70,7 +70,11 @@ public sealed class ViewerBitmap
         UnsupportedRegions = unsupported.Count;
         Fallbacks = unsupported;
         TextRegionsWithoutFont = unsupported.Count(t => t.Reason is PdfEngine.Vector.PdfFallbackReason.UnsupportedFontType or PdfEngine.Vector.PdfFallbackReason.TextClipping);
-        ImagesNotDecoded = unsupported.Count(t => t.Reason is PdfEngine.Vector.PdfFallbackReason.ImageDecode or PdfEngine.Vector.PdfFallbackReason.UnsupportedImageFilter);
+        ImagesLeftOut = imagesLeftOut;
+        // A resource limit the drawing backend reports is an image's: the engine's own are other content's.
+        ImagesNotDecoded = unsupported.Count(t => t.Reason is PdfEngine.Vector.PdfFallbackReason.ImageDecode or PdfEngine.Vector.PdfFallbackReason.UnsupportedImageFilter
+                                                  || t.Reason is PdfEngine.Vector.PdfFallbackReason.ResourceLimit && t.Metadata?.GetValueOrDefault("origin") == "skia")
+                           + (imagesLeftOut ? 1 : 0);
     }
 
     public int Page { get; }
@@ -97,7 +101,13 @@ public sealed class ViewerBitmap
     /// <summary>Of those, text whose font is neither embedded nor available as a substitute (no installed fonts in a browser).</summary>
     public int TextRegionsWithoutFont { get; }
 
-    /// <summary>Of those, images that could not be decoded (damaged data, arithmetic-coded JPEG).</summary>
+    /// <summary>Some images of the page are not in its display list (over a pixel limit, an unknown filter).</summary>
+    internal bool ImagesLeftOut { get; }
+
+    /// <summary>
+    /// Images missing from the bitmap: not decodable (damaged data, arithmetic-coded JPEG), or over a
+    /// limit of the engine. Those left out before drawing count as one.
+    /// </summary>
     public int ImagesNotDecoded { get; }
 }
 
@@ -728,7 +738,8 @@ public sealed partial class ViewerDocument : IAsyncDisposable
             var pixels = MemoryMarshal.TryGetArray(rendered.Pixels, out var segment) && segment.Count == rendered.WidthPixels * 4 * rendered.HeightPixels
                 ? segment
                 : new ArraySegment<byte>(rendered.Pixels.ToArray());
-            return new ViewerBitmap(page, rendered.WidthPixels, rendered.HeightPixels, scale, pixels, build, result.Elapsed, result.Fallbacks);
+            return new ViewerBitmap(page, rendered.WidthPixels, rendered.HeightPixels, scale, pixels, build, result.Elapsed, result.Fallbacks,
+                list.Features.HasFlag(PdfEngine.Vector.PdfFeatureSet.ImagesLeftOut));
         }
     }
 
@@ -786,7 +797,8 @@ public sealed partial class ViewerDocument : IAsyncDisposable
             var pixels = MemoryMarshal.TryGetArray(rendered.Pixels, out var segment) && segment.Count == rendered.WidthPixels * 4 * rendered.HeightPixels
                 ? segment
                 : new ArraySegment<byte>(rendered.Pixels.ToArray());
-            return new ViewerBitmap(page, rendered.WidthPixels, rendered.HeightPixels, scale, pixels, build, result.Elapsed, result.Fallbacks);
+            return new ViewerBitmap(page, rendered.WidthPixels, rendered.HeightPixels, scale, pixels, build, result.Elapsed, result.Fallbacks,
+                list.Features.HasFlag(PdfEngine.Vector.PdfFeatureSet.ImagesLeftOut));
         }
     }
 
@@ -826,6 +838,7 @@ public sealed partial class ViewerDocument : IAsyncDisposable
             var pixels = new byte[(long)width * height * 4];
             var fallbacks = new List<PdfEngine.Vector.PdfFallbackToken>();
             TimeSpan build = TimeSpan.Zero, raster = TimeSpan.Zero;
+            bool leftOut = false;
             for (int y = 0, row = 0; y < height; y += stripHeight, row++)
             {
                 var region = new PageTile(0, row, 0, y, width, Math.Min(stripHeight, height - y));
@@ -834,6 +847,7 @@ public sealed partial class ViewerDocument : IAsyncDisposable
                 strip.Pixels.AsSpan().CopyTo(pixels.AsSpan((int)((long)y * width * 4)));
                 build += strip.BuildTime;
                 raster += strip.RasterTime;
+                leftOut |= strip.ImagesLeftOut;
                 foreach (var t in strip.Fallbacks) if (!fallbacks.Contains(t)) fallbacks.Add(t);
                 if (!await between().ConfigureAwait(false)) return null;
             }
@@ -854,7 +868,7 @@ public sealed partial class ViewerDocument : IAsyncDisposable
                 }
                 continue;
             }
-            return new ViewerBitmap(page, width, height, scale, new ArraySegment<byte>(pixels), build, raster, fallbacks);
+            return new ViewerBitmap(page, width, height, scale, new ArraySegment<byte>(pixels), build, raster, fallbacks, leftOut);
         }
     }
 
