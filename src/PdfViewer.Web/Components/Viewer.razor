@@ -73,20 +73,20 @@
                 </div>
             }
 
-            <form class="group search" role="search" @onsubmit="SearchOrNextAsync" @onsubmit:preventDefault>
+            <div class="group search" role="search">
                 @* Phones (app.css): the search is behind a button in the toolbar; this closes it again. *@
                 <button type="button" class="icon-button phone-only" id="search-close" aria-label="Close the search" title="Close the search (Esc)" @onclick="CloseSearchAsync"><Icon Name="close" /></button>
                 <label class="search-box">
                     <Icon Name="search" />
                     <span class="visually-hidden">Find in document</span>
-                    <input id="search-input" type="search" placeholder="Find in document" autocomplete="off" spellcheck="false"
+                    <input id="search-input" type="search" enterkeyhint="search" placeholder="Find in document" autocomplete="off" spellcheck="false"
                            @bind="_query" @bind:event="oninput" @onkeydown="OnSearchKey" aria-describedby="search-status" />
                 </label>
                 <span id="search-status" class="muted search-count" aria-live="polite">@SearchStatus</span>
                 <button type="button" class="icon-button" title="Previous match (Shift+F3)" aria-label="Previous match" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(-1)"><Icon Name="up" /></button>
                 <button type="button" class="icon-button" title="Next match (F3 or Enter)" aria-label="Next match" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(1)"><Icon Name="down" /></button>
                 <label class="check" title="Match case"><input type="checkbox" @bind="_matchCase" @bind:after="() => RestartSearchAsync()" /> <span>Aa</span><span class="visually-hidden">Match case</span></label>
-            </form>
+            </div>
         }
 
         <div class="group end">
@@ -862,14 +862,14 @@
     @if (_dialog == Dialog.Password)
     {
         <div class="dialog-backdrop"></div>
-        <form class="dialog" role="dialog" aria-modal="true" aria-labelledby="password-title" @onsubmit="SubmitPasswordAsync" @onsubmit:preventDefault>
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="password-title">
             <header><h2 id="password-title">Password required</h2></header>
             <p>@_passwordPrompt</p>
-            <label class="field">Password <input id="password-input" type="password" autocomplete="off" @bind="_password" /></label>
+            <label class="field">Password <input id="password-input" type="password" autocomplete="off" enterkeyhint="go" @bind="_password" @bind:event="oninput" @onkeydown="OnPasswordKey" /></label>
             <div class="dialog-actions">
                 <button type="button" class="button" @onclick="CancelPassword">Cancel</button>
-                <button type="submit" class="button primary">Open</button>
+                <button type="button" class="button primary" @onclick="SubmitPasswordAsync">Open</button>
             </div>
-        </form>
+        </div>
     }
 </div>

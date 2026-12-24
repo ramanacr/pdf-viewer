@@ -48,6 +48,8 @@ public static class EmbedEvents
     public const string DocumentPrint = "DOCUMENT_PRINT";
     /// <summary>The first page of a file is drawn (Adobe's APP_RENDERING_DONE); for a file read by ranges, also how much of it was read by then.</summary>
     public const string AppRenderingDone = "APP_RENDERING_DONE";
+    /// <summary>A page was drawn without some of its content: { pageNumber, imagesNotDrawn, textNotDrawn }. Once per page of a document.</summary>
+    public const string PageContentMissing = "PAGE_CONTENT_MISSING";
     /// <summary>The page the view is on changed (Adobe's file preview event; with PAGE_VIEW).</summary>
     public const string CurrentActivePage = "CURRENT_ACTIVE_PAGE";
     /// <summary>The first or last page in view changed: { startPage, endPage }, each { pageNumber, fractionVisible }.</summary>

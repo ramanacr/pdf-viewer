@@ -32,6 +32,21 @@ const FETCH_TIMEOUT_MS = 60000;
 const MAX_QUERY_LENGTH = 1000;
 const FONT_PATH = /^\/(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*\/)*$/;
 
+// A time limit whose timer was this late is put off once: the page's thread stood still, and the
+// answer may be queued behind the timer.
+const LATE_TIMER_MS = 2000;
+const LATE_GRACE_MS = 5000;
+
+/** Runs `expire` after `ms`; returns the function that cancels it. */
+function timeLimit(ms, expire) {
+    const start = performance.now();
+    let timer = setTimeout(() => {
+        if (performance.now() - start - ms < LATE_TIMER_MS) expire();
+        else timer = setTimeout(expire, LATE_GRACE_MS);
+    }, ms);
+    return () => clearTimeout(timer);
+}
+
 /** Error codes, the same names as the embed SDK's PdfViewer.View.Enum.ErrorCode. */
 export const ErrorCode = Object.freeze({
     INVALID_ARGUMENT: 'INVALID_ARGUMENT',
@@ -265,7 +280,7 @@ async function fetchRange(file, start, end, signal) {
         throw fail(ErrorCode.INVALID_ARGUMENT, 'The range is not inside the file.');
     }
     const timed = new AbortController();
-    const timer = setTimeout(() => timed.abort(), FETCH_TIMEOUT_MS);
+    const clearTimer = timeLimit(FETCH_TIMEOUT_MS, () => timed.abort());
     const onAbort = () => timed.abort();
     signal.addEventListener('abort', onAbort, { once: true });
     try {
@@ -284,7 +299,7 @@ async function fetchRange(file, start, end, signal) {
         if (e instanceof PdfEngineError) throw e;
         throw fail(ErrorCode.NETWORK_ERROR, timed.signal.aborted && !signal.aborted ? 'A range of the file did not arrive in time.' : 'A range of the file could not be fetched.');
     } finally {
-        clearTimeout(timer);
+        clearTimer();
         signal.removeEventListener('abort', onAbort);
     }
 }
@@ -411,17 +426,17 @@ class Engine {
             }
             this._worker = started.worker;
             this._shim = started.shim;
-            const timer = setTimeout(() => {
+            const clearTimer = timeLimit(START_TIMEOUT_MS, () => {
                 this._stop(fail(ErrorCode.VIEWER_LOAD_FAILED, 'The engine did not start in time.'));
                 reject(fail(ErrorCode.VIEWER_LOAD_FAILED, 'The engine did not start in time.'));
-            }, START_TIMEOUT_MS);
+            });
             this._worker.onmessage = e => {
                 const msg = e.data || {};
                 if (msg.op === 'ready') {
-                    clearTimeout(timer);
+                    clearTimer();
                     resolve();
                 } else if (msg.op === 'failed') {
-                    clearTimeout(timer);
+                    clearTimer();
                     const error = fail(ErrorCode.VIEWER_LOAD_FAILED, 'The engine failed to start: ' + String(msg.message || ''));
                     this._stop(error);
                     reject(error);
@@ -432,7 +447,7 @@ class Engine {
                 }
             };
             this._worker.onerror = e => {
-                clearTimeout(timer);
+                clearTimer();
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
                 const error = fail(ErrorCode.VIEWER_LOAD_FAILED, 'The engine worker could not be loaded from ' + this._url.origin + '.');
                 this._stop(error);
@@ -452,7 +467,7 @@ class Engine {
         this._started = Promise.reject(error);
         this._started.catch(() => {});
         for (const call of this._calls.values()) {
-            clearTimeout(call.timer);
+            call.clearTimer?.();
             call.reject(error);
         }
         this._calls.clear();
@@ -462,7 +477,7 @@ class Engine {
         const call = this._calls.get(msg.id);
         if (!call) return;
         this._calls.delete(msg.id);
-        clearTimeout(call.timer);
+        call.clearTimer?.();
         if (Array.isArray(msg.pages)) {
             for (const doc of this._documents) if (doc._handle === call.handle) doc._setPages(msg.pages);
         }
@@ -475,10 +490,10 @@ class Engine {
 
     /** (Re)starts a call's watchdog: the worker is stopped when a call gets no answer, and asks for no range, in time. */
     _watch(call) {
-        clearTimeout(call.timer);
-        call.timer = setTimeout(() => {
+        call.clearTimer?.();
+        call.clearTimer = timeLimit(CALL_TIMEOUT_MS[call.op] || 60000, () => {
             this._stop(fail(ErrorCode.VIEWER_ERROR, 'The engine stopped answering.'));
-        }, CALL_TIMEOUT_MS[call.op] || 60000);
+        });
     }
 
     /**
@@ -576,7 +591,7 @@ class PdfDocument {
         } finally {
             result.bitmap.close();
         }
-        return { width: result.width, height: result.height, scale: result.scale };
+        return { width: result.width, height: result.height, scale: result.scale, imagesNotDrawn: result.imagesNotDecoded || 0, textNotDrawn: result.textWithoutFont || 0 };
     }
 
     /** The plain text of page `index`, in reading order. */

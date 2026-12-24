@@ -1453,7 +1453,20 @@ const workerWaits = new Map();     // call id -> { resolve, reject }
 const workerBitmaps = new Map();   // page -> ImageBitmap rendered and not shown yet
 
 // A call that gets no answer in this time means the worker's runtime is stuck or gone.
+// A limit whose timer was late (this thread stood still) is put off once: the answer may be queued behind it.
 const WORKER_CALL_MS = { open: 30000, render: 20000, close: 5000 };
+
+const LATE_TIMER_MS = 2000, LATE_GRACE_MS = 5000;
+
+/** Runs `expire` after `ms`; returns the function that cancels it. */
+function timeLimit(ms, expire) {
+    const start = performance.now();
+    let timer = setTimeout(() => {
+        if (performance.now() - start - ms < LATE_TIMER_MS) expire();
+        else timer = setTimeout(expire, LATE_GRACE_MS);
+    }, ms);
+    return () => clearTimeout(timer);
+}
 
 function workerCall(msg, transfer) {
     return new Promise((resolve, reject) => {
@@ -1462,8 +1475,8 @@ function workerCall(msg, transfer) {
             return;
         }
         msg.id = ++workerCalls;
-        const timer = setTimeout(() => workerGone('The render worker did not answer.'), WORKER_CALL_MS[msg.op] ?? 20000);
-        workerWaits.set(msg.id, { resolve, reject, timer });
+        const clearTimer = timeLimit(WORKER_CALL_MS[msg.op] ?? 20000, () => workerGone('The render worker did not answer.'));
+        workerWaits.set(msg.id, { resolve, reject, clearTimer });
         renderWorker.postMessage(msg, transfer ?? []);
     });
 }
@@ -1473,7 +1486,7 @@ function workerGone(message) {
     renderWorker?.terminate();
     renderWorker = null;
     for (const wait of workerWaits.values()) {
-        clearTimeout(wait.timer);
+        wait.clearTimer();
         wait.reject(new Error(message));
     }
     workerWaits.clear();
@@ -1492,14 +1505,14 @@ export function startRenderWorker(fontBase) {
         const settle = ok => {
             if (settled) return;
             settled = true;
-            clearTimeout(timer);
+            clearTimer();
             if (!ok) {
                 renderWorker?.terminate();
                 renderWorker = null;
             }
             resolve(ok);
         };
-        const timer = setTimeout(() => settle(false), 20000);
+        const clearTimer = timeLimit(20000, () => settle(false));
         try {
             // The worker carries this module's version query (?v=), so both are replaced together.
             const url = new URL('render-worker.js', import.meta.url);
@@ -1521,7 +1534,7 @@ export function startRenderWorker(fontBase) {
             if (d.op === 'failed') return settled ? workerGone('The render worker failed.') : settle(false);
             const wait = workerWaits.get(d.id);
             if (!wait) return;
-            clearTimeout(wait.timer);
+            wait.clearTimer();
             workerWaits.delete(d.id);
             if (d.ok) wait.resolve(d.result);
             else wait.reject(new Error(d.message));

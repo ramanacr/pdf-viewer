@@ -100,7 +100,7 @@ public sealed partial class Viewer : IAsyncDisposable
 
     // Search.
     private string _query = "", _searchedFor = "";
-    private bool _matchCase, _searching, _shiftEnter;
+    private bool _matchCase, _searching;
     private int _searchPagesDone, _currentHit = -1;
     private readonly List<ViewerSearchHit> _hits = new();
     private readonly Dictionary<int, List<(ViewerSearchHit Hit, int Index)>> _hitsByPage = new();
@@ -396,6 +396,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _loadingRest = false;
         _restBackoff.Reset();
         _renderingDoneSent = false;
+        _reportedMissing.Clear();
         _firstPageMs = 0;
         _openedAt = clock;
         if (doc.IsComplete)
@@ -428,8 +429,13 @@ public sealed partial class Viewer : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(_query)) await RestartSearchAsync(rerun: true);
     }
 
+    // As the find box: no form, so that Enter also works in a sandboxed frame.
+    private Task OnPasswordKey(KeyboardEventArgs e) =>
+        e.Key == "Enter" && !e.Repeat && !e.IsComposing ? SubmitPasswordAsync() : Task.CompletedTask;
+
     private async Task SubmitPasswordAsync()
     {
+        if (_dialog != Dialog.Password) return;
         _dialog = Dialog.None;
         string password = _password;
         if (_pendingBytes is { } bytes)
@@ -453,6 +459,7 @@ public sealed partial class Viewer : IAsyncDisposable
     private EmbedRangeReader? _docReader;      // the shown document's, when it is read by ranges
     private TaskCompletionSource? _docReady;   // set when a ranged document is complete and its edits are read
     private bool _loadingRest, _renderingDoneSent;
+    private readonly HashSet<int> _reportedMissing = [];   // pages whose PAGE_CONTENT_MISSING was sent
     private double _firstPageMs;
     private Stopwatch? _openedAt;
 
@@ -775,6 +782,16 @@ public sealed partial class Viewer : IAsyncDisposable
                     }
                     _ = LoadRestAsync(doc);
                 }
+                if ((textWithoutFont > 0 || imagesNotDecoded > 0) && _reportedMissing.Add(page))
+                {
+                    // The host learns that the page is not complete, whichever page the reader is on. Counts only.
+                    Emit(EmbedEvents.PageContentMissing, w =>
+                    {
+                        w.WriteNumber("pageNumber", page);
+                        w.WriteNumber("imagesNotDrawn", imagesNotDecoded);
+                        w.WriteNumber("textNotDrawn", textWithoutFont);
+                    });
+                }
                 if (page == _currentPage) ShowPageNotices(textWithoutFont, imagesNotDecoded);
                 // Let the browser paint before the next page.
                 await Task.Delay(1);
@@ -816,7 +833,7 @@ public sealed partial class Viewer : IAsyncDisposable
         else if (imagesNotDecoded > 0)
         {
             _noticeIsFonts = false;
-            _notice = "An image on this page could not be decoded here (four-component CMYK JPEG images are not supported by the web renderer yet).";
+            _notice = "An image on this page is missing: it is damaged, too large for this viewer, or in a format that it cannot read.";
             StateHasChanged();
         }
     }
@@ -1011,13 +1028,16 @@ public sealed partial class Viewer : IAsyncDisposable
 
     // ---------------------------------------------------------------- search
 
-    private void OnSearchKey(KeyboardEventArgs e) => _shiftEnter = e.Key == "Enter" && e.ShiftKey;
+    // Enter is handled here and not by a form's submit: an embedding page's sandbox has no
+    // allow-forms, and the browser then drops the submit before any event (index.html?embed=1).
+    private Task OnSearchKey(KeyboardEventArgs e) =>
+        e.Key == "Enter" && !e.IsComposing ? SearchOrNextAsync(back: e.ShiftKey) : Task.CompletedTask;
 
-    private async Task SearchOrNextAsync()
+    private async Task SearchOrNextAsync(bool back)
     {
         string query = _query.Trim();
         if (query.Length > 0 && query == _searchedFor && _hits.Count > 0)
-            StepHit(_shiftEnter ? -1 : 1);
+            StepHit(back ? -1 : 1);
         else
             await RestartSearchAsync();
     }

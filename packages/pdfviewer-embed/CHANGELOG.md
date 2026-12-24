@@ -9,6 +9,27 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
+## Unreleased
+
+### Added
+- `PAGE_CONTENT_MISSING` event (`pageNumber`, `imagesNotDrawn`, `textNotDrawn`): a page was drawn
+  without some of its images or text. The headless engine's `renderPage` result has the same two counts.
+- `trace` on the error of a failed `previewFile` and on `PREVIEW_ERROR`: the steps done with their
+  times, and the longest time the page stood still. It is also written to the console for network,
+  HTTP and viewer failures, and when a file opens after the page stood still for 5 s or more. It holds
+  no file name, URL or content.
+- One console warning when the viewer has the page's origin and `renderInWorker` is left out: both
+  then run on one thread, and a heavy page freezes the host page. `true` or `false` silences it.
+
+### Fixed
+- A time limit (60 s for an answer of the server, for the viewer's start) no longer fails a request
+  whose answer arrived while the page stood still or the computer slept.
+- Viewer: Enter in the find box (and Shift+Enter) and in the password dialog works in the embedded
+  viewer. The frame's sandbox stays without `allow-forms`.
+- Viewer: an image whose samples are more than 128 MB (16,897 x 3,242 RGB, for example) is drawn, at
+  half its resolution; before, its place stayed empty. The notice for a missing image also appears when a
+  size limit is the reason.
+
 ## 0.8.0 (2026-12-13)
 
 ### Added

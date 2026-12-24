@@ -59,6 +59,10 @@ export interface PdfEngineRenderResult {
     height: number;
     /** The scale used: lower than asked for a page larger than 4096 x 4096 pixels. */
     scale: number;
+    /** Images missing from the canvas (damaged, over a size limit, an unknown format); 0 when the page is complete. Those over a pixel limit count as one. */
+    imagesNotDrawn: number;
+    /** Text runs missing because no font for them could be loaded. */
+    textNotDrawn: number;
 }
 
 /** A line of text and its box, in points from the top-left of the page as shown. */
