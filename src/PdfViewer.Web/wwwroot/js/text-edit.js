@@ -125,7 +125,9 @@ export function setTextSelection(text) {
 
 /** Takes the focus from the hidden field (an edit ended, and no other is starting). */
 export function blurTextSink() {
-    if (sink && document.activeElement === sink) sink.blur();
+    if (!sink || document.activeElement !== sink) return;
+    sink.blur();
+    document.getElementById('pages')?.focus({ preventScroll: true });   // the keyboard goes on from the pages
 }
 
 /** Gives the hidden field the focus (after the formatting bar took it). */

@@ -573,6 +573,67 @@ public sealed partial class Viewer
         StateHasChanged();
     }
 
+    private async Task PickUpAsync(string id)
+    {
+        if (_module == null || !CanEditAnnotations) return;
+        SetTool(Tool.Select);
+        Select(id, user: true);
+        _status = "Click the new place, or press Esc";
+        await _module.InvokeVoidAsync("pickUpAnnotation", id);
+    }
+
+    /// <summary>
+    /// Enter on the pages with a tool picked (viewer.js): the tool is used around (x, y), fractions of
+    /// the shown page, at a common size, and what it made is selected with the focus on it, so that
+    /// the arrow keys move it. A text markup tool marks the selected text, else the current search match.
+    /// </summary>
+    [JSInvokable]
+    public async Task OnToolKey(int page, double x, double y)
+    {
+        if (!CanEditAnnotations || PageFrame(page) is not (_, var width, var height) || !double.IsFinite(x) || !double.IsFinite(y)) return;
+        if (IsMarkupTool(_tool))
+        {
+            await MarkByKeyAsync();
+            return;
+        }
+        double dx = 60 / width, dy = 40 / height;
+        double[]? points = _tool switch
+        {
+            Tool.Note or Tool.Stamp or Tool.CustomStamp or Tool.FreeText => [x, y],
+            Tool.Callout => [x - 2 * dx, y + 2 * dy, x, y, x, y],
+            Tool.Square or Tool.Circle => [x - dx, y - dy, x + dx, y + dy],
+            Tool.Line or Tool.Arrow => [x - dx, y, x + dx, y],
+            Tool.Polygon or Tool.PolyLine => [x - dx, y + dy, x, y - dy, x + dx, y + dy],
+            _ => null,   // a freehand drawing is the path of a hand
+        };
+        if (points == null || _session is not { } session) return;
+        var had = session.Store.Current.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        OnToolStroke(ToolNames[(int)_tool], page, points);
+        if (_editingId != null || session.Store.Current.FirstOrDefault(a => !had.Contains(a.Id)) is not { } made) return;
+        SetTool(Tool.Select);
+        Select(made.Id, user: true);
+        _focusSelected = true;
+        StateHasChanged();
+    }
+
+    private bool _focusSelected;
+
+    private async Task MarkByKeyAsync()
+    {
+        if (_selection is not { IsEmpty: false })
+        {
+            if (!_textSelectionEnabled || _currentHit < 0 || _currentHit >= _hits.Count || _hits[_currentHit] is not { Rects.Count: > 0 } hit) return;
+            var doc = _doc;
+            if (await LayoutAsync(hit.Page) is not { } layout || _doc != doc) return;
+            var (from, to) = (hit.Rects[0], hit.Rects[^1]);
+            _selection = new ViewerTextSelection(hit.Page, layout);
+            _selection.SelectBetween(new ViewerPoint(from.X, from.Y + from.Height / 2), new ViewerPoint(to.X + to.Width, to.Y + to.Height / 2));
+            UpdateSelection();
+        }
+        OnSelectEnd();
+        StateHasChanged();
+    }
+
     /// <summary>The mouse button was released after a text selection: with a markup tool, the selection is marked.</summary>
     [JSInvokable]
     public void OnSelectEnd()

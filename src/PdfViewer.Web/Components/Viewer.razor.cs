@@ -221,6 +221,11 @@ public sealed partial class Viewer : IAsyncDisposable
             return;
         }
         FocusAfterRender();
+        if (_focusSelected)
+        {
+            _focusSelected = false;
+            CanvasInterop.FocusSelectedAnnotation();
+        }
         RedrawTextEditIfZoomed();
         if (_observeThumbs)
         {
@@ -254,6 +259,8 @@ public sealed partial class Viewer : IAsyncDisposable
         {
             _scrollToStart = false;
             CanvasInterop.ScrollToPage(1, 0, smooth: false);
+            // The keyboard starts on the pages; in a host page only when it asks (focusOnRendering).
+            if (!Embedded && _dialog == Dialog.None) CanvasInterop.FocusElement("pages", select: false);
         }
         if (_focusEditor)
         {
@@ -263,7 +270,7 @@ public sealed partial class Viewer : IAsyncDisposable
         if (_dialog != _focusedDialog)
         {
             _focusedDialog = _dialog;
-            CanvasInterop.FocusElement(_dialog switch { Dialog.Help => "dialog-close", Dialog.Password => "password-input", Dialog.Link => "link-cancel", _ => "pages" }, select: false);
+            CanvasInterop.FocusElement(_dialog switch { Dialog.Help => "dialog-close", Dialog.Password => "password-input", Dialog.Link => "link-cancel", Dialog.CustomStamp => "stamp-pick", _ => "pages" }, select: false);
         }
         _ = PumpAsync();
     }
@@ -679,7 +686,13 @@ public sealed partial class Viewer : IAsyncDisposable
                 {
                     // The pages in view are drawn: then the thumbnails in the side panel's view.
                     int thumb = NextThumbnail();
-                    if (thumb == 0) break;
+                    if (thumb == 0)
+                    {
+                        if (NextPageText() is not (> 0 and var read)) break;
+                        await Task.Delay(ScrollIdleMs);
+                        if (_doc == doc && _visible.Contains(read)) await ReadPageTextAsync(doc, read);
+                        continue;
+                    }
                     long rest = Environment.TickCount64 - _lastViewportTicks;
                     if (rest < ScrollIdleMs)
                     {

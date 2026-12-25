@@ -3,7 +3,11 @@
 @using PdfViewer.Web.Engine.Embed
 
 <div class="app @(_sidebarOpen && _doc != null && _config.HasSidePanel ? "with-sidebar" : "") @(Embedded ? "embedded" : "")">
-    <header class="toolbar@(_searchOpen ? " search-open" : "")" role="toolbar" aria-label="Viewer controls">
+    <header class="toolbar@(_searchOpen ? " search-open" : "")" aria-label="Viewer controls">
+        @if (_doc != null)
+        {
+            <h1 class="visually-hidden">@_fileName</h1>
+        }
         <div class="group">
             @if (_config.HasSidePanel)
             {
@@ -328,6 +332,10 @@
                     {
                         <button type="button" class="icon-button" title="Edit the text" aria-label="Edit the text" @onclick="() => StartEditing(sel, isNew: false)"><Icon Name="text" /></button>
                     }
+                    @if (sel.Kind != ViewerAnnotationKind.Reply)
+                    {
+                        <button type="button" class="icon-button" title="Move the annotation: then click its new place" aria-label="Move the annotation" @onclick="() => PickUpAsync(sel.Id)"><Icon Name="move" /></button>
+                    }
                     <button type="button" class="icon-button" title="Delete the annotation (Delete)" aria-label="Delete the annotation" @onclick="DeleteSelected"><Icon Name="trash" /></button>
                 }
             </div>
@@ -375,16 +383,16 @@
                 <div class="tabs" role="tablist">
                     @if (_config.ShowBookmarks)
                     {
-                        <button type="button" role="tab" id="tab-outline" aria-selected="@(_panel == Panel.Outline ? "true" : "false")" aria-controls="panel-outline" @onclick="() => _panel = Panel.Outline">Outline</button>
+                        <button type="button" role="tab" id="tab-outline" aria-selected="@(_panel == Panel.Outline ? "true" : "false")" aria-controls="@(_panel == Panel.Outline ? "panel-outline" : null)" tabindex="@(_panel == Panel.Outline ? 0 : -1)" @onclick="() => _panel = Panel.Outline">Outline</button>
                     }
                     @if (_config.ShowThumbnails)
                     {
-                        <button type="button" role="tab" id="tab-thumbnails" aria-selected="@(_panel == Panel.Thumbnails ? "true" : "false")" aria-controls="panel-thumbnails" @onclick="ShowThumbnails">Pages</button>
+                        <button type="button" role="tab" id="tab-thumbnails" aria-selected="@(_panel == Panel.Thumbnails ? "true" : "false")" aria-controls="@(_panel == Panel.Thumbnails ? "panel-thumbnails" : null)" tabindex="@(_panel == Panel.Thumbnails ? 0 : -1)" @onclick="ShowThumbnails">Pages</button>
                     }
-                    <button type="button" role="tab" id="tab-results" aria-selected="@(_panel == Panel.Results ? "true" : "false")" aria-controls="panel-results" @onclick="() => _panel = Panel.Results">Results @(_hits.Count > 0 ? $"({_hits.Count})" : "")</button>
+                    <button type="button" role="tab" id="tab-results" aria-selected="@(_panel == Panel.Results ? "true" : "false")" aria-controls="@(_panel == Panel.Results ? "panel-results" : null)" tabindex="@(_panel == Panel.Results ? 0 : -1)" @onclick="() => _panel = Panel.Results">Results @(_hits.Count > 0 ? $"({_hits.Count})" : "")</button>
                     @if (ShowsCommentsPanel)
                     {
-                        <button type="button" role="tab" id="tab-comments" aria-selected="@(_panel == Panel.Comments ? "true" : "false")" aria-controls="panel-comments" @onclick="() => _panel = Panel.Comments">Comments @(CommentCount > 0 ? $"({CommentCount})" : "")</button>
+                        <button type="button" role="tab" id="tab-comments" aria-selected="@(_panel == Panel.Comments ? "true" : "false")" aria-controls="@(_panel == Panel.Comments ? "panel-comments" : null)" tabindex="@(_panel == Panel.Comments ? 0 : -1)" @onclick="() => _panel = Panel.Comments">Comments @(CommentCount > 0 ? $"({CommentCount})" : "")</button>
                     }
                 </div>
                 @if (_panel == Panel.Comments && ShowsCommentsPanel)
@@ -551,7 +559,12 @@
                     var (w, h) = CssSize(pv);
                     <div class="page" id="page-@pv.Number" data-page="@pv.Number" style="width:@Px(w);height:@Px(h)"
                          role="group" aria-label="@($"Page {pv.Number} of {_doc.PageCount}")">
-                        <canvas role="img" aria-label="@($"Page {pv.Number} of {_doc.PageCount}")"></canvas>
+                        @{ string? words = _pageText.GetValueOrDefault(pv.Number); }
+                        <canvas role="img" aria-label="@($"Page {pv.Number} of {_doc.PageCount}")" aria-hidden="@(string.IsNullOrEmpty(words) ? null : "true")"></canvas>
+                        @if (!string.IsNullOrEmpty(words))
+                        {
+                            <div class="visually-hidden page-text">@words</div>
+                        }
                         @if (LinksActive && _linksByPage.TryGetValue(pv.Number, out var pageLinks))
                         {
                             @for (int li = 0; li < pageLinks.Count; li++)
@@ -589,7 +602,7 @@
                                     // The selected callout's anchor: drag it to move the spot the callout points to.
                                     var ap = _doc.Geometry[pv.Number - 1].ToShown(callout.Callout[0], callout.Callout[1]);
                                     <span class="callout-anchor" data-anchor="@callout.Id" role="button" tabindex="0" aria-describedby="handle-help" aria-label="The spot the callout points to"
-                                          title="Drag to move the spot the callout points to" style="left:@Pct(ap.X / pv.Width);top:@Pct(ap.Y / pv.Height)"></span>
+                                          title="Drag to move the spot the callout points to, or click it and then its new place" style="left:@Pct(ap.X / pv.Width);top:@Pct(ap.Y / pv.Height)"></span>
                                 }
                                 @if (selected && CanEditAnnotations && a is var shape && ViewerEditSession.HasVertexHandles(shape))
                                 {
@@ -601,7 +614,7 @@
                                         var vp = sg.ToShown(shape.Vertices[2 * vi], shape.Vertices[2 * vi + 1]);
                                         <span class="vertex-handle" data-vertex="@shape.Id" data-index="@vi" data-closed="@(closed ? "true" : null)"
                                               data-x="@Frac(vp.X / pv.Width)" data-y="@Frac(vp.Y / pv.Height)" role="button" tabindex="0" aria-describedby="handle-help"
-                                              aria-label="@($"Point {vi + 1} of {shape.Vertices.Count / 2}")" title="Drag to move this point"
+                                              aria-label="@($"Point {vi + 1} of {shape.Vertices.Count / 2}")" title="Drag to move this point, or click it and then its new place"
                                               style="left:@Pct(vp.X / pv.Width);top:@Pct(vp.Y / pv.Height)"></span>
                                     }
                                 }
@@ -611,12 +624,12 @@
                                     @for (int ci = 0; ci < 4; ci++)
                                     {
                                         <span class="stamp-handle" data-stamp="@a.Id" data-corner="@ci" data-corners="@sh.Corners" data-degrees="@Frac(sh.Degrees)"
-                                              role="button" tabindex="0" aria-describedby="handle-help" aria-label="@($"Resize the stamp, corner {ci + 1} of 4")" title="Drag to resize the stamp"
+                                              role="button" tabindex="0" aria-describedby="handle-help" aria-label="@($"Resize the stamp, corner {ci + 1} of 4")" title="Drag to resize the stamp, or click it and then its new place"
                                               style="left:@Pct(sh.Shown[ci].X / pv.Width);top:@Pct(sh.Shown[ci].Y / pv.Height)"></span>
                                     }
                                     <span class="stamp-handle turn" data-stamp="@a.Id" data-turn="true" data-corners="@sh.Corners" data-degrees="@Frac(sh.Degrees)"
                                           role="slider" tabindex="0" aria-describedby="handle-help" aria-label="Turn the stamp" aria-valuemin="0" aria-valuemax="359"
-                                          aria-valuenow="@sh.Clockwise" aria-valuetext="@($"{sh.Clockwise} degrees")" title="Drag to turn the stamp"
+                                          aria-valuenow="@sh.Clockwise" aria-valuetext="@($"{sh.Clockwise} degrees")" title="Drag to turn the stamp, or click it and then its new place"
                                           style="left:@Pct(sh.Turn.X / pv.Width);top:@Pct(sh.Turn.Y / pv.Height)"></span>
                                 }
                             }
@@ -684,8 +697,8 @@
                             {
                                 var r = ShownBounds(pv.Number, t.Bounds);
                                 bool over = IsOverlapped(pv.Number, r);
-                                <span class="para-hit@(over ? " overlapped" : "")" data-para="@t.Id"
-                                      title="@(over ? "The edited paragraph now reaches over this paragraph: move one of them" : "Double-click to edit this paragraph")"
+                                <span class="para-hit@(over ? " overlapped" : "")" data-para="@t.Id" role="button" tabindex="0" aria-label="@($"Edit paragraph: {(t.Text.Length > 200 ? t.Text[..200] + "…" : t.Text)}")"
+                                      title="@(over ? "The edited paragraph now reaches over this paragraph: move one of them" : "Double-click, or press Enter, to edit this paragraph")"
                                       style="left:@Pct(r.X / pv.Width);top:@Pct(r.Y / pv.Height);width:@Pct(Math.Max(r.Width, 4) / pv.Width);height:@Pct(Math.Max(r.Height, 4) / pv.Height)"></span>
                             }
                             @foreach (var r in OverlappedImages(pv.Number))
@@ -759,6 +772,8 @@
                     <tr><td><kbd>I</kbd></td><td>Night pages (inverted page colours)</td></tr>
                     <tr><td><kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Y</kbd></td><td>Undo / redo an annotation change</td></tr>
                     <tr><td><kbd>Delete</kbd></td><td>Delete the selected annotation</td></tr>
+                    <tr><td><kbd>Enter</kbd> on the pages, with a tool picked</td><td>Use the tool in the middle of the page in view; mark the current search match</td></tr>
+                    <tr><td>Arrow keys on an annotation or its handle</td><td>Move, resize or turn it (<kbd>Shift</kbd>: larger steps)</td></tr>
                     <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>Save the PDF with its annotations and form data</td></tr>
                     <tr><td><kbd>Esc</kbd></td><td>Close this dialog, clear the selection or the search</td></tr>
                 </tbody>

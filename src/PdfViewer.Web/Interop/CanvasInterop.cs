@@ -40,6 +40,10 @@ internal static partial class CanvasInterop
     [JSImport("focusElement", ModuleName)]
     public static partial void FocusElement(string id, bool select);
 
+    /// <summary>Focuses the selected annotation on its page.</summary>
+    [JSImport("focusSelectedAnnotation", ModuleName)]
+    public static partial void FocusSelectedAnnotation();
+
     [JSImport("readSetting", ModuleName)]
     public static partial string? ReadSetting(string key);
 

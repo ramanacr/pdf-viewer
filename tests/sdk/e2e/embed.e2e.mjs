@@ -416,6 +416,94 @@ test('0.9 handles: a stamp is resized and turned, and points move, with the mous
     });
 });
 
+test('0.9 accessibility: a page\'s text is there for a screen reader, tools work from the keyboard and without dragging', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'FULL_WINDOW', enableAnnotationAPIs: true, enableTextEditing: true, defaultViewMode: 'FIT_PAGE' });
+            window.manager = await viewer.getAnnotationManager();
+        `);
+        const frame = page.locator('iframe').first().contentFrame();
+        const list = () => run(page, 'return (await manager.getAnnotations()).map(a => a.target.selector);');
+        const until = async (read, ok, message) => {
+            const end = Date.now() + 15_000;
+            for (;;) {
+                const s = await read();
+                if (ok(s)) return s;
+                if (Date.now() > end) assert.fail(`${message}: ${JSON.stringify(s)}`);
+                await new Promise(r => setTimeout(r, 100));
+            }
+        };
+        const pages = frame.locator('#pages');
+
+        // The text of the page in view, and the picture of it out of the way.
+        const text = frame.locator('#page-1 .page-text');
+        await text.waitFor({ state: 'attached' });
+        const words = await text.textContent();
+        assert.ok(words.trim().length > 20, 'the page has its text');
+        assert.equal(await frame.locator('#page-1 canvas').getAttribute('aria-hidden'), 'true');
+
+        // A letter is a shortcut on the pages only.
+        await frame.getByRole('button', { name: 'Zoom in' }).focus();
+        await page.keyboard.press('i');
+        await new Promise(r => setTimeout(r, 200));
+        assert.equal(await frame.getByRole('button', { name: 'Night pages' }).getAttribute('aria-pressed'), 'false');
+        await pages.focus();
+        await page.keyboard.press('i');
+        await frame.locator('button[aria-label="Night pages"][aria-pressed="true"]').waitFor();
+        await page.keyboard.press('i');
+
+        // Enter uses a tool; the arrow keys then move what it made.
+        await frame.getByRole('button', { name: 'Draw a rectangle' }).click();
+        await pages.focus();
+        await page.keyboard.press('Enter');
+        const [made] = await until(list, l => l.length === 1, 'Enter draws a rectangle');
+        assert.equal(made.subtype, 'square');
+        await frame.locator('.annot-hit.selected:focus').waitFor();
+        await page.keyboard.press('Shift+ArrowRight');
+        const [moved] = await until(list, l => l[0].boundingBox[0] > made.boundingBox[0] + 2, 'the arrow key moves it');
+
+        // Move without dragging: the button, then a click on the new place.
+        await frame.getByRole('button', { name: 'Move the annotation' }).click();
+        const box = await frame.locator('#page-1').boundingBox();
+        await page.mouse.click(box.x + box.width / 4, box.y + box.height / 4);
+        const centre = b => [(b[0] + b[2]) / 2 / 612, 1 - (b[1] + b[3]) / 2 / 792];
+        const [put] = await until(list, l => l[0].boundingBox[0] < moved.boundingBox[0] - 20, 'the click puts it down');
+        assert.ok(Math.abs(centre(put.boundingBox)[0] - 0.25) < 0.03 && Math.abs(centre(put.boundingBox)[1] - 0.25) < 0.03, JSON.stringify(put.boundingBox));
+
+        // A shape by two clicks.
+        await frame.getByRole('button', { name: 'Draw a line' }).click();
+        await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6);
+        await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.6);
+        await until(list, l => l.length === 2, 'two clicks draw a line');
+
+        // A search match is marked from the keyboard.
+        await page.keyboard.press('Control+f');
+        await page.keyboard.type(/[A-Za-z]{4,}/.exec(words)[0]);
+        await page.keyboard.press('Enter');
+        await frame.locator('.hit.current').first().waitFor({ state: 'attached' });
+        await frame.getByRole('button', { name: 'Highlight text' }).click();
+        await pages.focus();
+        await page.keyboard.press('Enter');
+        await until(list, l => l.some(a => a.subtype === 'highlight'), 'Enter marks the match');
+
+        // A paragraph is edited from the keyboard; the focus is then on the pages again.
+        await frame.getByRole('button', { name: 'Edit text' }).first().click();
+        const paragraph = frame.locator('#page-1 .para-hit[data-para]').first();
+        await paragraph.focus({ timeout: 30_000 });
+        await page.keyboard.press('Enter');
+        await frame.getByRole('button', { name: 'Done' }).waitFor();
+        await page.waitForTimeout(500);
+        await page.keyboard.type('Edited ');
+        await page.keyboard.press('Control+Enter');
+        await page.waitForFunction(() => window.events.some(e => e.type === 'TEXT_EDITED'), null, { timeout: 30_000 });
+        await frame.locator('#pages:focus').waitFor();
+        await until(() => text.textContent().catch(() => ''), t => t.includes('Edited'), 'the text for a screen reader follows the edit');
+        assert.deepEqual(errors, []);
+    });
+});
+
 test('SAVE_API: Ctrl+S in the viewer hands the page the PDF with the changes', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
     await withPage(async page => {
         await run(page, `
