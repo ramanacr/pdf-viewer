@@ -710,6 +710,8 @@ test('0.6 events: viewer life, file preview events, links, bookmarks and annotat
         await frame.locator('.outline-entry', { hasText: 'Costs' }).click();
         await waitFor('events', 'BOOKMARK_ITEM_CLICK');
         await page.waitForFunction(() => window.preview.some(e => e.type === 'CURRENT_ACTIVE_PAGE' && e.data.pageNumber === 3), null, { timeout: 10_000 });
+        // The pages in view follow in the frame after the jump; destroy() before it would end the events.
+        await page.waitForFunction(() => window.preview.some(e => e.type === 'PAGES_IN_VIEW_CHANGE' && e.data.startPage.pageNumber <= 3 && e.data.endPage.pageNumber >= 3), null, { timeout: 10_000 });
         await run(page, `view.destroy();`);
         await waitFor('events', 'PDF_VIEWER_CLOSE');
 
