@@ -70,6 +70,15 @@ jobs:
     - name: Publish
       run: dotnet publish src/PdfViewer.Web/PdfViewer.Web.csproj --configuration Release --output publish/web
 
+    # The viewer for the browsers job below.
+    - name: Upload the viewer for the browser tests
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: viewer-for-tests
+        path: publish/web/wwwroot
+        retention-days: 1
+        include-hidden-files: true
+
     # The embed SDK (docs/sdk) is two plain scripts next to the viewer, with no build step.
     - name: Check the embed SDK scripts
       run: |
@@ -83,7 +92,7 @@ jobs:
         node --input-type=module --check < publish/web/wwwroot/js/text-input.js
         node --test tests/sdk/embed-range.test.mjs tests/sdk/embed-fonts.test.mjs tests/sdk/font-base.test.mjs tests/sdk/pointer-gesture.test.mjs tests/sdk/text-input.test.mjs tests/sdk/engine.test.mjs tests/sdk/protocol.test.mjs
 
-    # The embed SDK end to end, in Chromium: a host page on one origin embeds this published
+    # The embed SDK end to end, in Chromium (the browsers job has Firefox and Safari's engine): a host page on one origin embeds this published
     # viewer from another and drives the public API (tests/sdk/e2e). Playwright is pinned and not
     # committed; its browser comes from the Playwright CDN.
     - name: Test the embed SDK in a browser
@@ -265,8 +274,46 @@ jobs:
       with:
         path: publish/pages
 
-  deploy:
+  # The same browser tests in Firefox and in WebKit, Safari's engine (on macOS, where Playwright's
+  # build is closest to Safari), with pages drawn on the main thread and in the worker.
+  browsers:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: firefox, os: ubuntu-latest, worker: false }
+          - { browser: firefox, os: ubuntu-latest, worker: true }
+          - { browser: webkit, os: macos-latest, worker: false }
+          - { browser: webkit, os: macos-latest, worker: true }
+    name: ${{ matrix.browser }}${{ matrix.worker && ' (worker)' || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        persist-credentials: false
+
+    - name: Download the viewer
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: viewer-for-tests
+        path: publish/wwwroot
+
+    - name: Test the embed SDK
+      shell: bash
+      env:
+        BROWSER: ${{ matrix.browser }}
+        RENDER_IN_WORKER: ${{ matrix.worker }}
+        VIEWER_ROOT: publish/wwwroot
+      run: |
+        npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0
+        npx playwright install --with-deps "$BROWSER"
+        node --test --test-concurrency=1 tests/sdk/e2e/*.e2e.mjs
+
+  deploy:
+    needs: [ build, browsers ]
     # Only from main, and only after the owner switched Pages to GitHub Actions (see the top).
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.WEB_DEMO_PAGES == 'true'
     runs-on: ubuntu-latest

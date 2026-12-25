@@ -6,7 +6,10 @@
 //   dotnet publish src/PdfViewer.Web -c Release -o publish/web
 //   VIEWER_ROOT=publish/web/wwwroot node --test tests/sdk/e2e/*.e2e.mjs
 //
-// Needs the playwright package (and its Chromium). Without VIEWER_ROOT the tests are skipped.
+// BROWSER picks chromium (default), firefox or webkit (Safari's engine). RENDER_IN_WORKER=true opens
+// every view that does not say otherwise with renderInWorker.
+//
+// Needs the playwright package (and the browser). Without VIEWER_ROOT the tests are skipped.
 // The PDFs are written by docs/sdk/examples/sample-pdf.js in the host page, apart from one small
 // encrypted file written for these tests (LOCKED_PDF). No third-party PDF is committed.
 import { test, before, after } from 'node:test';
@@ -23,6 +26,9 @@ const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const viewerRoot = process.env.VIEWER_ROOT ? resolve(process.env.VIEWER_ROOT) : null;
 const skip = !viewerRoot ? 'VIEWER_ROOT is not set (the published viewer\'s wwwroot)'
     : !existsSync(resolve(viewerRoot, 'pdfviewer-embed.js')) ? `no pdfviewer-embed.js in ${viewerRoot}` : false;
+
+const browserName = process.env.BROWSER || 'chromium';
+const renderInWorker = process.env.RENDER_IN_WORKER === 'true';
 
 // The viewer's first start compiles .NET for WebAssembly: allow it time on a slow runner.
 const OPEN_TIMEOUT = 120_000;
@@ -49,7 +55,7 @@ function hostPage() {
   // Every event the page hears, for the tests to read.
   window.events = [];
   window.makeView = (options, listen) => {
-    const view = new PdfViewer.View({ divId: 'viewer', ...options });
+    const view = new PdfViewer.View({ divId: 'viewer', ${renderInWorker ? 'renderInWorker: true, ' : ''}...options });
     view.registerCallback(PdfViewer.View.Enum.CallbackType.EVENT_LISTENER, e => window.events.push(e));
     return view;
   };
@@ -87,8 +93,10 @@ before(async () => {
     hostOrigin = `http://localhost:${hostPort}`;
 
     const require = createRequire(import.meta.url);
-    const { chromium } = require('playwright');
-    browser = await chromium.launch();
+    const type = require('playwright')[browserName];
+    assert.ok(type?.launch, `BROWSER is chromium, firefox or webkit, not ${browserName}`);
+    browser = await type.launch();
+    console.log(`${browserName} ${browser.version()} on ${process.platform}${renderInWorker ? ', pages drawn in the worker' : ''}`);
 });
 
 after(async () => {
