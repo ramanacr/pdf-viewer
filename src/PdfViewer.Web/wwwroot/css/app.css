@@ -312,9 +312,10 @@ button:disabled:hover { background: transparent; border-color: transparent; }
     background: var(--surface); border-right: 1px solid var(--border);
 }
 .sidebar-backdrop { display: none; }
-.tabs { display: flex; border-bottom: 1px solid var(--border); }
+/* Longer names (another language, a count) go to a second row, whole. */
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .tabs button {
-    flex: 1; padding: 8px; border: 0; background: transparent; cursor: pointer;
+    flex: 1 0 auto; padding: 8px 6px; border: 0; background: transparent; cursor: pointer; white-space: nowrap;
     border-bottom: 2px solid transparent; color: var(--muted);
 }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }

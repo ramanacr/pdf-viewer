@@ -1,6 +1,6 @@
 @using PdfViewer.Web.Engine
 @* The document outline as a nested list of buttons; entries without a target in this document are shown as plain text. *@
-<ul class="outline" role="@(Level == 0 ? "tree" : "group")" aria-label="@(Level == 0 ? "Document outline" : null)">
+<ul class="outline" role="@(Level == 0 ? "tree" : "group")" aria-label="@(Level == 0 ? Label : null)">
     @foreach (var item in Items)
     {
         <li role="treeitem" aria-level="@(Level + 1)" aria-expanded="@(item.Children.Count > 0 ? "true" : null)">
@@ -24,6 +24,8 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<ViewerOutlineItem> Items { get; set; } = [];
+    /// <summary>What a screen reader calls the outline.</summary>
+    [Parameter] public string Label { get; set; } = "Document outline";
     [Parameter] public int Level { get; set; }
     [Parameter] public int CurrentPage { get; set; }
     [Parameter] public EventCallback<ViewerOutlineItem> OnSelect { get; set; }

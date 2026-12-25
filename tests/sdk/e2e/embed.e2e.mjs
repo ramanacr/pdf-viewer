@@ -1100,6 +1100,40 @@ test('0.8 headless engine: a large file on another origin is read by ranges in t
     }
 });
 
+test('0.9 locale: the viewer speaks the reader\'s language, and English when it does not have it', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        const read = [];
+        page.on('request', r => { if (r.url().includes('/locale/')) read.push(new URL(r.url()).pathname); });
+        const frame = page.frameLocator('#viewer iframe');
+        const open = locale => run(page, `
+            window.view = makeView({ locale: ${JSON.stringify(locale)} });
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() }, metaData: { fileName: 'a.pdf' } }, { embedMode: 'FULL_WINDOW' });
+        `);
+        const lang = () => frame.locator('html').getAttribute('lang');
+
+        await open('de-AT');
+        await frame.getByRole('button', { name: 'Nächste Seite', exact: true }).first().waitFor();
+        assert.equal(await lang(), 'de');
+        assert.deepEqual(read, ['/locale/de.json']);
+        await frame.getByRole('button', { name: 'Notiz hinzufügen' }).click();
+        await frame.getByText('Klicken Sie, wo die Notiz stehen soll.').first().waitFor({ state: 'attached' });
+
+        await open('ja');
+        await frame.getByRole('button', { name: '次のページ', exact: true }).first().waitFor();
+        assert.equal(await lang(), 'ja');
+
+        // A language the viewer does not have, and English: English, with nothing read for it.
+        read.length = 0;
+        for (const locale of ['xx-YY', 'en-GB']) {
+            await open(locale);
+            await frame.getByRole('button', { name: 'Next page', exact: true }).first().waitFor();
+            assert.equal(await lang(), 'en');
+        }
+        assert.deepEqual(read, []);
+        assert.deepEqual(errors, []);
+    });
+});
+
 test('Enter works in the find box and in the password dialog of the sandboxed viewer', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
     await withPage(async (page, errors) => {
         const messages = [];

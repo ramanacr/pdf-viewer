@@ -52,7 +52,7 @@ public sealed partial class Viewer
         if (_session is not { } session || session.IsSaving) return false;
         try
         {
-            _status = "Saving…";
+            _status = T("Saving…");
             StateHasChanged();
             await PrepareFontsAsync(session);
             // Another document was opened (or this one closed), or another save began, meanwhile.
@@ -102,15 +102,15 @@ public sealed partial class Viewer
     /// <summary>The document could not be handed to the host page: nothing was saved, and the reader is told.</summary>
     private void NotPosted(Exception ex)
     {
-        _status = "Not saved";
-        _error = $"The file was not saved: it could not be sent to the page ({ex.GetType().Name}).";
+        _status = T("Not saved");
+        _error = T("The file was not saved: it could not be sent to the page ({0}).", ex.GetType().Name);
     }
 
     /// <summary>The latest edits are not in the document's bytes: nothing is posted, and the reader is told.</summary>
     private void NotSaved()
     {
-        _status = "Not saved";
-        _error = "The file was not saved: the latest changes could not be written into the document.";
+        _status = T("Not saved");
+        _error = T("The file was not saved: the latest changes could not be written into the document.");
     }
 
     private async Task SaveSlowAsync(ViewerEditSession session, int saveId)
@@ -118,7 +118,7 @@ public sealed partial class Viewer
         await Task.Delay(SaveSlowMs);
         if (_session == session && session.IsSaving && session.PendingSave == saveId)
         {
-            _status = "Still saving… (the page has not answered yet)";
+            _status = T("Still saving… (the page has not answered yet)");
             StateHasChanged();
         }
     }
@@ -132,11 +132,11 @@ public sealed partial class Viewer
             {
                 _textDirty = false;
                 if (call.SavedFileName is { } name) _fileName = name;
-                _status = IsDirty ? "Saved (newer changes are not saved yet)" : "Saved";
+                _status = IsDirty ? T("Saved (newer changes are not saved yet)") : T("Saved");
             }
             else
             {
-                _status = "The file was not saved.";
+                _status = T("The file was not saved.");
             }
         }
         return EmbedProtocol.Ok(call.RequestId, null);
@@ -186,7 +186,7 @@ public sealed partial class Viewer
         if (_doc == null) return;
         CanvasInterop.DownloadBytes(_doc.Bytes, DownloadName);
         _textDirty = false;
-        _status = $"Saved {DownloadName}";
+        _status = T("Saved {0}", DownloadName);
         Emit(EmbedEvents.DocumentDownload, w => w.WriteString("fileName", DownloadName));
     }
 }

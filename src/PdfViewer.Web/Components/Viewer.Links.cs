@@ -65,11 +65,15 @@ public sealed partial class Viewer
     /// <summary>Links are followed with the select tool only; the drawing tools keep their clicks.</summary>
     private bool LinksActive => _tool == Tool.Select && _editingId == null && !_textMode;
 
-    private static string LinkLabel(ViewerLink link) => link.Target.Kind switch
+    /// <summary>Where a link goes, in the reader's language ("Page 3").</summary>
+    private string Describe(PdfLinkTarget target) =>
+        target.Kind == PdfLinkTargetKind.Page ? T("Page {0}", target.PageIndex + 1) : T(target.Description);
+
+    private string LinkLabel(ViewerLink link) => link.Target.Kind switch
     {
-        PdfLinkTargetKind.WebUri or PdfLinkTargetKind.BlockedUri => $"Link: {link.Target.Uri}",
-        _ when link.Target.IsInternal => $"Link: {link.Description}",
-        _ => "Link outside the document",
+        PdfLinkTargetKind.WebUri or PdfLinkTargetKind.BlockedUri => T("Link: {0}", link.Target.Uri),
+        _ when link.Target.IsInternal => T("Link: {0}", Describe(link.Target)),
+        _ => T("Link outside the document"),
     };
 
     /// <summary>viewer.js: a click (not a drag) or Enter on the link with this place in the page's list.</summary>
@@ -94,20 +98,20 @@ public sealed partial class Viewer
                 break;
             case PdfLinkTargetKind.BlockedUri:
             case PdfLinkTargetKind.WebUri:
-                _status = $"This link was not opened (only web and email links open): {target.Uri}";
+                _status = T("This link was not opened (only web and email links open): {0}", target.Uri);
                 break;
             case PdfLinkTargetKind.None:
-                _status = target.Description;
+                _status = Describe(target);
                 break;
             default:
                 if (target.IsInternal && ViewerLinks.Destination(target, _currentPage, _doc!.Geometry) is { } location)
                 {
                     JumpTo(location);
-                    if (target.Kind == PdfLinkTargetKind.Page) _status = target.Description;
+                    if (target.Kind == PdfLinkTargetKind.Page) _status = Describe(target);
                 }
                 else
                 {
-                    _status = target.Description; // outside the document: not followed
+                    _status = Describe(target); // outside the document: not followed
                 }
                 break;
         }
@@ -180,13 +184,13 @@ public sealed partial class Viewer
         _dialog = Dialog.None;
         // The dialog showed _linkUri (a normalized absolute URI): exactly that string opens.
         if (uri == null || !PdfLinkTargets.TryGetWebUri(uri, out var safe) || safe.AbsoluteUri != uri) return;
-        _status = CanvasInterop.OpenExternal(uri) ? $"Opened {_linkHost}." : "The link could not be opened.";
+        _status = CanvasInterop.OpenExternal(uri) ? T("Opened {0}.", _linkHost) : T("The link could not be opened.");
     }
 
     private void CancelPendingLink()
     {
         _linkUri = null;
         _dialog = Dialog.None;
-        _status = "The link was not opened.";
+        _status = T("The link was not opened.");
     }
 }

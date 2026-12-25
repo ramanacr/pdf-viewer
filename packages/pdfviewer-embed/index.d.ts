@@ -120,7 +120,7 @@ export interface OpenTrace {
 export interface ViewOptions {
     /** The id of the element that holds the viewer. */
     divId: string;
-    /** Accepted; the viewer is in English only for now. Default 'en-US'. */
+    /** The language of the viewer's text: 'en', 'de', 'es', 'fr', 'ja' or 'pt', with or without a region ('de-AT'); English for any other. Default 'en-US'. */
     locale?: string;
     /** Where the viewer files are. Default: the folder of the SDK script (from npm: the project's site). */
     baseUrl?: string | URL;

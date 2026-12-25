@@ -263,6 +263,20 @@ export function focusElement(id, select) {
     if (select && el.select) el.select();
 }
 
+/** The viewer's text in another language (wwwroot/locale), from the viewer's own origin; null when it cannot be read. */
+export async function readLocale(language) {
+    try {
+        const response = await fetch(new URL(`../locale/${encodeURIComponent(language)}.json?v=1`, import.meta.url), { signal: AbortSignal.timeout(10000) });
+        return response.ok ? await response.text() : null;
+    } catch {
+        return null;
+    }
+}
+
+export function setLanguage(language) {
+    document.documentElement.lang = language;
+}
+
 /** Per-viewer conveniences only (theme, sidebar); the viewer works the same without storage. */
 export function readSetting(key) {
     try { return localStorage.getItem('pdfviewer.' + key); } catch { return null; }

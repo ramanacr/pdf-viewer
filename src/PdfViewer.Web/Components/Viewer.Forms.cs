@@ -30,7 +30,7 @@ public sealed partial class Viewer
         }
         else if (refusal != null)
         {
-            _status = refusal;
+            _status = T(refusal);
             StateHasChanged();
         }
     }

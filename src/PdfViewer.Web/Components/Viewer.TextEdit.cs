@@ -68,13 +68,13 @@ public sealed partial class Viewer
             if (!await CommitTextEditAsync()) return; // the edit stays open with its text
             _textMode = false;
             TextEditInterop.SetTextMode(false);
-            _status = "Edit Text off";
+            _status = T("Edit Text off");
             return;
         }
         if (_doc is not { } doc) return;
         if (!CanEditText)
         {
-            _error = doc.TextEditRestriction ?? "The text of this document cannot be edited here.";
+            _error = T(doc.TextEditRestriction ?? "The text of this document cannot be edited here.");
             return;
         }
         _textMode = true;
@@ -84,7 +84,7 @@ public sealed partial class Viewer
         ClearSelection();
         await EnsureTextModuleAsync();
         TextEditInterop.SetTextMode(true);
-        _status = "Edit Text: double-click (or double-tap) a paragraph to edit it.";
+        _status = T("Edit Text: double-click (or double-tap) a paragraph to edit it.");
         StateHasChanged();
         var fonts = await (_editFonts ??= LoadEditFontsAsync());
         if (_doc != doc) return;
@@ -95,8 +95,8 @@ public sealed partial class Viewer
     private async Task EnsureTextModuleAsync()
     {
         if (_textModule != null) return;
-        _textModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/text-edit.js?v=3");
-        await _textModule.InvokeVoidAsync("initTextEdit", _self, "pages");
+        _textModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/text-edit.js?v=4");
+        await _textModule.InvokeVoidAsync("initTextEdit", _self, "pages", T("Paragraph text"));
     }
 
     /// <summary>
@@ -164,7 +164,7 @@ public sealed partial class Viewer
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or IOException or PdfEngine.Exceptions.PdfException)
         {
             // Type names only, never document content.
-            _status = $"Page {page}'s text cannot be edited ({ex.GetType().Name}).";
+            _status = T("The text of page {0} cannot be edited ({1}).", page, ex.GetType().Name);
             if (_paragraphsRevision == revision) _paragraphs[page] = new PdfEditablePage(page, [], []);
         }
         finally
@@ -284,7 +284,7 @@ public sealed partial class Viewer
         var edit = new ViewerTextEdit(doc, read, paragraph.Id);
         edit.Changed += () => OnTextEditChanged(edit);
         _textEdit = edit;
-        _status = "Editing text: Enter for a new paragraph, Shift+Enter for a line break. Ctrl+Enter or a click elsewhere keeps the change, Esc drops it.";
+        _status = T("Editing text: Enter for a new paragraph, Shift+Enter for a line break. Ctrl+Enter or a click elsewhere keeps the change, Esc drops it.");
         if (OperatingSystem.IsBrowser()) TextEditInterop.FocusTextSink();
         await edit.WhenLaidOutAsync();
         if (_textEdit != edit) return;
@@ -478,7 +478,7 @@ public sealed partial class Viewer
         if (_textCommitting) return false;
         _textCommitting = true;
         _liveCts?.Cancel();
-        _status = "Writing the text edit…";
+        _status = T("Writing the text edit…");
         StateHasChanged();
         try
         {
@@ -492,21 +492,21 @@ public sealed partial class Viewer
                 EmitTextEdited("edit", edit.PageNumber);
                 // What it reaches over stays outlined (those paragraphs and images are where they were).
                 _overlapNotes = (edit.PageNumber, overlapped);
-                _status = written.Warnings.Count > 0 ? "Text edited; some characters have no font."
-                    : overlapped.Count > 0 ? "Text edited. It now reaches over the text or image outlined in orange: move one of them."
-                    : "Text edited";
+                _status = written.Warnings.Count > 0 ? T("Text edited; some characters have no font.")
+                    : overlapped.Count > 0 ? T("Text edited. It now reaches over the text or image outlined in orange: move one of them.")
+                    : T("Text edited");
                 OnTextWritten(doc);
             }
             else
             {
-                _status = "Nothing changed";
+                _status = T("Nothing changed");
             }
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or IOException or PdfEngine.Exceptions.PdfException)
         {
             // The edit stays open with its text. Type names and the engine's reason, never document content.
-            _error = $"The text edit could not be written: {ex.Message}";
+            _error = T("The text edit could not be written: {0}", T(ex.Message));
             return false;
         }
         finally
@@ -522,7 +522,7 @@ public sealed partial class Viewer
     {
         if (_textEdit == null) return;
         EndTextEdit();
-        _status = "Text edit dropped";
+        _status = T("Text edit dropped");
         StateHasChanged();
     }
 
@@ -566,7 +566,7 @@ public sealed partial class Viewer
         _textDirty = true;
         EmitTextEdited(redo ? "redo" : "undo", null);
         _overlapNotes = (0, []);
-        _status = redo ? "Text edit made again" : "Text edit undone";
+        _status = redo ? T("Text edit made again") : T("Text edit undone");
         OnTextWritten(doc);
         StateHasChanged();
     }

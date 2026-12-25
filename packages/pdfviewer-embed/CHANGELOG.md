@@ -12,6 +12,10 @@ which side they are on.
 ## Unreleased
 
 ### Added
+- SDK and viewer: `locale` takes effect. The viewer's text is in German, Spanish, French, Japanese or
+  Portuguese for `de`, `es`, `fr`, `ja` and `pt` (with any region), else in English. It needs this
+  SDK and a viewer of the same version for the text shown before the document arrives; the rest works
+  with an older SDK too.
 - Viewer: handles to resize and turn the selected stamp.
 - Viewer: annotations and their handles take the focus and move with the arrow keys; `Enter` on the
   pages uses the tool picked; a click on a handle, then on its new place, moves it without dragging,

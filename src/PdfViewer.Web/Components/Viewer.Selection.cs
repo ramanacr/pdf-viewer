@@ -85,7 +85,7 @@ public sealed partial class Viewer
     {
         if (_selection is not { IsEmpty: false } s || _doc is not { CanCopy: true }) return;
         string text = s.Text;
-        _status = $"Copied {text.Length} {(text.Length == 1 ? "character" : "characters")}";
+        _status = Count(text.Length, "Copied {0} character", "Copied {0} characters");
         Emit(EmbedEvents.TextCopy, w => w.WriteString("copiedText", text));
         StateHasChanged();
     }
@@ -114,7 +114,7 @@ public sealed partial class Viewer
         _selectionBands = has ? _selection!.Bands : [];
         bool canCopy = _doc?.CanCopy == true;
         CanvasInterop.SetSelectionText(has && canCopy ? _selection!.Text : null);
-        if (has && !canCopy) _status = "This document does not allow copying its text.";
+        if (has && !canCopy) _status = T("This document does not allow copying its text.");
         StateHasChanged();
     }
 
