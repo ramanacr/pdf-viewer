@@ -571,16 +571,19 @@ With `showAnnotationTools` (full window and light box), a second toolbar shows t
 | Tool | How |
 | --- | --- |
 | Select | Select text (drag), or click an annotation to select it; drag it to move it; `Delete` deletes it. Click a selected note, text box or callout to edit its text. A selected callout shows a round handle at the spot it points to: drag it to move that spot. |
-| Highlight, underline, strike-through | Drag over text. With text already selected, the button marks it at once. |
+| Highlight, underline, strike-through | Drag over text. With text already selected, the button marks it at once. `Enter` on the pages marks the current search match. |
 | Note | Click where the note goes, then type the comment. |
 | Text box (free text) | Click, or drag a box, then type. An empty new text box is not kept. |
 | Callout | Click the spot the callout points to, then click or drag where its text box goes, then type. `Esc` drops the first click. The line has an open arrow at that spot and a knee next to the box, as Acrobat draws one. Drag the box to move it: the spot stays, and the line meets the box again. An empty new callout is not kept. |
 | Pen (ink) | Draw with the mouse or a pen. Each stroke is one annotation. |
-| Rectangle, ellipse | Drag the shape. |
-| Line, arrow | Drag from the start to the end. The arrow has an open arrowhead at its end. |
+| Rectangle, ellipse | Drag the shape, or click two opposite corners. |
+| Line, arrow | Drag from the start to the end, or click both. The arrow has an open arrowhead at its end. |
 | Polygon, connected lines | Click each point. Double-click or press `Enter` to end; `Esc` cancels. |
-| Stamp | Pick a stamp (Approved, Draft, Confidential and the other standard ones) and click where it goes. On a turned page (`/Rotate`), the stamp reads upright as the page is shown. |
+| Stamp | Pick a stamp (Approved, Draft, Confidential and the other standard ones) and click where it goes. On a turned page (`/Rotate`), the stamp reads upright as the page is shown. A selected stamp has a handle at each corner, which resizes it in its own shape, and a round one that turns it (it finds every 15 degrees). |
 | Custom stamp | In the stamp list, **Custom stamp…** opens a dialog: choose a PNG or JPEG picture or a PDF (for a PDF, choose the page; a small preview shows it), then **Place stamp**, then click where it goes (2 inches across its longer side) or drag its box (it keeps its shape). The file is read in the browser and never uploaded. Tick **Keep it in this browser's stamp library** to find it in the stamp list again; the dialog lists the saved stamps with a delete button. An embedded viewer has no library: its origin is shared by every host page, so it keeps nothing in the browser. |
+
+Every handle and annotation also works without dragging and without a mouse: see
+[accessibility](#accessibility).
 
 The colour buttons set the colour of the next annotation, or change the selected one (a stamp
 keeps the colour of its kind).
@@ -1130,6 +1133,29 @@ Safari. Every change to the viewer is tested in Chromium, Firefox and WebKit (Sa
 all three on Linux. Firefox and WebKit are tested with pages drawn on the main thread and in a
 worker. Safari itself, on a Mac, an iPhone or an iPad, is not tested yet.
 
+## Accessibility
+
+The viewer was reviewed against WCAG 2.2, levels A and AA, in December 2026: with axe-core in the
+light and dark themes and on a phone-sized screen, and by hand with the keyboard. It was not yet
+tried with a screen reader by a person who uses one, and this is not a certificate of conformance.
+
+- **Reading:** the text of the pages in view is given to screen readers, line by line, in the
+  order the engine reads it. A scanned page has no text, and is announced by its number only.
+- **Keyboard:** everything but freehand drawing and selecting part of a text works with the keys.
+  Pick a tool, move to the pages with `Tab`, and press `Enter`: the tool is used in the middle of
+  the page in view, and the new annotation has the focus. A highlight, underline or
+  strike-through marks the selected text (`Ctrl`+`A`), else the current search match.
+- **Annotations and handles:** `Tab` reaches each annotation; `Enter` selects it, and its handles
+  come next. The arrow keys move the annotation, a point of a line or polygon, or the spot of a
+  callout; at a stamp's corner Right and Up make it larger; at its round handle Right and Down
+  turn it clockwise. `Shift` takes steps ten times as large. The steps of one go are one undo step;
+  `Esc` gives them up.
+- **Without dragging:** click a handle, then its new place. **Move the annotation** in the toolbar
+  does the same for the whole annotation. Shapes and lines take two clicks.
+- **One-letter shortcuts** (`N`, `J`, `I` and the like) work only while the pages have the focus.
+- **Limits:** the headings, lists, tables and alternative texts of a tagged PDF are not given to
+  screen readers, only the text; the language of the document is not announced.
+
 ## Limits
 
 | | |
@@ -1139,8 +1165,8 @@ worker. Safari itself, on a Mac, an iPhone or an iPad, is not tested yet.
 | Pages | Drawn one at a time on the main thread, in strips; a heavy page's interpretation still blocks the viewer for a moment (see [responsiveness](#responsiveness)). |
 | Loading | By ranges when the server allows it (see [large files](#large-files)); otherwise the whole file is read before the first page shows. While a ranged file loads, calls that need all of it wait. |
 | Selection | One page at a time; dragging does not scroll. |
-| Annotations | The types above (callouts and custom stamps too), replies and review statuses; no carets or file attachments yet; stamps have no handle to resize or turn them in the viewer (the API resizes a custom stamp). The points of a line or polygon have handles for the mouse, a pen and a finger, not the keyboard. Each change writes the document again from the file as opened: on a very large file a change takes a moment. Undo: 100 steps, annotations only (form fields have the browser's own undo while typing). |
-| Forms | AcroForm only (no XFA); no document JavaScript, so custom scripts do nothing; free text and stamps embed the bundled Liberation Sans. No API to set form values from the host page yet. Simplified field notation nested deeper than 64 levels is not calculated. |
+| Annotations | The types above (callouts and custom stamps too), replies and review statuses; no carets or file attachments yet; the API resizes a custom stamp but does not turn stamps. Each change writes the document again from the file as opened: on a very large file a change takes a moment. Undo: 100 steps, annotations only (form fields have the browser's own undo while typing). |
+| Forms | AcroForm only (no XFA); no document JavaScript, so custom scripts do nothing; free text and stamps embed the bundled Liberation Sans. Simplified field notation nested deeper than 64 levels is not calculated. |
 | Language | The viewer is in English. |
 
 ## Responsiveness
@@ -1387,12 +1413,12 @@ Names as Adobe documents them; undocumented ones are left out.
   `textItems`, `searchPage`, `search`, and URLs read by ranges).
 
 ### 0.9: before 1.0
-- The browser tests on Firefox and Safari as well as Chromium.
+- The browser tests on Firefox and on WebKit, Safari's engine, as well as Chromium (done).
 - Pages drawn in a worker by default, once that is checked in Safari and on phones.
 - An accessibility review against WCAG 2.2 AA, and keyboard handles for the points of lines and
-  polygons.
+  polygons (done: see [accessibility](#accessibility)).
 - `locale` takes effect: the viewer's text in more languages than English.
-- Handles to resize and turn stamps.
+- Handles to resize and turn stamps (done).
 
 ### 1.0
 - The API is stable: from 1.0 on, a change that breaks working code waits for 2.0, and what is

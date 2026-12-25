@@ -10,8 +10,8 @@ builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
 // The page's own scripts: canvas drawing, file reading, keyboard and scroll observation. Nothing else is loaded.
-await JSHost.ImportAsync(PdfViewer.Web.Interop.CanvasInterop.ModuleName, "../js/viewer.js?v=12");
+await JSHost.ImportAsync(PdfViewer.Web.Interop.CanvasInterop.ModuleName, "../js/viewer.js?v=13");
 // Edit Text: the keyboard, pointer and drawing of a paragraph edited on the page.
-await JSHost.ImportAsync(PdfViewer.Web.Interop.TextEditInterop.ModuleName, "../js/text-edit.js?v=2");
+await JSHost.ImportAsync(PdfViewer.Web.Interop.TextEditInterop.ModuleName, "../js/text-edit.js?v=3");
 
 await builder.Build().RunAsync();

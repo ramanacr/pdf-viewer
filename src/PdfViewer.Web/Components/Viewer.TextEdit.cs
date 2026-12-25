@@ -95,7 +95,7 @@ public sealed partial class Viewer
     private async Task EnsureTextModuleAsync()
     {
         if (_textModule != null) return;
-        _textModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/text-edit.js?v=2");
+        _textModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/text-edit.js?v=3");
         await _textModule.InvokeVoidAsync("initTextEdit", _self, "pages");
     }
 
@@ -548,6 +548,7 @@ public sealed partial class Viewer
         _failed.Clear();
         _thumbsDrawn.Clear();
         _paragraphs.Clear();
+        ForgetSelection();   // the text as it was: selections, and what a screen reader reads
         _ = PumpAsync();
         _ = LoadParagraphsAsync();
     }

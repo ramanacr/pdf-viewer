@@ -498,6 +498,8 @@ public sealed partial class Viewer
         _editingId = null;
         if (Change(s => s.Delete(a.Id))) _status = "Annotation deleted";
         _selectedId = null;
+        // The focus was on the annotation or one of its handles: keep it with the pages, not lost.
+        CanvasInterop.FocusElement("pages", select: false);
     }
 
     // ---------------------------------------------------------------- the pages (from viewer.js)
@@ -571,6 +573,67 @@ public sealed partial class Viewer
         StateHasChanged();
     }
 
+    private async Task PickUpAsync(string id)
+    {
+        if (_module == null || !CanEditAnnotations) return;
+        SetTool(Tool.Select);
+        Select(id, user: true);
+        _status = "Click the new place, or press Esc";
+        await _module.InvokeVoidAsync("pickUpAnnotation", id);
+    }
+
+    /// <summary>
+    /// Enter on the pages with a tool picked (viewer.js): the tool is used around (x, y), fractions of
+    /// the shown page, at a common size, and what it made is selected with the focus on it, so that
+    /// the arrow keys move it. A text markup tool marks the selected text, else the current search match.
+    /// </summary>
+    [JSInvokable]
+    public async Task OnToolKey(int page, double x, double y)
+    {
+        if (!CanEditAnnotations || PageFrame(page) is not (_, var width, var height) || !double.IsFinite(x) || !double.IsFinite(y)) return;
+        if (IsMarkupTool(_tool))
+        {
+            await MarkByKeyAsync();
+            return;
+        }
+        double dx = 60 / width, dy = 40 / height;
+        double[]? points = _tool switch
+        {
+            Tool.Note or Tool.Stamp or Tool.CustomStamp or Tool.FreeText => [x, y],
+            Tool.Callout => [x - 2 * dx, y + 2 * dy, x, y, x, y],
+            Tool.Square or Tool.Circle => [x - dx, y - dy, x + dx, y + dy],
+            Tool.Line or Tool.Arrow => [x - dx, y, x + dx, y],
+            Tool.Polygon or Tool.PolyLine => [x - dx, y + dy, x, y - dy, x + dx, y + dy],
+            _ => null,   // a freehand drawing is the path of a hand
+        };
+        if (points == null || _session is not { } session) return;
+        var had = session.Store.Current.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        OnToolStroke(ToolNames[(int)_tool], page, points);
+        if (_editingId != null || session.Store.Current.FirstOrDefault(a => !had.Contains(a.Id)) is not { } made) return;
+        SetTool(Tool.Select);
+        Select(made.Id, user: true);
+        _focusSelected = true;
+        StateHasChanged();
+    }
+
+    private bool _focusSelected;
+
+    private async Task MarkByKeyAsync()
+    {
+        if (_selection is not { IsEmpty: false })
+        {
+            if (!_textSelectionEnabled || _currentHit < 0 || _currentHit >= _hits.Count || _hits[_currentHit] is not { Rects.Count: > 0 } hit) return;
+            var doc = _doc;
+            if (await LayoutAsync(hit.Page) is not { } layout || _doc != doc) return;
+            var (from, to) = (hit.Rects[0], hit.Rects[^1]);
+            _selection = new ViewerTextSelection(hit.Page, layout);
+            _selection.SelectBetween(new ViewerPoint(from.X, from.Y + from.Height / 2), new ViewerPoint(to.X + to.Width, to.Y + to.Height / 2));
+            UpdateSelection();
+        }
+        OnSelectEnd();
+        StateHasChanged();
+    }
+
     /// <summary>The mouse button was released after a text selection: with a markup tool, the selection is marked.</summary>
     [JSInvokable]
     public void OnSelectEnd()
@@ -631,6 +694,58 @@ public sealed partial class Viewer
             || PageFrame(a.Page) is not (_, var width, var height)) return;
         Change(s => s.MoveVertex(id, index, new ViewerPoint(Math.Clamp(x, 0, 1) * width, Math.Clamp(y, 0, 1) * height)));
         StateHasChanged();
+    }
+
+    /// <summary>The reader dragged (or moved with the arrow keys) a corner of a stamp: resized as a whole, one undo step.</summary>
+    [JSInvokable]
+    public void OnStampResize(string id, int corner, double factor)
+    {
+        if (!CanEditAnnotations || _session?.Store.Find(id) is not { Kind: ViewerAnnotationKind.Stamp }) return;
+        Change(s => s.ResizeStamp(id, corner, factor));
+        StateHasChanged();
+    }
+
+    /// <summary>The reader turned a stamp to <paramref name="degrees"/> (counter-clockwise in the page's own coordinates): one undo step.</summary>
+    [JSInvokable]
+    public void OnStampTurn(string id, double degrees)
+    {
+        if (!CanEditAnnotations || _session?.Store.Find(id) is not { Kind: ViewerAnnotationKind.Stamp }) return;
+        Change(s => s.TurnStamp(id, degrees));
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// A stamp's handles on the shown page: its corners (points, and as fractions for viewer.js), the
+    /// place of the turn handle beyond its top edge (its bottom edge near the top of the page), its
+    /// turn, and that turn as the reader sees it, clockwise from upright.
+    /// </summary>
+    private sealed record StampHandles(IReadOnlyList<ViewerPoint> Shown, string Corners, ViewerPoint Turn, double Degrees, int Clockwise);
+
+    private StampHandles? StampHandlesOf(ViewerAnnotation a, ViewerPage page)
+    {
+        if (ViewerEditSession.StampFrame(a) is not var (_, _, degrees) || PageFrame(a.Page) is not (var g, _, _)) return null;
+        var shown = ViewerEditSession.StampCorners(a).Select(p => g.ToShown(p.X, p.Y)).Select(p => new ViewerPoint(p.X, p.Y)).ToList();
+        if (shown.Count != 4) return null;
+        double cx = shown.Average(p => p.X), cy = shown.Average(p => p.Y);
+        ViewerPoint Beyond(int i, int j)
+        {
+            double mx = (shown[i].X + shown[j].X) / 2, my = (shown[i].Y + shown[j].Y) / 2;
+            double length = Math.Max(1e-6, Math.Sqrt((mx - cx) * (mx - cx) + (my - cy) * (my - cy))), away = 28 / (_zoom * CssPerPoint);
+            return new ViewerPoint(mx + (mx - cx) / length * away, my + (my - cy) / length * away);
+        }
+        bool OnPage(ViewerPoint p) => p.X >= 0 && p.Y >= 0 && p.X <= page.Width && p.Y <= page.Height;
+        var turn = Beyond(0, 1);
+        if (!OnPage(turn)) turn = Beyond(2, 3);
+        turn = new ViewerPoint(Math.Clamp(turn.X, 0, page.Width), Math.Clamp(turn.Y, 0, page.Height));
+        int clockwise = ((int)Math.Round(g.Rotation - degrees) % 360 + 360) % 360;
+        return new StampHandles(shown, string.Join(',', shown.SelectMany(p => new[] { Frac(p.X / page.Width), Frac(p.Y / page.Height) })), turn, degrees, clockwise);
+    }
+
+    /// <summary>What a screen reader says for an annotation on the page.</summary>
+    private static string AnnotationName(ViewerAnnotation a)
+    {
+        string label = ViewerEditSession.Label(a);
+        return a.Contents.Length == 0 ? label : $"{label}: {(a.Contents.Length > 200 ? a.Contents[..200] + "…" : a.Contents)}";
     }
 
     private void Select(string id, bool user)

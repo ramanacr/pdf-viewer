@@ -342,7 +342,7 @@ button:disabled:hover { background: transparent; border-color: transparent; }
 .result.current { background: var(--accent-soft); }
 .result-page { display: block; font-size: 11.5px; color: var(--muted); }
 .result-text { font-size: 13px; overflow-wrap: anywhere; }
-.result mark { background: var(--hit); color: inherit; border-radius: 2px; padding: 0 1px; }
+.result mark { background: #ffe08a; color: #1b2330; border-radius: 2px; padding: 0 1px; }
 
 /* ------------------------------------------------------------ welcome */
 
@@ -499,6 +499,16 @@ kbd {
 }
 .callout-anchor { cursor: grab; touch-action: none; z-index: 2; }
 .callout-anchor::after { content: ""; position: absolute; inset: -8px; } /* a larger target than it looks */
+/* A selected stamp's corners (resize) and the handle that turns it (viewer.js). */
+.stamp-handle {
+    position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box; z-index: 2;
+    background: var(--surface, #fff); border: 2px solid var(--accent); cursor: nwse-resize; touch-action: none;
+}
+.stamp-handle[data-corner="1"], .stamp-handle[data-corner="3"] { cursor: nesw-resize; }
+.stamp-handle.turn { border-radius: 50%; cursor: grab; }
+.stamp-handle::after { content: ""; position: absolute; inset: -7px; }
+.annot-hit:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.stamp-handle:focus-visible, .vertex-handle:focus-visible, .callout-anchor:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* A selected line's, polygon's or polyline's points: drag one to move only that point (viewer.js). */
 .vertex-handle { width: 12px; height: 12px; margin: -6px 0 0 -6px; cursor: move; touch-action: none; z-index: 2; }
 .vertex-handle::after { content: ""; position: absolute; inset: -7px; }
@@ -516,7 +526,7 @@ kbd {
     content: ""; position: absolute; left: 50%; top: 50%;
     width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
 }
-.pages[data-input="touch"] .callout-anchor::after, .pages[data-input="touch"] .vertex-handle::after { inset: -16px; }
+.pages[data-input="touch"] .callout-anchor::after, .pages[data-input="touch"] .vertex-handle::after, .pages[data-input="touch"] .stamp-handle::after { inset: -16px; }
 .draw-preview { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .draw-preview * { fill: none; stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-dasharray: 4 3; }
 .draw-preview polyline { stroke-dasharray: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -599,7 +609,7 @@ textarea.form-field { resize: none; overflow: hidden; }
         width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
     }
     .callout-anchor::after { inset: -15px; }
-    .vertex-handle::after { inset: -16px; }
+    .vertex-handle::after, .stamp-handle::after { inset: -16px; }
 }
 
 /* ------------------------------------------------------------ phone toolbar */
@@ -649,7 +659,7 @@ textarea.form-field { resize: none; overflow: hidden; }
    drawn on a layer of its page, a blinking caret, and paragraphs or images it now reaches over. */
 .pages[data-text-mode="true"] .page { cursor: default; touch-action: manipulation; }
 .para-hit { position: absolute; border-radius: 2px; cursor: text; outline: 1px dashed transparent; outline-offset: 2px; }
-.para-hit:hover { outline-color: var(--accent); }
+.para-hit:hover, .para-hit:focus-visible { outline-color: var(--accent); }
 .para-hit.overlapped { outline: 2px solid var(--warn); z-index: 3; }
 .para-hit.image { pointer-events: none; }
 .text-edit-area { position: absolute; cursor: text; z-index: 3; outline: 1px dashed var(--accent); outline-offset: 0; }

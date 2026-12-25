@@ -118,8 +118,42 @@ public sealed partial class Viewer
         StateHasChanged();
     }
 
+    // ------------------------------------------------------------ the pages' text for a screen reader
+
+    /// <summary>
+    /// The text of the pages in view, line by line, for a screen reader: a page is a picture otherwise
+    /// (Viewer.razor puts it beside the canvas, not visible). Empty for a page without text. Read once
+    /// the pages in view are drawn. It is given whether or not the document allows copying, as a PDF
+    /// may not withhold its text from assistive technology (ISO 32000-2, table 22).
+    /// </summary>
+    private readonly Dictionary<int, string> _pageText = new();
+
+    private int NextPageText()
+    {
+        foreach (int gone in _pageText.Keys.Where(p => !_visible.Contains(p)).ToList()) _pageText.Remove(gone);
+        return _visible.Where(p => !_pageText.ContainsKey(p)).DefaultIfEmpty(0).Min();
+    }
+
+    private async Task ReadPageTextAsync(ViewerDocument doc, int page)
+    {
+        string text = "";
+        try
+        {
+            if (await LayoutAsync(page) is { } layout)
+                text = string.Join('\n', layout.Lines.Select(l => string.Concat(Enumerable.Range(l.Start, l.End - l.Start).Select(i => layout.Glyphs[i].Text))));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A page whose text cannot be read stays a picture with its number.
+        }
+        if (_doc != doc) return;
+        _pageText[page] = text;
+        if (text.Length > 0) StateHasChanged();
+    }
+
     private void ForgetSelection()
     {
+        _pageText.Clear();
         _selection = null;
         _selectionBands = [];
         _layouts.Clear();

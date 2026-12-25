@@ -9,6 +9,25 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
+## Unreleased
+
+### Added
+- Viewer: handles to resize and turn the selected stamp.
+- Viewer: annotations and their handles take the focus and move with the arrow keys; `Enter` on the
+  pages uses the tool picked; a click on a handle, then on its new place, moves it without dragging,
+  as does the toolbar's new "Move the annotation"; shapes and lines can be drawn with two clicks.
+- Viewer: in Edit text, `Tab` reaches the paragraphs and `Enter` edits one.
+- Viewer: the text of the pages in view is given to screen readers.
+
+### Changed
+- Viewer: the one-letter shortcuts work only while the pages have the focus (WCAG 2.1.4). The keys
+  with `Ctrl`, the arrows, `Home`, `End` and `Esc` work as before.
+
+### Fixed
+- Viewer: `Tab` stays inside an open dialog; the custom stamp dialog takes the focus when it opens;
+  the side panel's tabs work with the arrow keys; a search match in the dark theme has enough contrast.
+- Viewer: after a text edit, selecting text on a page read before used the text from before the edit.
+
 ## 0.8.1 (2026-12-25)
 
 ### Added

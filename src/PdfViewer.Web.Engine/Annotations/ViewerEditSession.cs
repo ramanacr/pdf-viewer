@@ -1023,14 +1023,44 @@ public sealed class ViewerEditSession
         double to = PdfStamps.NormalizeDegrees(Math.Round(degrees, 3));
         double change = Math.Abs(to - now);
         if (Math.Min(change, 360 - change) < 1e-3) return false;
-        var m = Geometry(a.Page).MediaBox;
-        var r = PdfStamps.RotatedBounds(new PdfEngine.Geometry.PdfPoint((a.Box.X1 + a.Box.X2) / 2, (a.Box.Y1 + a.Box.Y2) / 2), w, h, to);
-        if (r.Width > m.Width + 0.01 || r.Height > m.Height + 0.01) throw new ViewerAnnotationException("Turned like that, the stamp would not fit on its page.");
-        double dx = Math.Max(0, m.Left - r.Left) - Math.Max(0, r.Right - m.Right), dy = Math.Max(0, m.Top - r.Top) - Math.Max(0, r.Bottom - m.Bottom);
-        var box = new ViewerBox(r.Left + dx, r.Top + dy, r.Right + dx, r.Bottom + dy);
-        Store.Update(a with { StampRotation = to, StampWidth = w, StampHeight = h, Box = ClampBox(box, Geometry(a.Page)), Modified = DateTimeOffset.UtcNow });
+        Store.Update(PlacedStamp(a, (a.Box.X1 + a.Box.X2) / 2, (a.Box.Y1 + a.Box.Y2) / 2, w, h, to, "Turned like that, the stamp would not fit on its page."));
         _edits.Edit();
         return true;
+    }
+
+    /// <summary>
+    /// Resizes a stamp as a whole by <paramref name="factor"/>, as one undo step: its shape and turn
+    /// stay, and so does the corner opposite <paramref name="corner"/> (an index into
+    /// <see cref="StampCorners"/>), unless the stamp must move back onto its page. Its shorter side
+    /// stays at least <see cref="MinStampDrag"/>. False when the size does not change; refused for
+    /// a stamp without an appearance, or one that would not fit on its page.
+    /// </summary>
+    public bool ResizeStamp(string id, int corner, double factor)
+    {
+        CheckCanAnnotate();
+        var a = Store.Find(id) ?? throw new ViewerAnnotationException("That annotation is no longer there.");
+        if (a.Kind != ViewerAnnotationKind.Stamp) throw new ViewerAnnotationException("Only a stamp is resized like this.");
+        if (!double.IsFinite(factor) || corner is < 0 or > 3) return false;
+        if (StampFrame(a) is not var (w, h, turn)) throw new ViewerAnnotationException("This stamp has no appearance to resize.");
+        // One that is smaller already may stay so, but gets no smaller.
+        factor = Math.Clamp(factor, Math.Min(1, MinStampDrag / Math.Min(w, h)), ViewerAnnotationStore.MaxStampSide / Math.Max(w, h));
+        if (Math.Abs(factor - 1) * Math.Max(w, h) < 0.01) return false;
+        var fixedCorner = StampCorners(a)[(corner + 2) % 4];
+        double cx = fixedCorner.X + ((a.Box.X1 + a.Box.X2) / 2 - fixedCorner.X) * factor, cy = fixedCorner.Y + ((a.Box.Y1 + a.Box.Y2) / 2 - fixedCorner.Y) * factor;
+        Store.Update(PlacedStamp(a, cx, cy, w * factor, h * factor, turn, "At that size, the stamp would not fit on its page."));
+        _edits.Edit();
+        return true;
+    }
+
+    /// <summary>The stamp at its own size and turn around a centre, moved back onto the page when it would reach past an edge.</summary>
+    private ViewerAnnotation PlacedStamp(ViewerAnnotation a, double cx, double cy, double w, double h, double degrees, string tooLarge)
+    {
+        var m = Geometry(a.Page).MediaBox;
+        var r = PdfStamps.RotatedBounds(new PdfEngine.Geometry.PdfPoint(cx, cy), w, h, degrees);
+        if (r.Width > m.Width + 0.01 || r.Height > m.Height + 0.01) throw new ViewerAnnotationException(tooLarge);
+        double dx = Math.Max(0, m.Left - r.Left) - Math.Max(0, r.Right - m.Right), dy = Math.Max(0, m.Top - r.Top) - Math.Max(0, r.Bottom - m.Bottom);
+        var box = new ViewerBox(r.Left + dx, r.Top + dy, r.Right + dx, r.Bottom + dy);
+        return a with { StampRotation = PdfStamps.NormalizeDegrees(degrees), StampWidth = w, StampHeight = h, Box = ClampBox(box, Geometry(a.Page)), Modified = DateTimeOffset.UtcNow };
     }
 
     /// <summary>
