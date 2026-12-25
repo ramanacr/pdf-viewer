@@ -234,6 +234,7 @@ jobs:
         test -f publish/pages/sdk/index.html
         test -f publish/pages/sdk/examples/index.html
         test -f publish/pages/sdk/examples/sample-pdf.js
+        test -f publish/pages/sdk/examples/device-check.html
 
     # The API reference of the engine packages (eng/apidocs), built with docfx, the version pinned in
     # .config/dotnet-tools.json. It is built on pull requests too, so that a broken reference fails

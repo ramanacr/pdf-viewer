@@ -197,7 +197,7 @@ public sealed partial class Viewer : IAsyncDisposable
         if (firstRender)
         {
             _self = DotNetObjectReference.Create(this);
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/viewer.js?v=14");
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/viewer.js?v=15");
             if (Embedded) await UseLocaleAsync(LocaleOfUrl());
             await _module.InvokeVoidAsync("init", _self, "pages", !Embedded, IsInline);
             if (Embedded)

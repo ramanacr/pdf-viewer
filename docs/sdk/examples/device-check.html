@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Device check: PDF Viewer embed SDK</title>
+    <link rel="stylesheet" href="examples.css" />
+    <style>
+        main { max-width: 900px; margin: 0 auto; padding: 16px; }
+        #viewer { height: 60vh; min-height: 360px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+        .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+        .controls button { min-height: 44px; }
+        #report { width: 100%; height: 17em; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+        p.small { font-size: 13.5px; color: var(--muted); }
+    </style>
+</head>
+<body>
+<header class="example"><h1>Device check</h1><nav><a href="index.html">All examples</a></nav></header>
+<main>
+    <p class="small">Opens a PDF written by this page twice, first with its pages drawn in a worker
+        (<code>renderInWorker</code>), then on the page's thread, moves through it and measures. Nothing is
+        uploaded or sent: the result stays on this page until you copy it.</p>
+    <div class="controls">
+        <button type="button" class="primary" id="run">Run the check</button>
+        <button type="button" id="large">Run with a 46 MB file</button>
+        <button type="button" id="copy">Copy the result</button>
+    </div>
+    <p id="status" class="status" role="status"></p>
+    <div id="viewer"></div>
+    <p class="small">After a run the viewer stays open with the worker on: scroll, pinch and use the pen, and see
+        whether the pages stay sharp and complete.</p>
+    <label for="report">Result</label>
+    <textarea id="report" readonly></textarea>
+</main>
+<script src="../../demo/pdfviewer-embed.js"></script>
+<script src="large-pdf.js"></script>
+<script>
+    const status = document.getElementById('status');
+    const report = document.getElementById('report');
+    const buttons = ['run', 'large'].map(id => document.getElementById(id));
+    const rest = ms => new Promise(resolve => setTimeout(resolve, ms));
+    // The viewer is on this site, so this page can look at its frame.
+    const frame = () => document.querySelector('#viewer iframe')?.contentDocument;
+    const canvas = page => frame()?.querySelector(`#page-${page} canvas`);
+    const drawn = page => canvas(page)?.closest('.page').classList.contains('drawn');
+
+    async function until(what, ms) {
+        const end = performance.now() + ms;
+        while (!what()) {
+            if (performance.now() > end) return false;
+            await rest(50);
+        }
+        return true;
+    }
+
+    async function open(bytes, renderInWorker) {
+        const view = new PdfViewer.View({ divId: 'viewer', renderInWorker });
+        return view.previewFile({ content: { arrayBuffer: bytes.slice(0) }, metaData: { fileName: 'device-check.pdf' } },
+            { embedMode: 'SIZED_CONTAINER' });
+    }
+
+    async function measure(bytes, renderInWorker) {
+        const started = performance.now();
+        const viewer = await open(bytes, renderInWorker);
+        const apis = await viewer.getAPIs();
+        const first = await until(() => drawn(1), 60000);
+        const firstMs = performance.now() - started;
+        // The worker's start is not what is measured: its runtime loads beside the first page.
+        await rest(4000);
+
+        // The longest time this page could not respond, while the viewer shows page after page.
+        let longest = 0, last = performance.now();
+        const timer = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 10);
+        const by = { worker: 0, page: 0 }, missing = [];
+        for (let page = 2; page <= 9; page++) {
+            await apis.gotoLocation(page);
+            if (await until(() => drawn(page), 30000)) by[canvas(page).dataset.drawnBy === 'worker' ? 'worker' : 'page']++;
+            else missing.push(page);
+        }
+        clearInterval(timer);
+        return `${renderInWorker ? 'worker' : 'page  '}: first page ${first ? firstMs.toFixed(0) + ' ms' : 'NOT DRAWN'}; ` +
+            `pages 2 to 9 drawn by the worker ${by.worker}, by the page ${by.page}` +
+            `${missing.length ? ', NOT DRAWN ' + missing.join(' ') : ''}; longest pause ${longest.toFixed(0)} ms`;
+    }
+
+    async function run(options, name) {
+        buttons.forEach(b => { b.disabled = true; });
+        const lines = [`${name}, ${new Date().toISOString().slice(0, 10)}`, navigator.userAgent,
+            `screen ${screen.width} x ${screen.height}, ratio ${devicePixelRatio}`];
+        const failed = e => lines.push('ERROR ' + (e.reason?.message ?? e.reason ?? e.message));
+        addEventListener('error', failed);
+        addEventListener('unhandledrejection', failed);
+        try {
+            const bytes = globalThis.largePdf(options);
+            for (const renderInWorker of [true, false]) {
+                status.textContent = `Checking with the pages drawn ${renderInWorker ? 'in the worker' : 'on the page'}…`;
+                try {
+                    lines.push(await measure(bytes, renderInWorker));
+                } catch (e) {
+                    lines.push(`${renderInWorker ? 'worker' : 'page  '}: FAILED ${e.code ?? ''} ${e.message ?? e}`);
+                }
+                report.value = lines.join('\n');
+            }
+            await open(bytes, true);
+            status.textContent = 'Done. Now scroll, pinch and draw in the viewer, then copy the result.';
+        } catch (e) {
+            failed(e);
+            status.textContent = 'The check stopped: see the result.';
+        } finally {
+            removeEventListener('error', failed);
+            removeEventListener('unhandledrejection', failed);
+            report.value = lines.join('\n');
+            buttons.forEach(b => { b.disabled = false; });
+        }
+    }
+
+    document.getElementById('run').addEventListener('click', () => run({ pages: 12, shapes: 3000 }, 'heavy pages'));
+    document.getElementById('large').addEventListener('click', () => run({ pages: 320 }, '46 MB file'));
+    document.getElementById('copy').addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(report.value);
+            status.textContent = 'Copied.';
+        } catch {
+            report.focus();
+            report.select();
+            status.textContent = 'Select the text and copy it.';
+        }
+    });
+</script>
+</body>
+</html>

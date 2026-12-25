@@ -37,6 +37,7 @@ export function drawPage(page, view, width, height) {
     const canvas = document.querySelector(`#page-${page} canvas`);
     if (!canvas) return;
     drawInto(canvas, view, width, height);
+    canvas.dataset.drawnBy = 'page';
     canvas.closest('.page')?.classList.add('drawn');
 }
 
@@ -1917,6 +1918,7 @@ export function workerDraw(page) {
         if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
         if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
         canvas.getContext('2d', { alpha: false }).drawImage(bitmap, 0, 0);
+        canvas.dataset.drawnBy = 'worker';   // which thread drew it: for tests and docs/sdk/examples/device-check.html
         canvas.closest('.page')?.classList.add('drawn');
     }
     bitmap.close();
