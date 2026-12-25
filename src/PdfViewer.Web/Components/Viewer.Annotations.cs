@@ -146,7 +146,7 @@ public sealed partial class Viewer
             ReadOnlyReason = readOnly ? ReadOnlyReason : null,
         });
         if (_doc != doc) return;
-        if (session.Problem is { } problem) _status = problem;
+        if (session.Problem is { } problem) _status = T(problem);
         session.Written += () => OnEditsWritten(session);
         session.Reported += result => OnEditsReported(session, result);
         _session = session;
@@ -174,7 +174,7 @@ public sealed partial class Viewer
         {
             _noticeIsFonts = false;
             _noticeDismissed = false;
-            _notice = notice;
+            _notice = T(notice);
         }
         StateHasChanged();
         return await ApplyEditsAsync();
@@ -199,13 +199,13 @@ public sealed partial class Viewer
         if (_session != session) return;
         if (result.Refused is { } refused)
         {
-            _status = "That value is not accepted.";
-            _error = refused;
+            _status = T("That value is not accepted.");
+            _error = T(refused);
         }
         if (result.Failed is { } failed)
         {
-            _error = failed;
-            _status = "Changes not written";
+            _error = T(failed);
+            _status = T("Changes not written");
         }
         StateHasChanged();
     }
@@ -292,7 +292,7 @@ public sealed partial class Viewer
         }
         catch (ViewerAnnotationException ex)
         {
-            _status = ex.Message;
+            _status = T(ex.Message);
             StateHasChanged();
             return false;
         }
@@ -370,16 +370,16 @@ public sealed partial class Viewer
         _status = _tool switch
         {
             Tool.Select => "",
-            Tool.Highlight or Tool.Underline or Tool.StrikeOut => "Drag over the text to mark it.",
-            Tool.Note => "Click where the note goes.",
-            Tool.FreeText => "Click or drag where the text goes.",
-            Tool.Callout => "Click the spot the callout points to, then click or drag where its text goes. Esc starts again.",
-            Tool.Ink => "Draw on the page.",
-            Tool.Line or Tool.Arrow => "Drag from where the line starts to where it ends.",
-            Tool.Polygon or Tool.PolyLine => "Click each point; double-click or press Enter to end, Esc to cancel.",
-            Tool.Stamp => "Click where the stamp goes.",
-            Tool.CustomStamp => "Click where the stamp goes, or drag its box.",
-            _ => "Drag on the page to draw the shape.",
+            Tool.Highlight or Tool.Underline or Tool.StrikeOut => T("Drag over the text to mark it."),
+            Tool.Note => T("Click where the note goes."),
+            Tool.FreeText => T("Click or drag where the text goes."),
+            Tool.Callout => T("Click the spot the callout points to, then click or drag where its text goes. Esc starts again."),
+            Tool.Ink => T("Draw on the page."),
+            Tool.Line or Tool.Arrow => T("Drag from where the line starts to where it ends."),
+            Tool.Polygon or Tool.PolyLine => T("Click each point; double-click or press Enter to end, Esc to cancel."),
+            Tool.Stamp => T("Click where the stamp goes."),
+            Tool.CustomStamp => T("Click where the stamp goes, or drag its box."),
+            _ => T("Drag on the page to draw the shape."),
         };
     }
 
@@ -496,7 +496,7 @@ public sealed partial class Viewer
     {
         if (!CanEditAnnotations || Selected is not { } a) return;
         _editingId = null;
-        if (Change(s => s.Delete(a.Id))) _status = "Annotation deleted";
+        if (Change(s => s.Delete(a.Id))) _status = T("Annotation deleted");
         _selectedId = null;
         // The focus was on the annotation or one of its handles: keep it with the pages, not lost.
         CanvasInterop.FocusElement("pages", select: false);
@@ -578,7 +578,7 @@ public sealed partial class Viewer
         if (_module == null || !CanEditAnnotations) return;
         SetTool(Tool.Select);
         Select(id, user: true);
-        _status = "Click the new place, or press Esc";
+        _status = T("Click the new place, or press Esc");
         await _module.InvokeVoidAsync("pickUpAnnotation", id);
     }
 
@@ -647,7 +647,7 @@ public sealed partial class Viewer
         ViewerAnnotation? a = null;
         if (!Change(s => a = s.MarkText(kind, selection, ToolColor(tool))) || a == null) return;
         ClearSelection();
-        _status = kind switch { ViewerAnnotationKind.Highlight => "Highlighted", ViewerAnnotationKind.Underline => "Underlined", _ => "Struck out" };
+        _status = kind switch { ViewerAnnotationKind.Highlight => T("Highlighted"), ViewerAnnotationKind.Underline => T("Underlined"), _ => T("Struck out") };
     }
 
     /// <summary>The reader pressed on an annotation (the select tool).</summary>
@@ -742,9 +742,9 @@ public sealed partial class Viewer
     }
 
     /// <summary>What a screen reader says for an annotation on the page.</summary>
-    private static string AnnotationName(ViewerAnnotation a)
+    private string AnnotationName(ViewerAnnotation a)
     {
-        string label = ViewerEditSession.Label(a);
+        string label = T(ViewerEditSession.Label(a));
         return a.Contents.Length == 0 ? label : $"{label}: {(a.Contents.Length > 200 ? a.Contents[..200] + "…" : a.Contents)}";
     }
 
@@ -856,7 +856,7 @@ public sealed partial class Viewer
         _replyText = "";
         ViewerAnnotation? reply = null;
         // The status says so only when the session took it; a refusal leaves Change's message.
-        if (Change(s => reply = s.AddReply(parent, text)) && reply != null) _status = "Reply added";
+        if (Change(s => reply = s.AddReply(parent, text)) && reply != null) _status = T("Reply added");
     }
 
     /// <summary>The reader set a comment's review status (Acrobat's Review model; "None" clears it).</summary>
@@ -865,7 +865,7 @@ public sealed partial class Viewer
         if (!CanEditAnnotations || e.Value is not string state) return;
         ViewerAnnotation? status = null;
         if (Change(s => status = s.SetReviewState(a.Id, state)) && status != null)
-            _status = state == "None" ? "Status cleared" : $"Status: {state}";
+            _status = state == "None" ? T("Status cleared") : T("Status: {0}", T(state));
     }
 
     // ---------------------------------------------------------------- the host page's annotation manager

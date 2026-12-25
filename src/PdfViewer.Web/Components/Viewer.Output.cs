@@ -24,7 +24,7 @@ public sealed partial class Viewer
 
     private async Task Download()
     {
-        if (await DownloadCoreAsync() is { } failure && !IsQuietFailure(failure)) _error = failure;
+        if (await DownloadCoreAsync() is { } failure && !IsQuietFailure(failure)) _error = T(failure);
     }
 
     private const string NoDocument = "No document is open.", DocumentClosed = "The document was closed.", AlreadyPrinting = "The document is being printed already.";
@@ -40,7 +40,7 @@ public sealed partial class Viewer
         if (!doc.IsComplete)
         {
             // Read by ranges: the download is the whole file, so the rest is read first.
-            _status = "Reading the rest of the file…";
+            _status = T("Reading the rest of the file…");
             StateHasChanged();
             try
             {
@@ -66,14 +66,14 @@ public sealed partial class Viewer
         }
         CanvasInterop.DownloadBytes(_config.DownloadWithAnnotations ? doc.Bytes : doc.OriginalBytes, DownloadName);
         if (_config.DownloadWithAnnotations) _textDirty = false;
-        _status = $"Saved {DownloadName}";
+        _status = T("Saved {0}", DownloadName);
         Emit(EmbedEvents.DocumentDownload, w => w.WriteString("fileName", DownloadName));
         return null;
     }
 
     private async Task PrintAsync()
     {
-        if (await PrintCoreAsync() is { } failure && !IsQuietFailure(failure)) _error = failure;
+        if (await PrintCoreAsync() is { } failure && !IsQuietFailure(failure)) _error = T(failure);
     }
 
     /// <summary>Prints; null once the browser's print dialog was shown, else why not (the toolbar shows it, the SDK's print() rejects with it).</summary>
@@ -91,13 +91,13 @@ public sealed partial class Viewer
             // The pages printed are the document with every edit, a paragraph being edited included.
             if (!await WaitForEditsAsync())
             {
-                _status = "Not printed";
+                _status = T("Not printed");
                 return _error ?? "The document was not printed: the latest changes could not be written into it.";
             }
             CanvasInterop.PrintBegin();
             foreach (var page in doc.Pages)
             {
-                _status = $"Preparing page {page.Number} of {doc.PageCount} for printing…";
+                _status = T("Preparing page {0} of {1} for printing…", page.Number, doc.PageCount);
                 StateHasChanged();
                 var bitmap = await doc.RenderPageAsync(page.Number, PrintDpi / 72, night: false, asOpened: !_config.PrintWithAnnotations);
                 if (_doc != doc) return DocumentClosed;
@@ -105,7 +105,7 @@ public sealed partial class Viewer
                 await CanvasInterop.PrintPending();
             }
             Emit(EmbedEvents.DocumentPrint, w => w.WriteString("fileName", DownloadName));
-            _status = "Printing…";
+            _status = T("Printing…");
             StateHasChanged();
             await CanvasInterop.PrintRun(_fileName);
             _status = "";

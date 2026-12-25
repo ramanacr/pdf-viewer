@@ -166,7 +166,7 @@ view.registerCallback('EVENT_LISTENER', (event: ViewerEvent) => {
 | `divId` | The id of the element that holds the viewer. Required. |
 | `baseUrl` | Where the viewer files are. Default: the folder of `pdfviewer-embed.js`. |
 | `fontBaseUrl` | Where the viewer's bundled fonts are: a folder on the viewer's own origin. Default: `fonts/` next to the viewer. See [Self-hosted fonts](#self-hosted-fonts). |
-| `locale` | Accepted. The viewer is in English only for now. |
+| `locale` | The language of the viewer's text, as a tag such as `'de'` or `'pt-BR'`. English (the default), German (`de`), Spanish (`es`), French (`fr`), Japanese (`ja`) and Portuguese (`pt`, as in Brazil). Only the language counts, not the region; the viewer is in English for any other. Error messages of the API stay in English. |
 | `isolation` | `'warn'` (default) or `'require'`: what to do when the viewer has the same origin as your page. `'warn'` writes one console warning; `'require'` throws `INVALID_ARGUMENT`. See [Same-origin viewer](#same-origin-viewer). |
 | `renderInWorker` | `true` to draw pages in a Web Worker, so the reader's main thread stays free; `false` (default) draws them on the main thread, which a same-origin viewer shares with your page. Preview: see [Rendering in a worker](#rendering-in-a-worker). |
 
@@ -1167,7 +1167,7 @@ tried with a screen reader by a person who uses one, and this is not a certifica
 | Selection | One page at a time; dragging does not scroll. |
 | Annotations | The types above (callouts and custom stamps too), replies and review statuses; no carets or file attachments yet; the API resizes a custom stamp but does not turn stamps. Each change writes the document again from the file as opened: on a very large file a change takes a moment. Undo: 100 steps, annotations only (form fields have the browser's own undo while typing). |
 | Forms | AcroForm only (no XFA); no document JavaScript, so custom scripts do nothing; free text and stamps embed the bundled Liberation Sans. Simplified field notation nested deeper than 64 levels is not calculated. |
-| Language | The viewer is in English. |
+| Language | The viewer is in English, German, Spanish, French, Japanese or Portuguese (`locale`). The translations have not been reviewed by native speakers. The names on standard stamps, the names of some errors and a few rare messages stay in English. |
 
 ## Responsiveness
 
@@ -1417,7 +1417,8 @@ Names as Adobe documents them; undocumented ones are left out.
 - Pages drawn in a worker by default, once that is checked in Safari and on phones.
 - An accessibility review against WCAG 2.2 AA, and keyboard handles for the points of lines and
   polygons (done: see [accessibility](#accessibility)).
-- `locale` takes effect: the viewer's text in more languages than English.
+- `locale` takes effect: the viewer's text in German, Spanish, French, Japanese and Portuguese as
+  well as English (done).
 - Handles to resize and turn stamps (done).
 
 ### 1.0

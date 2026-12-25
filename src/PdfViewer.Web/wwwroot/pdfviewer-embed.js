@@ -1240,6 +1240,8 @@
             src.searchParams.set('mode', mode);
             src.searchParams.set('origin', global.location.origin);
             if (this._renderInWorker) src.searchParams.set('renderInWorker', '1');
+            // Known before the document arrives, so that the wait for it is in the reader's language too.
+            if (!/^en\b/i.test(this._locale)) src.searchParams.set('locale', this._locale);
             if (this._fontBase) src.searchParams.set('fonts', this._fontBase);
             frame.src = src.href;
             frame.title = `PDF viewer: ${fileName}`;

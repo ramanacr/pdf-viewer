@@ -37,6 +37,7 @@ export function drawPage(page, view, width, height) {
     const canvas = document.querySelector(`#page-${page} canvas`);
     if (!canvas) return;
     drawInto(canvas, view, width, height);
+    canvas.dataset.drawnBy = 'page';
     canvas.closest('.page')?.classList.add('drawn');
 }
 
@@ -261,6 +262,20 @@ export function focusElement(id, select) {
     if (!el) return;
     el.focus();
     if (select && el.select) el.select();
+}
+
+/** The viewer's text in another language (wwwroot/locale), from the viewer's own origin; null when it cannot be read. */
+export async function readLocale(language) {
+    try {
+        const response = await fetch(new URL(`../locale/${encodeURIComponent(language)}.json?v=1`, import.meta.url), { signal: AbortSignal.timeout(10000) });
+        return response.ok ? await response.text() : null;
+    } catch {
+        return null;
+    }
+}
+
+export function setLanguage(language) {
+    document.documentElement.lang = language;
 }
 
 /** Per-viewer conveniences only (theme, sidebar); the viewer works the same without storage. */
@@ -1903,6 +1918,7 @@ export function workerDraw(page) {
         if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
         if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
         canvas.getContext('2d', { alpha: false }).drawImage(bitmap, 0, 0);
+        canvas.dataset.drawnBy = 'worker';   // which thread drew it: for tests and docs/sdk/examples/device-check.html
         canvas.closest('.page')?.classList.add('drawn');
     }
     bitmap.close();

@@ -44,6 +44,14 @@ internal static partial class CanvasInterop
     [JSImport("focusSelectedAnnotation", ModuleName)]
     public static partial void FocusSelectedAnnotation();
 
+    /// <summary>The text of wwwroot/locale/{language}.json; null when it cannot be read.</summary>
+    [JSImport("readLocale", ModuleName)]
+    public static partial Task<string?> ReadLocale(string language);
+
+    /// <summary>The language of the page (html lang), for screen readers.</summary>
+    [JSImport("setLanguage", ModuleName)]
+    public static partial void SetLanguage(string language);
+
     [JSImport("readSetting", ModuleName)]
     public static partial string? ReadSetting(string key);
 

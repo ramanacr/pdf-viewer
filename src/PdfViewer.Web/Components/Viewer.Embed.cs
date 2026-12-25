@@ -58,7 +58,7 @@ public sealed partial class Viewer
         _sidebarOpen = false;
         _status = "";
         if (_frame.Origin == null)
-            _error = "This page was opened to be embedded, but its address does not name a valid host page origin. Load it with pdfviewer-embed.js.";
+            _error = T("This page was opened to be embedded, but its address does not name a valid host page origin. Load it with pdfviewer-embed.js.");
     }
 
     private void Post(string json)
@@ -115,6 +115,8 @@ public sealed partial class Viewer
             FailOpen(open.RequestId, EmbedErrors.NotAPdf, "The file is empty.");
             return;
         }
+        await UseLocaleAsync(open.Locale);
+        if (_openRequest != open.RequestId) return;   // another file was opened meanwhile
         _config = open.Config;
         _fileId = open.FileId;
         _openReadOnly = open.ReadOnly;
@@ -470,8 +472,8 @@ public sealed partial class Viewer
                 _noticeIsFonts = false;
                 _noticeDismissed = false;
                 _notice = call.ModifiedBy is { } by
-                    ? $"{by} changed this file after you opened it. Saving now may overwrite their changes."
-                    : "This file was changed after you opened it. Saving now may overwrite those changes.";
+                    ? T("{0} changed this file after you opened it. Saving now may overwrite their changes.", by)
+                    : T("This file was changed after you opened it. Saving now may overwrite those changes.");
                 return EmbedProtocol.Ok(id, null);
 
             case EmbedMethod.GetAttachments:

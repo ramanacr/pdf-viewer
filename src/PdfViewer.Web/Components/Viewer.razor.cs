@@ -173,9 +173,9 @@ public sealed partial class Viewer : IAsyncDisposable
 
     private string SearchStatus =>
         string.IsNullOrWhiteSpace(_searchedFor) ? ""
-        : _searching ? $"{_hits.Count} found, page {_searchPagesDone} of {_doc?.PageCount}"
-        : _hits.Count == 0 ? "No matches"
-        : $"{_currentHit + 1} of {_hits.Count}";
+        : _searching ? T("{0} found, page {1} of {2}", _hits.Count, _searchPagesDone, _doc?.PageCount)
+        : _hits.Count == 0 ? T("No matches")
+        : T("{0} of {1}", _currentHit + 1, _hits.Count);
 
     private (double Width, double Height) CssSize(ViewerPage page) =>
         (Math.Round(page.Width * _zoom * CssPerPoint, 2), Math.Round(page.Height * _zoom * CssPerPoint, 2));
@@ -197,7 +197,8 @@ public sealed partial class Viewer : IAsyncDisposable
         if (firstRender)
         {
             _self = DotNetObjectReference.Create(this);
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/viewer.js?v=13");
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/viewer.js?v=15");
+            if (Embedded) await UseLocaleAsync(LocaleOfUrl());
             await _module.InvokeVoidAsync("init", _self, "pages", !Embedded, IsInline);
             if (Embedded)
             {
@@ -212,7 +213,7 @@ public sealed partial class Viewer : IAsyncDisposable
                 // A phone starts with the drawer closed: it would cover the first page.
                 _sidebarOpen = !CanvasInterop.IsNarrow() && CanvasInterop.ReadSetting("sidebar") != "closed";
                 CanvasInterop.SetTheme(_theme);
-                _status = "Ready";
+                _status = T("Ready");
             }
             _canUseLocalFonts = CanvasInterop.HasLocalFonts();
             _engineInfo = $"{RuntimeInformation.FrameworkDescription}, {RuntimeInformation.OSDescription}. " +
@@ -293,7 +294,7 @@ public sealed partial class Viewer : IAsyncDisposable
     public void OnFileReading(string name)
     {
         _loading = true;
-        _loadingText = $"Reading {name}…";
+        _loadingText = T("Reading {0}…", name);
         _status = _loadingText;
         StateHasChanged();
     }
@@ -329,7 +330,7 @@ public sealed partial class Viewer : IAsyncDisposable
         int ticket = _opens.Begin();
         int request = _openRequest; // the host's request this open answers (0 in the demo)
         _loading = true;
-        _loadingText = $"Opening {name}…";
+        _loadingText = T("Opening {0}…", name);
         _status = _loadingText;
         _error = null;
         StateHasChanged();
@@ -348,9 +349,9 @@ public sealed partial class Viewer : IAsyncDisposable
             _hostPassword = false;
             ranged?.Reader.Close();
             FailOpen(request, EmbedErrors.WrongPassword, $"The password given does not open {name}.");
-            _error = $"{name}: the password the page gave does not open it.";
+            _error = T("{0}: the password the page gave does not open it.", name);
             _loading = false;
-            _status = _doc == null ? "Ready" : $"{_doc.PageCount} {(_doc.PageCount == 1 ? "page" : "pages")}";
+            _status = _doc == null ? T("Ready") : Count(_doc.PageCount, "{0} page", "{0} pages");
             StateHasChanged();
             return;
         }
@@ -361,10 +362,10 @@ public sealed partial class Viewer : IAsyncDisposable
             _pendingRange = ranged;
             _pendingName = name;
             _password = "";
-            _passwordPrompt = ex.Failure == ViewerOpenFailure.WrongPassword ? $"That password does not open {name}. Try again." : $"{name} is protected by a password.";
+            _passwordPrompt = ex.Failure == ViewerOpenFailure.WrongPassword ? T("That password does not open {0}. Try again.", name) : T("{0} is protected by a password.", name);
             _dialog = Dialog.Password;
             _loading = false;
-            _status = "Password required";
+            _status = T("Password required");
             StateHasChanged();
             return;
         }
@@ -372,9 +373,9 @@ public sealed partial class Viewer : IAsyncDisposable
         {
             ranged?.Reader.Close();
             FailOpen(request, EmbedErrors.FromOpenFailure(ex.Failure), ex.Message);
-            _error = $"{name}: {ex.Message}" + (ex.Detail.Length > 0 && ex.Failure == ViewerOpenFailure.NotReadable ? $" (Engine detail: {ex.Detail}.)" : "");
+            _error = $"{name}: {T(ex.Message)}" + (ex.Detail.Length > 0 && ex.Failure == ViewerOpenFailure.NotReadable ? $" (Engine detail: {ex.Detail}.)" : "");
             _loading = false;
-            _status = _doc == null ? "Ready" : $"{_doc.PageCount} {(_doc.PageCount == 1 ? "page" : "pages")}";
+            _status = _doc == null ? T("Ready") : Count(_doc.PageCount, "{0} page", "{0} pages");
             StateHasChanged();
             return;
         }
@@ -422,7 +423,7 @@ public sealed partial class Viewer : IAsyncDisposable
         }
         _query = _query.Trim();
         _loading = false;
-        _status = $"{doc.PageCount} {(doc.PageCount == 1 ? "page" : "pages")}, opened in {openTime.TotalMilliseconds:0} ms" +
+        _status = Embedded ? Count(doc.PageCount, "{0} page", "{0} pages") : $"{doc.PageCount} {(doc.PageCount == 1 ? "page" : "pages")}, opened in {openTime.TotalMilliseconds:0} ms" +
                   (doc.WasRepaired ? " (damaged file, repaired)" : "") +
                   (doc.IsComplete ? "" : $", {Megabytes(doc.LoadedBytes)} of {Megabytes(doc.FileSize)} read");
         if (Embedded) EmbedOpened(request);
@@ -482,7 +483,7 @@ public sealed partial class Viewer : IAsyncDisposable
         {
             // A signed or certified file that may not be changed (or only partly): the reader is told why.
             _noticeIsFonts = false;
-            _notice = restriction;
+            _notice = T(restriction);
         }
     }
 
@@ -515,14 +516,14 @@ public sealed partial class Viewer : IAsyncDisposable
                 _panel = Panel.Outline;
                 _refit = true;
             }
-            _status = $"{doc.PageCount} {(doc.PageCount == 1 ? "page" : "pages")}, {Megabytes(doc.FileSize)} read" +
+            _status = Embedded ? Count(doc.PageCount, "{0} page", "{0} pages") : $"{doc.PageCount} {(doc.PageCount == 1 ? "page" : "pages")}, {Megabytes(doc.FileSize)} read" +
                       (doc.RangeStatistics is { } r ? $" in {r.Requests} range requests" : "") +
                       (_firstPageMs > 0 ? $", first page in {_firstPageMs:0} ms" : "");
             if (Embedded && _documentId != 0) RestartAutoSave();
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not ObjectDisposedException)
         {
-            _status = $"The document's annotations or outline could not be read ({ex.GetType().Name}).";
+            _status = T("The document's annotations or outline could not be read ({0}).", ex.GetType().Name);
         }
         finally
         {
@@ -547,7 +548,7 @@ public sealed partial class Viewer : IAsyncDisposable
         var completion = doc.EnsureCompleteAsync();
         while (!completion.IsCompleted && _doc == doc)
         {
-            _status = $"{doc.PageCount} pages, {Megabytes(doc.LoadedBytes)} of {Megabytes(doc.FileSize)} read" +
+            _status = Embedded ? Count(doc.PageCount, "{0} page", "{0} pages") : $"{doc.PageCount} pages, {Megabytes(doc.LoadedBytes)} of {Megabytes(doc.FileSize)} read" +
                       (_firstPageMs > 0 ? $", first page in {_firstPageMs:0} ms" : "");
             StateHasChanged();
             await Task.WhenAny(completion, Task.Delay(500));
@@ -562,10 +563,10 @@ public sealed partial class Viewer : IAsyncDisposable
             if (_doc != doc) return;
             _loadingRest = false;
             var wait = _restBackoff.Failed();
-            string why = ex is ViewerOpenException open ? open.Message : $"The rest of the file could not be read ({ex.GetType().Name}).";
+            string why = ex is ViewerOpenException open ? T(open.Message) : T("The rest of the file could not be read ({0}).", ex.GetType().Name);
             _status = _restBackoff.GaveUp
-                ? $"{why} Pages already read still show. Choose Try again to read the rest."
-                : $"{why} Pages already read still show; trying again in {wait.TotalSeconds:0} s.";
+                ? why + " " + T("Pages already read still show. Choose Try again to read the rest.")
+                : why + " " + T("Pages already read still show; trying again in {0} s.", Math.Round(wait.TotalSeconds));
             StateHasChanged();
         }
     }
@@ -597,7 +598,7 @@ public sealed partial class Viewer : IAsyncDisposable
         _pendingRange?.Reader.Close();
         _pendingRange = null;
         _password = "";
-        _status = _doc == null ? "Ready" : _status;
+        _status = _doc == null ? T("Ready") : _status;
     }
 
     private async Task CloseDocumentAsync()
@@ -761,7 +762,7 @@ public sealed partial class Viewer : IAsyncDisposable
                         {
                             // Diagnostics name the failure type only, never document content.
                             _failed.Add((page, scale, night));
-                            _status = ViewerRenderFailure.Describe(page, ex);
+                            _status = ViewerRenderFailure.IsTooLarge(ex) ? T("Page {0} is too large to show.", page) : T("Page {0} could not be drawn ({1}).", page, ex.GetType().Name);
                             StateHasChanged();
                             continue;
                         }
@@ -839,14 +840,14 @@ public sealed partial class Viewer : IAsyncDisposable
         {
             _noticeIsFonts = true;
             // Shown only for text that the bundled fonts (Liberation, then Noto by script) do not cover either.
-            _notice = "Some text on this page uses fonts that the PDF does not embed and that the viewer's own fonts do not cover, so that text is missing." +
-                      (_canUseLocalFonts ? " This browser can let the page read your device's fonts (they stay on your device)." : " Chrome and Edge can lend the page your device's fonts.");
+            _notice = T("Some text on this page uses fonts that the PDF does not embed and that the viewer's own fonts do not cover, so that text is missing.") +
+                      (_canUseLocalFonts ? " " + T("This browser can let the page read your device's fonts (they stay on your device).") : " " + T("Chrome and Edge can lend the page your device's fonts."));
             StateHasChanged();
         }
         else if (imagesNotDecoded > 0)
         {
             _noticeIsFonts = false;
-            _notice = "An image on this page is missing: it is damaged, too large for this viewer, or in a format that it cannot read.";
+            _notice = T("An image on this page is missing: it is damaged, too large for this viewer, or in a format that it cannot read.");
             StateHasChanged();
         }
     }
@@ -1107,7 +1108,7 @@ public sealed partial class Viewer : IAsyncDisposable
                 list.Add((hit, index));
                 if (index == 0) SelectHit(0);
             }
-            _status = $"Searched {doc.PageCount} {(doc.PageCount == 1 ? "page" : "pages")} in {clock.Elapsed.TotalMilliseconds:0} ms";
+            _status = Embedded ? SearchStatus : $"Searched {doc.PageCount} {(doc.PageCount == 1 ? "page" : "pages")} in {clock.Elapsed.TotalMilliseconds:0} ms";
         }
         catch (OperationCanceledException)
         {
@@ -1117,7 +1118,7 @@ public sealed partial class Viewer : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _status = $"Search stopped ({ex.GetType().Name}).";
+            _status = T("Search stopped ({0}).", ex.GetType().Name);
         }
         finally
         {
@@ -1215,12 +1216,12 @@ public sealed partial class Viewer : IAsyncDisposable
         {
             Directory.CreateDirectory(LocalFontDirectory);
             _localFontCount = 0;
-            _status = "Reading your device's fonts…";
+            _status = T("Reading your device's fonts…");
             StateHasChanged();
             int found = await _module.InvokeAsync<int>("loadLocalFonts", LocalFontFamilies, 96 * 1024 * 1024);
             if (_localFontCount == 0)
             {
-                _notice = found < 0 ? "The browser did not allow the page to read your fonts." : "None of the fonts the engine substitutes with were found on this device.";
+                _notice = found < 0 ? T("The browser did not allow the page to read your fonts.") : T("None of the fonts the engine substitutes with were found on this device.");
                 StateHasChanged();
                 return;
             }
@@ -1231,13 +1232,13 @@ public sealed partial class Viewer : IAsyncDisposable
             _drawn.Clear();
             _failed.Clear();
             _notice = null;
-            _status = $"Using {_localFontCount} font files from this device (kept in this tab's memory only).";
+            _status = T("Using {0} font files from this device (kept in this tab's memory only).", _localFontCount);
             StateHasChanged();
             _ = PumpAsync();
         }
         catch (JSException)
         {
-            _notice = "The browser did not allow the page to read your fonts.";
+            _notice = T("The browser did not allow the page to read your fonts.");
             StateHasChanged();
         }
     }

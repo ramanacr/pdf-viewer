@@ -3,7 +3,7 @@
 @using PdfViewer.Web.Engine.Embed
 
 <div class="app @(_sidebarOpen && _doc != null && _config.HasSidePanel ? "with-sidebar" : "") @(Embedded ? "embedded" : "")">
-    <header class="toolbar@(_searchOpen ? " search-open" : "")" aria-label="Viewer controls">
+    <header class="toolbar@(_searchOpen ? " search-open" : "")" aria-label="@T("Viewer controls")">
         @if (_doc != null)
         {
             <h1 class="visually-hidden">@_fileName</h1>
@@ -11,7 +11,7 @@
         <div class="group">
             @if (_config.HasSidePanel)
             {
-                <button type="button" class="icon-button" title="Side panel (O)" aria-label="Show or hide the side panel"
+                <button type="button" class="icon-button" title="@T("Side panel (O)")" aria-label="@T("Show or hide the side panel")"
                         aria-pressed="@(_sidebarOpen ? "true" : "false")" disabled="@(_doc == null)" @onclick="ToggleSidebar">
                     <Icon Name="sidebar" />
                 </button>
@@ -36,32 +36,32 @@
 
         @if (_doc != null)
         {
-            <div class="group" role="group" aria-label="Pages">
+            <div class="group" role="group" aria-label="@T("Pages")">
                 @if (CanGoBackByLink)
                 {
-                    <button type="button" class="icon-button link-back" title="Back to where the link was followed from (Alt+Left)" aria-label="Back" @onclick="GoBackByLink"><Icon Name="left" /></button>
+                    <button type="button" class="icon-button link-back" title="@T("Back to where the link was followed from (Alt+Left)")" aria-label="@T("Back")" @onclick="GoBackByLink"><Icon Name="left" /></button>
                 }
-                <button type="button" class="icon-button page-step" title="Previous page (Left arrow)" aria-label="Previous page" disabled="@(_currentPage <= 1)" @onclick="() => GoToPage(_currentPage - 1)"><Icon Name="up" /></button>
+                <button type="button" class="icon-button page-step" title="@T("Previous page (Left arrow)")" aria-label="@T("Previous page")" disabled="@(_currentPage <= 1)" @onclick="() => GoToPage(_currentPage - 1)"><Icon Name="up" /></button>
                 <label class="page-box">
-                    <span class="visually-hidden">Page number</span>
+                    <span class="visually-hidden">@T("Page number")</span>
                     <input id="page-input" type="text" inputmode="numeric" value="@_currentPage" size="3" aria-describedby="page-count"
                            @onchange="OnPageInput" @onfocus="SelectPageInput" />
-                    <span id="page-count" class="muted">of @_doc.PageCount</span>
+                    <span id="page-count" class="muted">@T("of {0}", _doc.PageCount)</span>
                 </label>
-                <button type="button" class="icon-button page-step" title="Next page (Right arrow)" aria-label="Next page" disabled="@(_currentPage >= _doc.PageCount)" @onclick="() => GoToPage(_currentPage + 1)"><Icon Name="down" /></button>
+                <button type="button" class="icon-button page-step" title="@T("Next page (Right arrow)")" aria-label="@T("Next page")" disabled="@(_currentPage >= _doc.PageCount)" @onclick="() => GoToPage(_currentPage + 1)"><Icon Name="down" /></button>
             </div>
 
             @if (_config.ShowZoomControl)
             {
-                <div class="group" role="group" aria-label="Zoom">
-                    <button type="button" class="icon-button zoom-step" title="Zoom out (Ctrl+minus)" aria-label="Zoom out" @onclick="ZoomOut"><Icon Name="minus" /></button>
+                <div class="group" role="group" aria-label="@T("Zoom")">
+                    <button type="button" class="icon-button zoom-step" title="@T("Zoom out (Ctrl+minus)")" aria-label="@T("Zoom out")" @onclick="ZoomOut"><Icon Name="minus" /></button>
                     <label>
-                        <span class="visually-hidden">Zoom</span>
-                        <select class="zoom-select" @onchange="OnZoomSelect" aria-label="Zoom level">
-                            <option value="fit-width" selected="@(_zoomMode == ZoomMode.FitWidth)">Fit width</option>
+                        <span class="visually-hidden">@T("Zoom")</span>
+                        <select class="zoom-select" @onchange="OnZoomSelect" aria-label="@T("Zoom level")">
+                            <option value="fit-width" selected="@(_zoomMode == ZoomMode.FitWidth)">@T("Fit width")</option>
                             @if (!IsInline)
                             {
-                                <option value="fit-page" selected="@(_zoomMode == ZoomMode.FitPage)">Fit page</option>
+                                <option value="fit-page" selected="@(_zoomMode == ZoomMode.FitPage)">@T("Fit page")</option>
                             }
                             @foreach (var preset in ZoomPresets)
                             {
@@ -73,52 +73,52 @@
                             }
                         </select>
                     </label>
-                    <button type="button" class="icon-button zoom-step" title="Zoom in (Ctrl+plus)" aria-label="Zoom in" @onclick="ZoomIn"><Icon Name="plus" /></button>
+                    <button type="button" class="icon-button zoom-step" title="@T("Zoom in (Ctrl+plus)")" aria-label="@T("Zoom in")" @onclick="ZoomIn"><Icon Name="plus" /></button>
                 </div>
             }
 
             <div class="group search" role="search">
                 @* Phones (app.css): the search is behind a button in the toolbar; this closes it again. *@
-                <button type="button" class="icon-button phone-only" id="search-close" aria-label="Close the search" title="Close the search (Esc)" @onclick="CloseSearchAsync"><Icon Name="close" /></button>
+                <button type="button" class="icon-button phone-only" id="search-close" aria-label="@T("Close the search")" title="@T("Close the search (Esc)")" @onclick="CloseSearchAsync"><Icon Name="close" /></button>
                 <label class="search-box">
                     <Icon Name="search" />
-                    <span class="visually-hidden">Find in document</span>
-                    <input id="search-input" type="search" enterkeyhint="search" placeholder="Find in document" autocomplete="off" spellcheck="false"
+                    <span class="visually-hidden">@T("Find in document")</span>
+                    <input id="search-input" type="search" enterkeyhint="search" placeholder="@T("Find in document")" autocomplete="off" spellcheck="false"
                            @bind="_query" @bind:event="oninput" @onkeydown="OnSearchKey" aria-describedby="search-status" />
                 </label>
                 <span id="search-status" class="muted search-count" aria-live="polite">@SearchStatus</span>
-                <button type="button" class="icon-button" title="Previous match (Shift+F3)" aria-label="Previous match" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(-1)"><Icon Name="up" /></button>
-                <button type="button" class="icon-button" title="Next match (F3 or Enter)" aria-label="Next match" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(1)"><Icon Name="down" /></button>
-                <label class="check" title="Match case"><input type="checkbox" @bind="_matchCase" @bind:after="() => RestartSearchAsync()" /> <span>Aa</span><span class="visually-hidden">Match case</span></label>
+                <button type="button" class="icon-button" title="@T("Previous match (Shift+F3)")" aria-label="@T("Previous match")" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(-1)"><Icon Name="up" /></button>
+                <button type="button" class="icon-button" title="@T("Next match (F3 or Enter)")" aria-label="@T("Next match")" disabled="@(_hits.Count == 0)" @onclick="() => StepHit(1)"><Icon Name="down" /></button>
+                <label class="check" title="@T("Match case")"><input type="checkbox" @bind="_matchCase" @bind:after="() => RestartSearchAsync()" /> <span>@T("Aa")</span><span class="visually-hidden">@T("Match case")</span></label>
             </div>
         }
 
         <div class="group end">
             @if (ShowsSaveButton)
             {
-                <button type="button" class="button@(IsDirty ? " primary" : "")" title="Save (Ctrl+S)" disabled="@(Saving || !IsDirty)" @onclick="SaveFromButton">
-                    <Icon Name="save" /><span class="label">@(Saving ? "Saving…" : "Save")</span>
+                <button type="button" class="button@(IsDirty ? " primary" : "")" title="@T("Save (Ctrl+S)")" disabled="@(Saving || !IsDirty)" @onclick="SaveFromButton">
+                    <Icon Name="save" /><span class="label">@(Saving ? T("Saving…") : T("Save"))</span>
                 </button>
             }
             @if (_doc != null && ShowsEditTextButton)
             {
-                <button type="button" class="icon-button" title="@(CanEditText || _textMode ? "Edit text: double-click a paragraph to change it" : _doc.TextEditRestriction ?? "The text cannot be edited")"
-                        aria-label="Edit text" aria-pressed="@(_textMode ? "true" : "false")" disabled="@(!CanEditText && !_textMode)" @onclick="ToggleTextModeAsync"><Icon Name="edit-text" /></button>
+                <button type="button" class="icon-button" title="@(CanEditText || _textMode ? T("Edit text: double-click a paragraph to change it") : T(_doc.TextEditRestriction ?? "The text cannot be edited"))"
+                        aria-label="@T("Edit text")" aria-pressed="@(_textMode ? "true" : "false")" disabled="@(!CanEditText && !_textMode)" @onclick="ToggleTextModeAsync"><Icon Name="edit-text" /></button>
             }
             @if (_doc != null && _config.ShowDownload)
             {
-                <button type="button" class="icon-button" title="Download the PDF" aria-label="Download the PDF" @onclick="Download"><Icon Name="download" /></button>
+                <button type="button" class="icon-button" title="@T("Download the PDF")" aria-label="@T("Download the PDF")" @onclick="Download"><Icon Name="download" /></button>
             }
             @if (_doc != null && _config.ShowPrint)
             {
-                <button type="button" class="icon-button" title="@(_doc.CanPrint ? "Print" : "This document does not allow printing")" aria-label="Print"
+                <button type="button" class="icon-button" title="@(_doc.CanPrint ? T("Print") : T("This document does not allow printing"))" aria-label="@T("Print")"
                         disabled="@(_printing || !_doc.CanPrint)" @onclick="PrintAsync"><Icon Name="print" /></button>
             }
             @if (Embedded && _config.Mode == EmbedMode.SizedContainer && _config.ShowFullScreen && _canFullscreen)
             {
-                <button type="button" class="icon-button" title="Full screen" aria-label="Full screen" @onclick="ToggleFullscreen"><Icon Name="fullscreen" /></button>
+                <button type="button" class="icon-button" title="@T("Full screen")" aria-label="@T("Full screen")" @onclick="ToggleFullscreen"><Icon Name="fullscreen" /></button>
             }
-            <button type="button" class="icon-button" title="Night pages: invert page colours (I)" aria-label="Night pages" aria-pressed="@(_night ? "true" : "false")" @onclick="ToggleNight"><Icon Name="invert" /></button>
+            <button type="button" class="icon-button" title="@T("Night pages: invert page colours (I)")" aria-label="@T("Night pages")" aria-pressed="@(_night ? "true" : "false")" @onclick="ToggleNight"><Icon Name="invert" /></button>
             @if (!Embedded)
             {
                 <button type="button" class="icon-button" title="@($"Theme: {_theme} (D)")" aria-label="@($"Colour theme: {_theme}")" @onclick="CycleTheme"><Icon Name="@ThemeIcon" /></button>
@@ -130,42 +130,42 @@
         <div class="group phone-only phone-actions">
             @if (_doc != null)
             {
-                <button type="button" class="icon-button" id="search-toggle" title="Find in document" aria-label="Find in document"
+                <button type="button" class="icon-button" id="search-toggle" title="@T("Find in document")" aria-label="@T("Find in document")"
                         aria-expanded="@(_searchOpen ? "true" : "false")" @onclick="OpenSearch"><Icon Name="search" /></button>
             }
-            <button type="button" class="icon-button" id="more-button" title="More" aria-label="More commands" aria-haspopup="menu"
+            <button type="button" class="icon-button" id="more-button" title="@T("More")" aria-label="@T("More commands")" aria-haspopup="menu"
                     aria-expanded="@(_moreOpen ? "true" : "false")" aria-controls="@(_moreOpen ? "more-menu" : null)" @onclick="ToggleMoreMenu"><Icon Name="more" /></button>
         </div>
         @if (_moreOpen)
         {
             <div class="menu-backdrop" aria-hidden="true" @onclick="() => CloseMoreMenu()"></div>
-            <div class="more-menu" id="more-menu" role="menu" aria-label="More commands" @onkeydown="OnMoreMenuKey">
+            <div class="more-menu" id="more-menu" role="menu" aria-label="@T("More commands")" @onkeydown="OnMoreMenuKey">
                 @if (!Embedded)
                 {
                     <button type="button" role="menuitem" class="menu-item" @onclick="async () => { CloseMoreMenu(); await OpenSampleAsync(); }"><Icon Name="sample" /> Open the engine tour</button>
                 }
                 @if (ShowsSaveButton)
                 {
-                    <button type="button" role="menuitem" class="menu-item" disabled="@(Saving || !IsDirty)" @onclick="async () => { CloseMoreMenu(); await SaveFromButton(); }"><Icon Name="save" /> @(Saving ? "Saving…" : "Save")</button>
+                    <button type="button" role="menuitem" class="menu-item" disabled="@(Saving || !IsDirty)" @onclick="async () => { CloseMoreMenu(); await SaveFromButton(); }"><Icon Name="save" /> @(Saving ? T("Saving…") : T("Save"))</button>
                 }
                 @if (_doc != null && ShowsEditTextButton)
                 {
                     <button type="button" role="menuitemcheckbox" class="menu-item" aria-checked="@(_textMode ? "true" : "false")" disabled="@(!CanEditText && !_textMode)"
-                            @onclick="async () => { CloseMoreMenu(); await ToggleTextModeAsync(); }"><Icon Name="edit-text" /> Edit text</button>
+                            @onclick="async () => { CloseMoreMenu(); await ToggleTextModeAsync(); }"><Icon Name="edit-text" /> @T("Edit text")</button>
                 }
                 @if (_doc != null && _config.ShowDownload)
                 {
-                    <button type="button" role="menuitem" class="menu-item" @onclick="async () => { CloseMoreMenu(); await Download(); }"><Icon Name="download" /> Download the PDF</button>
+                    <button type="button" role="menuitem" class="menu-item" @onclick="async () => { CloseMoreMenu(); await Download(); }"><Icon Name="download" /> @T("Download the PDF")</button>
                 }
                 @if (_doc != null && _config.ShowPrint)
                 {
-                    <button type="button" role="menuitem" class="menu-item" disabled="@(_printing || !_doc.CanPrint)" @onclick="async () => { CloseMoreMenu(); await PrintAsync(); }"><Icon Name="print" /> Print</button>
+                    <button type="button" role="menuitem" class="menu-item" disabled="@(_printing || !_doc.CanPrint)" @onclick="async () => { CloseMoreMenu(); await PrintAsync(); }"><Icon Name="print" /> @T("Print")</button>
                 }
                 @if (Embedded && _config.Mode == EmbedMode.SizedContainer && _config.ShowFullScreen && _canFullscreen)
                 {
-                    <button type="button" role="menuitem" class="menu-item" @onclick="() => { CloseMoreMenu(); ToggleFullscreen(); }"><Icon Name="fullscreen" /> Full screen</button>
+                    <button type="button" role="menuitem" class="menu-item" @onclick="() => { CloseMoreMenu(); ToggleFullscreen(); }"><Icon Name="fullscreen" /> @T("Full screen")</button>
                 }
-                <button type="button" role="menuitemcheckbox" class="menu-item" aria-checked="@(_night ? "true" : "false")" @onclick="() => { CloseMoreMenu(); ToggleNight(); }"><Icon Name="invert" /> Night pages</button>
+                <button type="button" role="menuitemcheckbox" class="menu-item" aria-checked="@(_night ? "true" : "false")" @onclick="() => { CloseMoreMenu(); ToggleNight(); }"><Icon Name="invert" /> @T("Night pages")</button>
                 @if (!Embedded)
                 {
                     <button type="button" role="menuitem" class="menu-item" @onclick="() => { CloseMoreMenu(); CycleTheme(); }"><Icon Name="@ThemeIcon" /> @($"Theme: {_theme}")</button>
@@ -179,22 +179,22 @@
     {
         var look = CurrentTextLook;
         bool editing = _textEdit != null;
-        <div class="annot-toolbar text-toolbar" role="toolbar" aria-label="Text formatting">
-            <div class="group" role="group" aria-label="Font">
-                <select aria-label="Font" title="Font" value="@TextFamilyValue" disabled="@(!editing)" @onchange="PickTextFamily">
+        <div class="annot-toolbar text-toolbar" role="toolbar" aria-label="@T("Text formatting")">
+            <div class="group" role="group" aria-label="@T("Font")">
+                <select aria-label="@T("Font")" title="@T("Font")" value="@TextFamilyValue" disabled="@(!editing)" @onchange="PickTextFamily">
                     @if (TextFamilyValue.Length == 0)
                     {
-                        <option value="">Font</option>
+                        <option value="">@T("Font")</option>
                     }
                     @foreach (var family in TextFamilies)
                     {
                         <option value="@family">@family</option>
                     }
                 </select>
-                <select aria-label="Font size" title="Font size" value="@TextSizeValue" disabled="@(!editing)" @onchange="PickTextSize">
+                <select aria-label="@T("Font size")" title="@T("Font size")" value="@TextSizeValue" disabled="@(!editing)" @onchange="PickTextSize">
                     @if (!TextSizes.Any(z => z.ToString(System.Globalization.CultureInfo.InvariantCulture) == TextSizeValue))
                     {
-                        <option value="@TextSizeValue">@(TextSizeValue.Length > 0 ? TextSizeValue : "Size")</option>
+                        <option value="@TextSizeValue">@(TextSizeValue.Length > 0 ? TextSizeValue : T("Size"))</option>
                     }
                     @foreach (var size in TextSizes)
                     {
@@ -202,63 +202,63 @@
                         <option value="@v">@v</option>
                     }
                 </select>
-                <button type="button" class="icon-button" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed="@(look.Bold == true ? "true" : look.Bold == null ? "mixed" : "false")"
+                <button type="button" class="icon-button" title="@T("Bold (Ctrl+B)")" aria-label="@T("Bold")" aria-pressed="@(look.Bold == true ? "true" : look.Bold == null ? "mixed" : "false")"
                         disabled="@(!editing)" @onmousedown:preventDefault="true" @onclick="ToggleTextBold"><Icon Name="bold" /></button>
-                <button type="button" class="icon-button" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed="@(look.Italic == true ? "true" : look.Italic == null ? "mixed" : "false")"
+                <button type="button" class="icon-button" title="@T("Italic (Ctrl+I)")" aria-label="@T("Italic")" aria-pressed="@(look.Italic == true ? "true" : look.Italic == null ? "mixed" : "false")"
                         disabled="@(!editing)" @onmousedown:preventDefault="true" @onclick="ToggleTextItalic"><Icon Name="italic" /></button>
             </div>
-            <div class="group swatches" role="group" aria-label="Text colour">
+            <div class="group swatches" role="group" aria-label="@T("Text colour")">
                 @foreach (var (colour, name) in ViewerToolColors.Palette)
                 {
                     var c = colour;
-                    <button type="button" class="swatch" style="background:@c" title="@($"Text colour {name}")" aria-label="@($"Text colour {name}")" disabled="@(!editing)"
+                    <button type="button" class="swatch" style="background:@c" title="@T("Text colour {0}", T(name))" aria-label="@T("Text colour {0}", T(name))" disabled="@(!editing)"
                             @onmousedown:preventDefault="true" @onclick="() => PickTextColor(c)"></button>
                 }
             </div>
-            <div class="group" role="group" aria-label="Alignment">
+            <div class="group" role="group" aria-label="@T("Alignment")">
                 @foreach (var (alignment, icon, label) in new[] { (PdfEngine.Vector.Editing.PdfTextAlignment.Left, "align-left", "Align left (Ctrl+L)"), (PdfEngine.Vector.Editing.PdfTextAlignment.Center, "align-center", "Centre (Ctrl+E)"),
                                                                  (PdfEngine.Vector.Editing.PdfTextAlignment.Right, "align-right", "Align right (Ctrl+R)"), (PdfEngine.Vector.Editing.PdfTextAlignment.Justified, "align-justify", "Justify (Ctrl+J)") })
                 {
                     var a = alignment;
-                    <button type="button" class="icon-button" title="@label" aria-label="@label" aria-pressed="@(_textEdit?.Editor.Alignment == a ? "true" : "false")" disabled="@(!editing)"
+                    <button type="button" class="icon-button" title="@T(label)" aria-label="@T(label)" aria-pressed="@(_textEdit?.Editor.Alignment == a ? "true" : "false")" disabled="@(!editing)"
                             @onmousedown:preventDefault="true" @onclick="() => AlignText(a)"><Icon Name="@icon" /></button>
                 }
-                <button type="button" class="icon-button" title="New paragraph below (Enter at the end of a paragraph)" aria-label="New paragraph below" disabled="@(!editing)"
+                <button type="button" class="icon-button" title="@T("New paragraph below (Enter at the end of a paragraph)")" aria-label="@T("New paragraph below")" disabled="@(!editing)"
                         @onmousedown:preventDefault="true" @onclick="NewParagraphBelow"><Icon Name="paragraph" /></button>
             </div>
-            <div class="group" role="group" aria-label="Edit">
-                <button type="button" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled="@(!CanUndoText)" @onmousedown:preventDefault="true" @onclick="() => UndoTextAsync(redo: false)"><Icon Name="undo" /></button>
-                <button type="button" class="icon-button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled="@(!CanRedoText)" @onmousedown:preventDefault="true" @onclick="() => UndoTextAsync(redo: true)"><Icon Name="redo" /></button>
+            <div class="group" role="group" aria-label="@T("Edit")">
+                <button type="button" class="icon-button" title="@T("Undo (Ctrl+Z)")" aria-label="@T("Undo")" disabled="@(!CanUndoText)" @onmousedown:preventDefault="true" @onclick="() => UndoTextAsync(redo: false)"><Icon Name="undo" /></button>
+                <button type="button" class="icon-button" title="@T("Redo (Ctrl+Y)")" aria-label="@T("Redo")" disabled="@(!CanRedoText)" @onmousedown:preventDefault="true" @onclick="() => UndoTextAsync(redo: true)"><Icon Name="redo" /></button>
                 @if (editing)
                 {
-                    <button type="button" class="button" title="Drop the change (Esc)" @onclick="CancelTextEdit">Cancel</button>
-                    <button type="button" class="button primary" title="Keep the change (Ctrl+Enter)" @onclick="CommitTextEditAsync">Done</button>
+                    <button type="button" class="button" title="@T("Drop the change (Esc)")" @onclick="CancelTextEdit">@T("Cancel")</button>
+                    <button type="button" class="button primary" title="@T("Keep the change (Ctrl+Enter)")" @onclick="CommitTextEditAsync">@T("Done")</button>
                 }
-                <button type="button" class="button quiet" title="Stop editing text" @onclick="ToggleTextModeAsync">Close</button>
+                <button type="button" class="button quiet" title="@T("Stop editing text")" @onclick="ToggleTextModeAsync">@T("Close")</button>
             </div>
         </div>
     }
 
     @if (_doc != null && ShowsAnnotationToolbar)
     {
-        <div class="annot-toolbar" role="toolbar" aria-label="Comment and markup tools">
-            <div class="group" role="group" aria-label="Tools">
+        <div class="annot-toolbar" role="toolbar" aria-label="@T("Comment and markup tools")">
+            <div class="group" role="group" aria-label="@T("Tools")">
                 @foreach (var (tool, icon, label) in ToolButtons)
                 {
                     if (IsMarkupTool(tool) && !_textSelectionEnabled || !ShowsToolButton(tool)) continue;
                     var t = tool;
-                    <button type="button" class="icon-button" title="@label" aria-label="@label" aria-pressed="@(_tool == t || t == Tool.Stamp && _tool == Tool.CustomStamp ? "true" : "false")" @onclick="() => SetTool(t)"><Icon Name="@icon" /></button>
+                    <button type="button" class="icon-button" title="@T(label)" aria-label="@T(label)" aria-pressed="@(_tool == t || t == Tool.Stamp && _tool == Tool.CustomStamp ? "true" : "false")" @onclick="() => SetTool(t)"><Icon Name="@icon" /></button>
                 }
                 @if (_tool is Tool.Stamp or Tool.CustomStamp)
                 {
-                    <select aria-label="Stamp" value="@StampValue" @onchange="PickStampAsync">
+                    <select aria-label="@T("Stamp")" value="@StampValue" @onchange="PickStampAsync">
                         @foreach (var stamp in PdfEngine.Vector.Annotations.PdfStamps.Standard)
                         {
                             <option value="@stamp.Name">@stamp.Label</option>
                         }
                         @if (_savedStamps.Count > 0)
                         {
-                            <optgroup label="Saved stamps">
+                            <optgroup label="@T("Saved stamps")">
                                 @foreach (var saved in _savedStamps)
                                 {
                                     <option value="@($"C:{saved.Id}")">@saved.Name</option>
@@ -269,15 +269,15 @@
                         {
                             <option value="@CurrentStampOption">@_customStampName</option>
                         }
-                        <option value="@CustomStampOption">Custom stamp…</option>
+                        <option value="@CustomStampOption">@T("Custom stamp…")</option>
                     </select>
                 }
             </div>
-            <div class="group swatches" role="group" aria-label="Colour">
+            <div class="group swatches" role="group" aria-label="@T("Colour")">
                 @foreach (var (colour, name) in ViewerToolColors.Palette)
                 {
                     var c = colour;
-                    <button type="button" class="swatch" style="background:@c" title="@($"Colour {name}")" aria-label="@($"Colour {name}")"
+                    <button type="button" class="swatch" style="background:@c" title="@T("Colour {0}", T(name))" aria-label="@T("Colour {0}", T(name))"
                             aria-pressed="@(string.Equals(CurrentColor, c, StringComparison.OrdinalIgnoreCase) ? "true" : "false")" @onclick="() => PickColor(c)"></button>
                 }
             </div>
@@ -285,58 +285,58 @@
             {
                 var fill = FillValue(style.Fill);
                 var dash = DashValue(style.Dash);
-                <div class="group shape-style" role="group" aria-label="Shape style">
-                    <select aria-label="Fill" title="Fill" value="@fill" @onchange="PickFill">
-                        <option value="none">No fill</option>
+                <div class="group shape-style" role="group" aria-label="@T("Shape style")">
+                    <select aria-label="@T("Fill")" title="@T("Fill")" value="@fill" @onchange="PickFill">
+                        <option value="none">@T("No fill")</option>
                         @foreach (var (value, label) in ViewerToolColors.Palette)
                         {
-                            <option value="@value">@($"{label} fill")</option>
+                            <option value="@value">@T("{0} fill", T(label))</option>
                         }
                         @if (fill == "current")
                         {
-                            <option value="current">Current fill</option>
+                            <option value="current">@T("Current fill")</option>
                         }
                     </select>
-                    <select aria-label="Line style" title="Line style" value="@dash" @onchange="PickDash">
-                        <option value="solid">Solid</option>
-                        <option value="dashed">Dashed</option>
-                        <option value="dotted">Dotted</option>
+                    <select aria-label="@T("Line style")" title="@T("Line style")" value="@dash" @onchange="PickDash">
+                        <option value="solid">@T("Solid")</option>
+                        <option value="dashed">@T("Dashed")</option>
+                        <option value="dotted">@T("Dotted")</option>
                         @if (dash == "current")
                         {
-                            <option value="current">Current dash</option>
+                            <option value="current">@T("Current dash")</option>
                         }
                     </select>
                     @if (CurrentHasEndings)
                     {
-                        <select aria-label="Line start" title="Line start" value="@style.Start" @onchange="e => PickEnding(true, e)">
+                        <select aria-label="@T("Line start")" title="@T("Line start")" value="@style.Start" @onchange="e => PickEnding(true, e)">
                             @foreach (var (name, label) in EndingNames)
                             {
-                                <option value="@name">@($"Start: {label}")</option>
+                                <option value="@name">@T("Start: {0}", T(label))</option>
                             }
                         </select>
-                        <select aria-label="Line end" title="Line end" value="@style.End" @onchange="e => PickEnding(false, e)">
+                        <select aria-label="@T("Line end")" title="@T("Line end")" value="@style.End" @onchange="e => PickEnding(false, e)">
                             @foreach (var (name, label) in EndingNames)
                             {
-                                <option value="@name">@($"End: {label}")</option>
+                                <option value="@name">@T("End: {0}", T(label))</option>
                             }
                         </select>
                     }
                 </div>
             }
-            <div class="group" role="group" aria-label="Edit">
-                <button type="button" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled="@(_session?.CanUndo != true)" @onclick="Undo"><Icon Name="undo" /></button>
-                <button type="button" class="icon-button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled="@(_session?.CanRedo != true)" @onclick="Redo"><Icon Name="redo" /></button>
+            <div class="group" role="group" aria-label="@T("Edit")">
+                <button type="button" class="icon-button" title="@T("Undo (Ctrl+Z)")" aria-label="@T("Undo")" disabled="@(_session?.CanUndo != true)" @onclick="Undo"><Icon Name="undo" /></button>
+                <button type="button" class="icon-button" title="@T("Redo (Ctrl+Y)")" aria-label="@T("Redo")" disabled="@(_session?.CanRedo != true)" @onclick="Redo"><Icon Name="redo" /></button>
                 @if (Selected is { } sel)
                 {
                     @if (sel.Kind is ViewerAnnotationKind.Note or ViewerAnnotationKind.FreeText or ViewerAnnotationKind.Reply)
                     {
-                        <button type="button" class="icon-button" title="Edit the text" aria-label="Edit the text" @onclick="() => StartEditing(sel, isNew: false)"><Icon Name="text" /></button>
+                        <button type="button" class="icon-button" title="@T("Edit the text")" aria-label="@T("Edit the text")" @onclick="() => StartEditing(sel, isNew: false)"><Icon Name="text" /></button>
                     }
                     @if (sel.Kind != ViewerAnnotationKind.Reply)
                     {
-                        <button type="button" class="icon-button" title="Move the annotation: then click its new place" aria-label="Move the annotation" @onclick="() => PickUpAsync(sel.Id)"><Icon Name="move" /></button>
+                        <button type="button" class="icon-button" title="@T("Move the annotation: then click its new place")" aria-label="@T("Move the annotation")" @onclick="() => PickUpAsync(sel.Id)"><Icon Name="move" /></button>
                     }
-                    <button type="button" class="icon-button" title="Delete the annotation (Delete)" aria-label="Delete the annotation" @onclick="DeleteSelected"><Icon Name="trash" /></button>
+                    <button type="button" class="icon-button" title="@T("Delete the annotation (Delete)")" aria-label="@T("Delete the annotation")" @onclick="DeleteSelected"><Icon Name="trash" /></button>
                 }
             </div>
         </div>
@@ -352,7 +352,7 @@
         <div class="banner error" role="alert">
             <Icon Name="info" />
             <p>@_error</p>
-            <button type="button" class="icon-button" aria-label="Dismiss" @onclick="() => _error = null"><Icon Name="close" /></button>
+            <button type="button" class="icon-button" aria-label="@T("Dismiss")" @onclick="() => _error = null"><Icon Name="close" /></button>
         </div>
     }
     @if (_notice != null && _error == null)
@@ -362,37 +362,37 @@
             <p>@_notice</p>
             @if (_canUseLocalFonts && !_localFontsLoaded && _noticeIsFonts)
             {
-                <button type="button" class="button" @onclick="UseLocalFontsAsync">Use this device's fonts</button>
+                <button type="button" class="button" @onclick="UseLocalFontsAsync">@T("Use this device's fonts")</button>
             }
-            <button type="button" class="icon-button" aria-label="Dismiss" @onclick="DismissNotice"><Icon Name="close" /></button>
+            <button type="button" class="icon-button" aria-label="@T("Dismiss")" @onclick="DismissNotice"><Icon Name="close" /></button>
         </div>
     }
     @if (_restBackoff.GaveUp && _doc is { IsComplete: false } && _error == null)
     {
         <div class="banner notice" role="status">
             <Icon Name="info" />
-            <p>The rest of the file could not be read. Pages already read still show.</p>
-            <button type="button" class="button" @onclick="RetryLoadRestAsync">Try again</button>
+            <p>@T("The rest of the file could not be read. Pages already read still show.")</p>
+            <button type="button" class="button" @onclick="RetryLoadRestAsync">@T("Try again")</button>
         </div>
     }
 
     <div class="body">
         @if (_doc != null && _sidebarOpen && _config.HasSidePanel)
         {
-            <aside class="sidebar" aria-label="Side panel">
+            <aside class="sidebar" aria-label="@T("Side panel")">
                 <div class="tabs" role="tablist">
                     @if (_config.ShowBookmarks)
                     {
-                        <button type="button" role="tab" id="tab-outline" aria-selected="@(_panel == Panel.Outline ? "true" : "false")" aria-controls="@(_panel == Panel.Outline ? "panel-outline" : null)" tabindex="@(_panel == Panel.Outline ? 0 : -1)" @onclick="() => _panel = Panel.Outline">Outline</button>
+                        <button type="button" role="tab" id="tab-outline" aria-selected="@(_panel == Panel.Outline ? "true" : "false")" aria-controls="@(_panel == Panel.Outline ? "panel-outline" : null)" tabindex="@(_panel == Panel.Outline ? 0 : -1)" @onclick="() => _panel = Panel.Outline">@T("Outline")</button>
                     }
                     @if (_config.ShowThumbnails)
                     {
-                        <button type="button" role="tab" id="tab-thumbnails" aria-selected="@(_panel == Panel.Thumbnails ? "true" : "false")" aria-controls="@(_panel == Panel.Thumbnails ? "panel-thumbnails" : null)" tabindex="@(_panel == Panel.Thumbnails ? 0 : -1)" @onclick="ShowThumbnails">Pages</button>
+                        <button type="button" role="tab" id="tab-thumbnails" aria-selected="@(_panel == Panel.Thumbnails ? "true" : "false")" aria-controls="@(_panel == Panel.Thumbnails ? "panel-thumbnails" : null)" tabindex="@(_panel == Panel.Thumbnails ? 0 : -1)" @onclick="ShowThumbnails">@T("Pages")</button>
                     }
-                    <button type="button" role="tab" id="tab-results" aria-selected="@(_panel == Panel.Results ? "true" : "false")" aria-controls="@(_panel == Panel.Results ? "panel-results" : null)" tabindex="@(_panel == Panel.Results ? 0 : -1)" @onclick="() => _panel = Panel.Results">Results @(_hits.Count > 0 ? $"({_hits.Count})" : "")</button>
+                    <button type="button" role="tab" id="tab-results" aria-selected="@(_panel == Panel.Results ? "true" : "false")" aria-controls="@(_panel == Panel.Results ? "panel-results" : null)" tabindex="@(_panel == Panel.Results ? 0 : -1)" @onclick="() => _panel = Panel.Results">@T("Results") @(_hits.Count > 0 ? $"({_hits.Count})" : "")</button>
                     @if (ShowsCommentsPanel)
                     {
-                        <button type="button" role="tab" id="tab-comments" aria-selected="@(_panel == Panel.Comments ? "true" : "false")" aria-controls="@(_panel == Panel.Comments ? "panel-comments" : null)" tabindex="@(_panel == Panel.Comments ? 0 : -1)" @onclick="() => _panel = Panel.Comments">Comments @(CommentCount > 0 ? $"({CommentCount})" : "")</button>
+                        <button type="button" role="tab" id="tab-comments" aria-selected="@(_panel == Panel.Comments ? "true" : "false")" aria-controls="@(_panel == Panel.Comments ? "panel-comments" : null)" tabindex="@(_panel == Panel.Comments ? 0 : -1)" @onclick="() => _panel = Panel.Comments">@T("Comments") @(CommentCount > 0 ? $"({CommentCount})" : "")</button>
                     }
                 </div>
                 @if (_panel == Panel.Comments && ShowsCommentsPanel)
@@ -401,7 +401,7 @@
                     <div id="panel-comments" role="tabpanel" aria-labelledby="tab-comments" class="panel">
                         @if (comments.Count == 0)
                         {
-                            <p class="muted empty">@(CanEditAnnotations && _config.HasAnnotationTools ? "No comments yet. Use the tools above the pages to add one." : "This document has no comments.")</p>
+                            <p class="muted empty">@(CanEditAnnotations && _config.HasAnnotationTools ? T("No comments yet. Use the tools above the pages to add one.") : T("This document has no comments."))</p>
                         }
                         else
                         {
@@ -412,7 +412,7 @@
                                     int level = item.Level;
                                     <li style="@(level > 0 ? $"margin-left:{Math.Min(level, 6) * 14}px;border-left:2px solid var(--border)" : null)">
                                         <button type="button" class="result@(a.Id == _selectedId ? " current" : "")" aria-current="@(a.Id == _selectedId ? "true" : null)" @onclick="() => SelectFromPanel(a)">
-                                            <span class="result-page"><span class="dot" style="background:@a.Color"></span>@item.Label@(level == 0 ? $", page {a.Page}" : "")@(a.Author.Length > 0 ? $", {a.Author}" : "")@(item.Status != null ? $", {item.Status}" : "")</span>
+                                            <span class="result-page"><span class="dot" style="background:@a.Color"></span>@T(item.Label)@(level == 0 ? T(", page {0}", a.Page) : "")@(a.Author.Length > 0 ? $", {a.Author}" : "")@(item.Status != null ? $", {T(item.Status)}" : "")</span>
                                             @if (a.Contents.Length > 0)
                                             {
                                                 <span class="result-text">@(a.Contents.Length > 200 ? a.Contents[..200] + "…" : a.Contents)</span>
@@ -421,10 +421,10 @@
                                         @if (a.Id == _selectedId && CanEditAnnotations && level == 0)
                                         {
                                             <div class="reply-form">
-                                                <select aria-label="Review status" title="Review status" value="@(item.Status ?? "None")" @onchange="e => SetReviewState(a, e)">
+                                                <select aria-label="@T("Review status")" title="@T("Review status")" value="@(item.Status ?? "None")" @onchange="e => SetReviewState(a, e)">
                                                     @foreach (var state in ViewerEditSession.ReviewStates)
                                                     {
-                                                        <option value="@state">@(state == "None" ? "No status" : state)</option>
+                                                        <option value="@state">@(state == "None" ? T("No status") : T(state))</option>
                                                     }
                                                 </select>
                                             </div>
@@ -434,13 +434,13 @@
                                             @if (_replyTo == a.Id)
                                             {
                                                 <div class="reply-form">
-                                                    <textarea rows="2" aria-label="Reply" placeholder="Write a reply" maxlength="@ViewerAnnotationStore.MaxContentsLength" @bind="_replyText" @bind:event="oninput"></textarea>
-                                                    <button type="button" class="button primary" disabled="@(_replyText.Trim().Length == 0)" @onclick="SendReply">Reply</button>
+                                                    <textarea rows="2" aria-label="@T("Reply")" placeholder="@T("Write a reply")" maxlength="@ViewerAnnotationStore.MaxContentsLength" @bind="_replyText" @bind:event="oninput"></textarea>
+                                                    <button type="button" class="button primary" disabled="@(_replyText.Trim().Length == 0)" @onclick="SendReply">@T("Reply")</button>
                                                 </div>
                                             }
                                             else
                                             {
-                                                <div class="reply-form"><button type="button" class="button" @onclick="() => StartReply(a)">Reply</button></div>
+                                                <div class="reply-form"><button type="button" class="button" @onclick="() => StartReply(a)">@T("Reply")</button></div>
                                             }
                                         }
                                     </li>
@@ -459,7 +459,7 @@
                                 int number = pv.Number;
                                 <li>
                                     <button type="button" class="thumb@(number == _currentPage ? " current" : "")" id="thumb-@number" data-thumb="@number"
-                                            aria-label="@($"Page {number}")" aria-current="@(number == _currentPage ? "page" : null)" @onclick="() => GoToPageFromPanel(number)">
+                                            aria-label="@T("Page {0}", number)" aria-current="@(number == _currentPage ? "page" : null)" @onclick="() => GoToPageFromPanel(number)">
                                         <span class="thumb-page" style="width:@Px(tw);height:@Px(th)"><canvas></canvas></span>
                                         <span class="thumb-number">@number</span>
                                     </button>
@@ -473,11 +473,11 @@
                     <div id="panel-outline" role="tabpanel" aria-labelledby="tab-outline" class="panel">
                         @if (_outline.Count == 0)
                         {
-                            <p class="muted empty">This document has no outline.</p>
+                            <p class="muted empty">@T("This document has no outline.")</p>
                         }
                         else
                         {
-                            <OutlineTree Items="_outline" CurrentPage="_currentPage" OnSelect="GoToBookmark" />
+                            <OutlineTree Items="_outline" Label="@T("Document outline")" CurrentPage="_currentPage" OnSelect="GoToBookmark" />
                         }
                     </div>
                 }
@@ -497,7 +497,7 @@
                                     var hit = _hits[i];
                                     <li>
                                         <button type="button" class="result@(index == _currentHit ? " current" : "")" aria-current="@(index == _currentHit ? "true" : null)" @onclick="() => { SelectHit(index); CloseDrawer(); }">
-                                            <span class="result-page">Page @hit.Page</span>
+                                            <span class="result-page">@T("Page {0}", hit.Page)</span>
                                             <span class="result-text">@hit.Before<mark>@hit.Match</mark>@hit.After</span>
                                         </button>
                                     </li>
@@ -511,13 +511,13 @@
             <div class="sidebar-backdrop" aria-hidden="true" @onclick="ToggleSidebar"></div>
         }
 
-        <main id="pages" class="@PagesClass" tabindex="0" aria-label="@(_doc == null ? "Start" : "Document pages")">
+        <main id="pages" class="@PagesClass" tabindex="0" aria-label="@(_doc == null ? "Start" : T("Document pages"))">
             @if (_doc == null && Embedded)
             {
                 <section class="embed-wait">
                     @if (_error == null)
                     {
-                        <p class="loading" role="status"><span class="spinner" aria-hidden="true"></span> @(_loading ? _loadingText : "Waiting for the document…")</p>
+                        <p class="loading" role="status"><span class="spinner" aria-hidden="true"></span> @(_loading ? _loadingText : T("Waiting for the document…"))</p>
                     }
                 </section>
             }
@@ -553,14 +553,14 @@
             }
             else
             {
-                <p id="handle-help" hidden>Arrow keys change it, with Shift in larger steps. Escape gives up the change.</p>
+                <p id="handle-help" hidden>@T("Arrow keys change it, with Shift in larger steps. Escape gives up the change.")</p>
                 @foreach (var pv in _doc.Pages)
                 {
                     var (w, h) = CssSize(pv);
                     <div class="page" id="page-@pv.Number" data-page="@pv.Number" style="width:@Px(w);height:@Px(h)"
-                         role="group" aria-label="@($"Page {pv.Number} of {_doc.PageCount}")">
+                         role="group" aria-label="@T("Page {0} of {1}", pv.Number, _doc.PageCount)">
                         @{ string? words = _pageText.GetValueOrDefault(pv.Number); }
-                        <canvas role="img" aria-label="@($"Page {pv.Number} of {_doc.PageCount}")" aria-hidden="@(string.IsNullOrEmpty(words) ? null : "true")"></canvas>
+                        <canvas role="img" aria-label="@T("Page {0} of {1}", pv.Number, _doc.PageCount)" aria-hidden="@(string.IsNullOrEmpty(words) ? null : "true")"></canvas>
                         @if (!string.IsNullOrEmpty(words))
                         {
                             <div class="visually-hidden page-text">@words</div>
@@ -574,7 +574,7 @@
                                 @foreach (var r in link.Areas)
                                 {
                                     <span class="link-hit" role="link" data-link="@li" tabindex="@(first ? "0" : "-1")" aria-hidden="@(first ? null : "true")"
-                                          title="@link.Description" aria-label="@LinkLabel(link)"
+                                          title="@Describe(link.Target)" aria-label="@LinkLabel(link)"
                                           style="left:@Pct(r.X / pv.Width);top:@Pct(r.Y / pv.Height);width:@Pct(Math.Max(r.Width, 2) / pv.Width);height:@Pct(Math.Max(r.Height, 2) / pv.Height)"></span>
                                     first = false;
                                 }
@@ -595,14 +595,14 @@
                                 var r = _doc.Geometry[pv.Number - 1].ToShown(a.Box);
                                 bool selected = a.Id == _selectedId;
                                 <span class="annot-hit@(selected ? " selected" : "")" data-annot="@a.Id" role="button" tabindex="0" aria-pressed="@(selected ? "true" : "false")"
-                                      aria-label="@AnnotationName(a)" aria-describedby="@(selected && CanEditAnnotations ? "handle-help" : null)" title="@(a.Contents.Length > 0 ? a.Contents : ViewerEditSession.Label(a))"
+                                      aria-label="@AnnotationName(a)" aria-describedby="@(selected && CanEditAnnotations ? "handle-help" : null)" title="@(a.Contents.Length > 0 ? a.Contents : T(ViewerEditSession.Label(a)))"
                                       style="left:@Pct(r.X / pv.Width);top:@Pct(r.Y / pv.Height);width:@Pct(Math.Max(r.Width, 4) / pv.Width);height:@Pct(Math.Max(r.Height, 4) / pv.Height)"></span>
                                 @if (selected && CanEditAnnotations && a is { IsCallout: true } callout)
                                 {
                                     // The selected callout's anchor: drag it to move the spot the callout points to.
                                     var ap = _doc.Geometry[pv.Number - 1].ToShown(callout.Callout[0], callout.Callout[1]);
-                                    <span class="callout-anchor" data-anchor="@callout.Id" role="button" tabindex="0" aria-describedby="handle-help" aria-label="The spot the callout points to"
-                                          title="Drag to move the spot the callout points to, or click it and then its new place" style="left:@Pct(ap.X / pv.Width);top:@Pct(ap.Y / pv.Height)"></span>
+                                    <span class="callout-anchor" data-anchor="@callout.Id" role="button" tabindex="0" aria-describedby="handle-help" aria-label="@T("The spot the callout points to")"
+                                          title="@T("Drag to move the spot the callout points to, or click it and then its new place")" style="left:@Pct(ap.X / pv.Width);top:@Pct(ap.Y / pv.Height)"></span>
                                 }
                                 @if (selected && CanEditAnnotations && a is var shape && ViewerEditSession.HasVertexHandles(shape))
                                 {
@@ -614,7 +614,7 @@
                                         var vp = sg.ToShown(shape.Vertices[2 * vi], shape.Vertices[2 * vi + 1]);
                                         <span class="vertex-handle" data-vertex="@shape.Id" data-index="@vi" data-closed="@(closed ? "true" : null)"
                                               data-x="@Frac(vp.X / pv.Width)" data-y="@Frac(vp.Y / pv.Height)" role="button" tabindex="0" aria-describedby="handle-help"
-                                              aria-label="@($"Point {vi + 1} of {shape.Vertices.Count / 2}")" title="Drag to move this point, or click it and then its new place"
+                                              aria-label="@T("Point {0} of {1}", vi + 1, shape.Vertices.Count / 2)" title="@T("Drag to move this point, or click it and then its new place")"
                                               style="left:@Pct(vp.X / pv.Width);top:@Pct(vp.Y / pv.Height)"></span>
                                     }
                                 }
@@ -624,12 +624,12 @@
                                     @for (int ci = 0; ci < 4; ci++)
                                     {
                                         <span class="stamp-handle" data-stamp="@a.Id" data-corner="@ci" data-corners="@sh.Corners" data-degrees="@Frac(sh.Degrees)"
-                                              role="button" tabindex="0" aria-describedby="handle-help" aria-label="@($"Resize the stamp, corner {ci + 1} of 4")" title="Drag to resize the stamp, or click it and then its new place"
+                                              role="button" tabindex="0" aria-describedby="handle-help" aria-label="@T("Resize the stamp, corner {0} of 4", ci + 1)" title="@T("Drag to resize the stamp, or click it and then its new place")"
                                               style="left:@Pct(sh.Shown[ci].X / pv.Width);top:@Pct(sh.Shown[ci].Y / pv.Height)"></span>
                                     }
                                     <span class="stamp-handle turn" data-stamp="@a.Id" data-turn="true" data-corners="@sh.Corners" data-degrees="@Frac(sh.Degrees)"
-                                          role="slider" tabindex="0" aria-describedby="handle-help" aria-label="Turn the stamp" aria-valuemin="0" aria-valuemax="359"
-                                          aria-valuenow="@sh.Clockwise" aria-valuetext="@($"{sh.Clockwise} degrees")" title="Drag to turn the stamp, or click it and then its new place"
+                                          role="slider" tabindex="0" aria-describedby="handle-help" aria-label="@T("Turn the stamp")" aria-valuemin="0" aria-valuemax="359"
+                                          aria-valuenow="@sh.Clockwise" aria-valuetext="@T("{0} degrees", sh.Clockwise)" title="@T("Drag to turn the stamp, or click it and then its new place")"
                                           style="left:@Pct(sh.Turn.X / pv.Width);top:@Pct(sh.Turn.Y / pv.Height)"></span>
                                 }
                             }
@@ -682,12 +682,12 @@
                             // The editor is 240 x 150 CSS pixels: kept inside the page at any zoom.
                             double ew = 256 / (_zoom * CssPerPoint), eh = 160 / (_zoom * CssPerPoint);
                             <div class="annot-editor" style="left:@Pct(Math.Max(0, Math.Min(er.X, pv.Width - ew)) / pv.Width);top:@Pct(Math.Max(0, Math.Min(er.Y + er.Height, pv.Height - eh)) / pv.Height)"
-                                 role="dialog" aria-label="@(editing.Kind == ViewerAnnotationKind.Note ? "Note text" : "Text box text")">
-                                <textarea id="annot-editor-text" rows="4" maxlength="@ViewerAnnotationStore.MaxContentsLength" placeholder="@(editing.Kind == ViewerAnnotationKind.Note ? "Write a comment" : "Type the text")"
+                                 role="dialog" aria-label="@(editing.Kind == ViewerAnnotationKind.Note ? T("Note text") : T("Text box text"))">
+                                <textarea id="annot-editor-text" rows="4" maxlength="@ViewerAnnotationStore.MaxContentsLength" placeholder="@(editing.Kind == ViewerAnnotationKind.Note ? T("Write a comment") : T("Type the text"))"
                                           @bind="_editText" @bind:event="oninput"></textarea>
                                 <div class="annot-editor-actions">
-                                    <button type="button" class="button" @onclick="CancelEditing">Cancel</button>
-                                    <button type="button" class="button primary" @onclick="CommitEditing">Done</button>
+                                    <button type="button" class="button" @onclick="CancelEditing">@T("Cancel")</button>
+                                    <button type="button" class="button primary" @onclick="CommitEditing">@T("Done")</button>
                                 </div>
                             </div>
                         }
@@ -697,13 +697,13 @@
                             {
                                 var r = ShownBounds(pv.Number, t.Bounds);
                                 bool over = IsOverlapped(pv.Number, r);
-                                <span class="para-hit@(over ? " overlapped" : "")" data-para="@t.Id" role="button" tabindex="0" aria-label="@($"Edit paragraph: {(t.Text.Length > 200 ? t.Text[..200] + "…" : t.Text)}")"
-                                      title="@(over ? "The edited paragraph now reaches over this paragraph: move one of them" : "Double-click, or press Enter, to edit this paragraph")"
+                                <span class="para-hit@(over ? " overlapped" : "")" data-para="@t.Id" role="button" tabindex="0" aria-label="@T("Edit paragraph: {0}", t.Text.Length > 200 ? t.Text[..200] + "…" : t.Text)"
+                                      title="@(over ? T("The edited paragraph now reaches over this paragraph: move one of them") : T("Double-click, or press Enter, to edit this paragraph"))"
                                       style="left:@Pct(r.X / pv.Width);top:@Pct(r.Y / pv.Height);width:@Pct(Math.Max(r.Width, 4) / pv.Width);height:@Pct(Math.Max(r.Height, 4) / pv.Height)"></span>
                             }
                             @foreach (var r in OverlappedImages(pv.Number))
                             {
-                                <span class="para-hit overlapped image" aria-hidden="true" title="The edited paragraph now reaches over this image"
+                                <span class="para-hit overlapped image" aria-hidden="true" title="@T("The edited paragraph now reaches over this image")"
                                       style="left:@Pct(r.X / pv.Width);top:@Pct(r.Y / pv.Height);width:@Pct(r.Width / pv.Width);height:@Pct(r.Height / pv.Height)"></span>
                             }
                             @if (_textEdit is { } te && te.PageNumber == pv.Number)
@@ -825,13 +825,13 @@
     {
         <div class="dialog-backdrop" @onclick="CancelPendingLink"></div>
         <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="link-title" aria-describedby="link-site">
-            <header><h2 id="link-title">@(_linkUri.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? "Write an email?" : "Open this link in your browser?")</h2></header>
-            <p id="link-site">@(_linkUri.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? "To" : "Site"): <strong>@_linkHost</strong></p>
+            <header><h2 id="link-title">@(_linkUri.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? T("Write an email?") : T("Open this link in your browser?"))</h2></header>
+            <p id="link-site">@(_linkUri.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? T("To") : T("Site")): <strong>@_linkHost</strong></p>
             <p class="link-url">@_linkUri</p>
-            <p class="muted">The link comes from the document. Open it only if you trust where it goes.</p>
+            <p class="muted">@T("The link comes from the document. Open it only if you trust where it goes.")</p>
             <div class="dialog-actions">
-                <button type="button" class="button" id="link-cancel" @onclick="CancelPendingLink">Cancel</button>
-                <button type="button" class="button primary" @onclick="OpenPendingLink">Open link</button>
+                <button type="button" class="button" id="link-cancel" @onclick="CancelPendingLink">@T("Cancel")</button>
+                <button type="button" class="button primary" @onclick="OpenPendingLink">@T("Open link")</button>
             </div>
         </div>
     }
@@ -841,27 +841,27 @@
         <div class="dialog-backdrop" @onclick="CloseCustomStampDialogAsync"></div>
         <div class="dialog stamp-dialog" role="dialog" aria-modal="true" aria-labelledby="stamp-title">
             <header>
-                <h2 id="stamp-title">Custom stamp</h2>
-                <button type="button" class="icon-button" aria-label="Close" @onclick="CloseCustomStampDialogAsync"><Icon Name="close" /></button>
+                <h2 id="stamp-title">@T("Custom stamp")</h2>
+                <button type="button" class="icon-button" aria-label="@T("Close")" @onclick="CloseCustomStampDialogAsync"><Icon Name="close" /></button>
             </header>
-            <p class="muted">Make a stamp from a PNG or JPEG picture, or from a page of a PDF. The file is read in this browser; nothing is uploaded.</p>
-            <p><button type="button" class="button" id="stamp-pick" disabled="@_stampBusy" @onclick="PickStampFile">Choose a picture or PDF…</button></p>
+            <p class="muted">@T("Make a stamp from a PNG or JPEG picture, or from a page of a PDF. The file is read in this browser; nothing is uploaded.")</p>
+            <p><button type="button" class="button" id="stamp-pick" disabled="@_stampBusy" @onclick="PickStampFile">@T("Choose a picture or PDF…")</button></p>
             @if (_pickedKind != null && _pickedPdf != null)
             {
                 <p><strong>@_pickedName</strong></p>
                 @if (_pickedKind == PdfViewer.Web.Engine.Annotations.ViewerCustomStampKind.Page && _pickedPdf.PageCount > 1)
                 {
-                    <div class="stamp-page" role="group" aria-label="Page of the PDF">
-                        <button type="button" class="icon-button" aria-label="Previous page" disabled="@(_pickedPage <= 1)" @onclick="() => StepPickedPage(-1)"><Icon Name="left" /></button>
-                        <label>Page <input type="number" min="1" max="@_pickedPdf.PageCount" value="@_pickedPage" @onchange="OnPickedPageInput" /></label>
-                        <span>of @_pickedPdf.PageCount</span>
-                        <button type="button" class="icon-button" aria-label="Next page" disabled="@(_pickedPage >= _pickedPdf.PageCount)" @onclick="() => StepPickedPage(1)"><Icon Name="right" /></button>
+                    <div class="stamp-page" role="group" aria-label="@T("Page of the PDF")">
+                        <button type="button" class="icon-button" aria-label="@T("Previous page")" disabled="@(_pickedPage <= 1)" @onclick="() => StepPickedPage(-1)"><Icon Name="left" /></button>
+                        <label>@T("Page") <input type="number" min="1" max="@_pickedPdf.PageCount" value="@_pickedPage" @onchange="OnPickedPageInput" /></label>
+                        <span>@T("of {0}", _pickedPdf.PageCount)</span>
+                        <button type="button" class="icon-button" aria-label="@T("Next page")" disabled="@(_pickedPage >= _pickedPdf.PageCount)" @onclick="() => StepPickedPage(1)"><Icon Name="right" /></button>
                     </div>
                 }
-                <canvas id="stamp-preview" class="stamp-preview" role="img" aria-label="Preview of the stamp"></canvas>
+                <canvas id="stamp-preview" class="stamp-preview" role="img" aria-label="@T("Preview of the stamp")"></canvas>
                 @if (CanKeepStamps && _stampLibrary)
                 {
-                    <label class="check"><input type="checkbox" @bind="_saveStamp" /> Keep it in this browser's stamp library</label>
+                    <label class="check"><input type="checkbox" @bind="_saveStamp" /> @T("Keep it in this browser's stamp library")</label>
                 }
             }
             @if (_stampProblem != null)
@@ -870,7 +870,7 @@
             }
             @if (_savedStamps.Count > 0)
             {
-                <h3>Saved in this browser</h3>
+                <h3>@T("Saved in this browser")</h3>
                 <ul class="saved-stamps">
                     @foreach (var saved in _savedStamps)
                     {
@@ -878,14 +878,14 @@
                         <li>
                             <button type="button" class="link-button" @onclick="() => UseSavedStampAsync(s.Id)">@s.Name</button>
                             <span class="muted">@(s.Kind == "Page" ? "PDF page" : "Picture"), @(Math.Max(1, s.Size / 1024)) KB</span>
-                            <button type="button" class="icon-button" aria-label="@($"Delete the saved stamp {s.Name}")" title="Delete" @onclick="() => DeleteSavedStampAsync(s)"><Icon Name="trash" /></button>
+                            <button type="button" class="icon-button" aria-label="@($"Delete the saved stamp {s.Name}")" title="@T("Delete")" @onclick="() => DeleteSavedStampAsync(s)"><Icon Name="trash" /></button>
                         </li>
                     }
                 </ul>
             }
             <div class="dialog-actions">
-                <button type="button" class="button" @onclick="CloseCustomStampDialogAsync">Cancel</button>
-                <button type="button" class="button primary" disabled="@(_pickedKind == null || _stampBusy)" @onclick="UsePickedStampAsync">Place stamp</button>
+                <button type="button" class="button" @onclick="CloseCustomStampDialogAsync">@T("Cancel")</button>
+                <button type="button" class="button primary" disabled="@(_pickedKind == null || _stampBusy)" @onclick="UsePickedStampAsync">@T("Place stamp")</button>
             </div>
         </div>
     }
@@ -895,11 +895,11 @@
     {
         <div class="dialog-backdrop"></div>
         <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="password-title">
-            <header><h2 id="password-title">Password required</h2></header>
+            <header><h2 id="password-title">@T("Password required")</h2></header>
             <p>@_passwordPrompt</p>
-            <label class="field">Password <input id="password-input" type="password" autocomplete="off" enterkeyhint="go" @bind="_password" @bind:event="oninput" @onkeydown="OnPasswordKey" /></label>
+            <label class="field">@T("Password") <input id="password-input" type="password" autocomplete="off" enterkeyhint="go" @bind="_password" @bind:event="oninput" @onkeydown="OnPasswordKey" /></label>
             <div class="dialog-actions">
-                <button type="button" class="button" @onclick="CancelPassword">Cancel</button>
+                <button type="button" class="button" @onclick="CancelPassword">@T("Cancel")</button>
                 <button type="button" class="button primary" @onclick="SubmitPasswordAsync">Open</button>
             </div>
         </div>

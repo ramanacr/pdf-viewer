@@ -72,7 +72,7 @@ public sealed partial class Viewer
                 _tool = Tool.Stamp;
                 CanvasInterop.SetTool(ToolNames[(int)Tool.Stamp]);
             }
-            _status = "Click where the stamp goes.";
+            _status = T("Click where the stamp goes.");
         }
         StateHasChanged();
     }
@@ -83,7 +83,7 @@ public sealed partial class Viewer
         _customStamp = stamp;
         _customStampName = name;
         if (_tool != Tool.CustomStamp) SetTool(Tool.CustomStamp);
-        _status = $"Click where the stamp \"{name}\" goes, or drag its box.";
+        _status = T("Click where the stamp \"{0}\" goes, or drag its box.", name);
     }
 
     // ---------------------------------------------------------------- the library
@@ -138,11 +138,11 @@ public sealed partial class Viewer
         try
         {
             // The bytes come back through OnStampLibraryBytes.
-            if (!await CanvasInterop.StampLibraryLoad(id)) _status = "That stamp is no longer in this browser's library.";
+            if (!await CanvasInterop.StampLibraryLoad(id)) _status = T("That stamp is no longer in this browser's library.");
         }
         catch (JSException)
         {
-            _status = "This browser's stamp library cannot be read.";
+            _status = T("This browser's stamp library cannot be read.");
         }
         await RefreshSavedStampsAsync();
     }
@@ -160,7 +160,7 @@ public sealed partial class Viewer
         }
         catch (ViewerAnnotationException ex)
         {
-            _status = ex.Message;
+            _status = T(ex.Message);
         }
         StateHasChanged();
     }
@@ -169,15 +169,15 @@ public sealed partial class Viewer
     {
         try
         {
-            if (!await CanvasInterop.StampLibraryDelete(stamp.Id)) _stampProblem = "This browser did not let the viewer delete the stamp.";
+            if (!await CanvasInterop.StampLibraryDelete(stamp.Id)) _stampProblem = T("This browser did not let the viewer delete the stamp.");
         }
         catch (JSException)
         {
-            _stampProblem = "This browser did not let the viewer delete the stamp.";
+            _stampProblem = T("This browser did not let the viewer delete the stamp.");
         }
         await RefreshSavedStampsAsync();
         // Stamps already placed stay in their documents.
-        if (_customStamp?.Hash == stamp.Id && _tool == Tool.CustomStamp) _status = $"\"{stamp.Name}\" is no longer saved; it can still be placed until you choose another stamp.";
+        if (_customStamp?.Hash == stamp.Id && _tool == Tool.CustomStamp) _status = T("\"{0}\" is no longer saved; it can still be placed until you choose another stamp.", stamp.Name);
     }
 
     // ---------------------------------------------------------------- the dialog
@@ -216,7 +216,7 @@ public sealed partial class Viewer
     [JSInvokable]
     public void OnStampFileRejected(string message)
     {
-        _stampProblem = message;
+        _stampProblem = T(message);
         StateHasChanged();
     }
 
@@ -269,11 +269,11 @@ public sealed partial class Viewer
     }
 
     /// <summary>What the reader is told when a stamp cannot be made: the reason, never the file's content.</summary>
-    private static string Problem(Exception ex) => ex switch
+    private string Problem(Exception ex) => ex switch
     {
         ViewerAnnotationException a => a.Message,
-        OutOfMemoryException => "This file is too large to make a stamp in this browser. Choose a smaller one.",
-        _ => $"The stamp could not be made ({ex.GetType().Name}).",
+        OutOfMemoryException => T("This file is too large to make a stamp in this browser. Choose a smaller one."),
+        _ => T("The stamp could not be made ({0}).", ex.GetType().Name),
     };
 
     private void StepPickedPage(int delta) => SetPickedPage(_pickedPage + delta);
@@ -330,13 +330,13 @@ public sealed partial class Viewer
                 }
                 catch (JSException)
                 {
-                    notKept = "This browser does not let the viewer keep stamps.";
+                    notKept = T("This browser does not let the viewer keep stamps.");
                 }
                 await RefreshSavedStampsAsync();
             }
             await CloseCustomStampDialogAsync();
             UseCustomStamp(stamp, name);
-            if (!string.IsNullOrEmpty(notKept)) _status = $"{notKept} The stamp can still be placed now.";
+            if (!string.IsNullOrEmpty(notKept)) _status = notKept + " " + T("The stamp can still be placed now.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

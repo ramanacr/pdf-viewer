@@ -57,14 +57,14 @@ const sinkListeners = {
 const pageListeners = { pointerdown: e => onPointerDown(e), pointermove: e => onPointerMove(e), pointerup: e => onPointerUp(e), pointercancel: e => onPointerUp(e) };
 
 /** Starts the script: the hidden field and the pointer handlers of the pages (taken only while Edit Text is on). */
-export function initTextEdit(dotnet, scrollerId) {
+export function initTextEdit(dotnet, scrollerId, label) {
     disposeTextEdit();   // a viewer mounted again: its new pages element
     app = dotnet;
     scroller = document.getElementById(scrollerId);
     if (!scroller) return;
     sink = document.createElement('textarea');
     sink.className = 'text-sink';
-    sink.setAttribute('aria-label', 'Paragraph text');
+    sink.setAttribute('aria-label', label);
     sink.setAttribute('autocomplete', 'off');
     sink.setAttribute('autocapitalize', 'off');
     sink.setAttribute('spellcheck', 'false');
