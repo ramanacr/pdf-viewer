@@ -274,20 +274,20 @@ jobs:
       with:
         path: publish/pages
 
-  # The same browser tests in Firefox and in WebKit, Safari's engine (on macOS, where Playwright's
-  # build is closest to Safari), with pages drawn on the main thread and in the worker.
+  # The same browser tests in Firefox and in WebKit, Safari's engine, with pages drawn on the main
+  # thread and in the worker. WebKit runs on Linux: macOS runners are scarce, and the deploy waits here.
   browsers:
     needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { browser: firefox, os: ubuntu-latest, worker: false }
-          - { browser: firefox, os: ubuntu-latest, worker: true }
-          - { browser: webkit, os: macos-latest, worker: false }
-          - { browser: webkit, os: macos-latest, worker: true }
+          - { browser: firefox, worker: false }
+          - { browser: firefox, worker: true }
+          - { browser: webkit, worker: false }
+          - { browser: webkit, worker: true }
     name: ${{ matrix.browser }}${{ matrix.worker && ' (worker)' || '' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
     - name: Checkout Repository
