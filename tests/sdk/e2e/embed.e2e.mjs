@@ -179,7 +179,13 @@ function serveRanges(req, res, data, log = servedRanges) {
 async function withPage(fn) {
     const page = await browser.newPage();
     const errors = [];
-    page.on('pageerror', e => errors.push(String(e)));
+    page.on('pageerror', e => {
+        // Not an error of the viewer: Blazor's start-up reads window.frameElement, which is null for a
+        // host page on another origin, and WebKit also writes this line to the console, which Playwright
+        // reports as a page error.
+        if (browserName === 'webkit' && /Blocked a frame with origin "http:.*127\.0\.0\.1:\d+" from accessing a frame with origin "http:\/\/localhost:\d+"\./.test(String(e))) return;
+        errors.push(String(e));
+    });
     try {
         await page.goto(hostOrigin + '/');
         await page.waitForFunction(() => !!window.PdfViewer && !!window.PdfViewer.View && typeof window.samplePdf === 'function');

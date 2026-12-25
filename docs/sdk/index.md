@@ -1126,8 +1126,9 @@ A PDF can forbid copying its text. In such a document:
 ## Browser support
 
 Browsers with WebAssembly SIMD and exception handling: current Chrome, Edge, Firefox and
-Safari. Tested on Chromium (Chrome headless and the Chromium of the Claude desktop app).
-Firefox and Safari are not tested yet.
+Safari. Every change to the viewer is tested in Chromium, Firefox and WebKit (Safari's engine),
+all three on Linux. Firefox and WebKit are tested with pages drawn on the main thread and in a
+worker. Safari itself, on a Mac, an iPhone or an iPad, is not tested yet.
 
 ## Limits
 
