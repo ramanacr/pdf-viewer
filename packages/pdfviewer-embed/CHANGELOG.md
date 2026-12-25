@@ -9,7 +9,7 @@ engine and the types) is what your page installs. The **viewer** is the web app 
 `baseUrl`. A fix in the viewer reaches every SDK version once the viewer is deployed. Entries say
 which side they are on.
 
-## Unreleased
+## 0.8.1 (2026-12-25)
 
 ### Added
 - `PAGE_CONTENT_MISSING` event (`pageNumber`, `imagesNotDrawn`, `textNotDrawn`): a page was drawn

@@ -20,7 +20,7 @@
 // each page as it is drawn; the worker names bytes, never a URL, and this module fetches them from
 // the URL given to open.
 
-const VERSION = '0.8.0';
+const VERSION = '0.8.1';
 const MAX_FILE_BYTES = 512 * 1024 * 1024;
 const START_TIMEOUT_MS = 60000;
 const CALL_TIMEOUT_MS = { docOpen: 60000, docOpenRanged: 60000, docRender: 60000, docText: 60000, docTextItems: 60000, docSearch: 60000, docClose: 10000 };
