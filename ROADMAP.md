@@ -44,6 +44,10 @@ to build one.
 
 ## Done recently
 
+- **Web embed SDK 0.8.1** (December 2026): [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)
+  tells your page when a page is drawn without some of its images or text, and how far a file came
+  when it does not open; the web viewer draws very large images, and Enter works in its find box and
+  password dialog when it is embedded ([changelog](packages/pdfviewer-embed/CHANGELOG.md)).
 - **Web embed SDK 0.8.0** (December 2026): [`pdfviewer-embed`](https://www.npmjs.com/package/pdfviewer-embed)
   adds undo and redo, print and download, theme, night pages and side panel from your page,
   passwords given by your page, text editing and a choice of annotation tools in the config; the
