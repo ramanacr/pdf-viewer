@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 
 // Loaded as a module from its text, as font-base.test.mjs does.
 const moduleText = readFileSync(new URL('../../src/PdfViewer.Web/wwwroot/js/pointer-gesture.js', import.meta.url), 'utf8');
-const { FingerTracker, TapSlop, TouchTarget, endPointNear, isDoubleClick, isDrag, isTap, ownsEvent, polyTap, pressDecision, takesTouch, tapSuppressed, withPointMoved } =
+const { FingerTracker, TapSlop, TouchTarget, arrowStep, endPointNear, isDoubleClick, isDrag, isTap, ownsEvent, polyTap, pressDecision, snapTurn, stampScaled, stampTurned, takesTouch, tapSuppressed, withPointMoved } =
     await import('data:text/javascript,' + encodeURIComponent(moduleText));
 
 test('only the Select tool leaves a finger to the browser', () => {
@@ -151,4 +151,36 @@ test('a press that moved more than 3 px on either axis is a drag', () => {
     assert.equal(isDrag(3.5, 0), true);
     assert.equal(isDrag(0, -4), true);
     assert.equal(isDrag(5, 5, 10), false);
+});
+
+const near = (actual, expected) => {
+    assert.equal(actual.length, expected.length);
+    actual.forEach((v, i) => assert.ok(Math.abs(v - expected[i]) < 1e-6, `${actual} is not ${expected}`));
+};
+
+test('a stamp\'s corner scales it as a whole; the opposite corner stays, and so does the page around it', () => {
+    const corners = [100, 100, 200, 100, 200, 140, 100, 140];
+    const twice = stampScaled(corners, 2, 300, 180, 1000, 1000);
+    assert.equal(twice.factor, 2);
+    near(twice.corners, [100, 100, 300, 100, 300, 180, 100, 180]);
+    // From the first corner, the third one stays.
+    near(stampScaled(corners, 0, 0, 60, 1000, 1000).corners, [0, 60, 200, 60, 200, 140, 0, 140]);
+    // No larger than the page has room for, no smaller than its shorter side allows, never turned inside out.
+    assert.equal(stampScaled(corners, 2, 5000, 5000, 400, 1000).factor, 3);
+    assert.equal(stampScaled(corners, 2, -500, -500, 1000, 1000).factor, 0.2);
+    // One that reaches past the edge already may stay as it is.
+    assert.equal(stampScaled(corners, 2, 200, 140, 150, 1000).factor, 1);
+    assert.equal(stampScaled(corners, 2, NaN, 0, 1000, 1000).factor, 1);
+    assert.equal(stampScaled([5, 5, 5, 5, 5, 5, 5, 5], 0, 9, 9, 100, 100).factor, 1);
+});
+
+test('a stamp turns clockwise on the screen about its centre, and finds multiples of 15 degrees', () => {
+    near(stampTurned([100, 100, 200, 100, 200, 140, 100, 140], 90), [170, 70, 170, 170, 130, 170, 130, 70]);
+    for (const [d, to] of [[13, 15], [10, 10], [19.5, 19.5], [47, 45], [86.5, 90], [358, 0], [-2, 0], [-30, 330], [403, 45], [NaN, 0]]) assert.equal(snapTurn(d), to, String(d));
+});
+
+test('the arrow keys move a handle by 1, with Shift by 10; other keys do not', () => {
+    assert.deepEqual(arrowStep('ArrowLeft', false), [-1, 0]);
+    assert.deepEqual(arrowStep('ArrowDown', true), [0, 10]);
+    for (const k of ['Enter', 'a', 'toString']) assert.equal(arrowStep(k, false), null, k);
 });

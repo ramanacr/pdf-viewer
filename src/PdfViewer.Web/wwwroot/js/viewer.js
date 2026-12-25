@@ -5,7 +5,7 @@
 // pdfviewer-embed.js), it also carries the messages between the host page and the viewer.
 
 import { fontBaseOf, fontFilePath } from './font-base.js?v=10';
-import { FingerTracker, isDoubleClick, isDrag, isTap, ownsEvent, polyTap as polyTapAction, pressDecision, takesTouch, tapSuppressed, withPointMoved } from './pointer-gesture.js?v=12';
+import { FingerTracker, arrowStep, isDoubleClick, isDrag, isTap, ownsEvent, polyTap as polyTapAction, pressDecision, snapTurn, stampScaled, stampTurned, takesTouch, tapSuppressed, withPointMoved } from './pointer-gesture.js?v=13';
 
 let app = null;            // DotNetObjectReference of the viewer component
 let scroller = null;       // the element that scrolls the pages
@@ -505,6 +505,8 @@ let drawing = null;        // { page, el, points, preview } while a shape or a s
 let moving = null;         // { id, el, x, y, dx, dy } while an annotation is dragged
 let anchorMoving = null;   // { id, el, page, x, y, dx, dy } while a callout's anchor handle is dragged
 let vertexMoving = null;   // { id, index, el, page, points, moved, x, y, dx, dy, preview } while a vertex handle is dragged
+let stampMoving = null;    // { id, corner, el, page, … } while a stamp's corner or its turn handle is dragged
+let nudge = null;          // { el, dx, dy, timer } while the arrow keys move an annotation or a handle
 let calloutAnchor = null;  // { el, page, x, y, mark } the spot the callout tool took, until its box is placed
 let fingerTap = null;      // { kind, id, el, x, y } a finger's press that acts when it is lifted as a tap
 const fingers = new FingerTracker();
@@ -696,6 +698,7 @@ function dropAction() {
     linkPress = null;
     if (anchorMoving) { anchorMoving.el.style.transform = ''; anchorMoving = null; }
     endVertexMove();
+    endStampMove();
     if (moving) { moving.el.style.transform = ''; moving = null; }
     if (drawing && !polyTools.has(tool)) cancelDrawing();
     if (dragging) {
@@ -752,6 +755,168 @@ function endVertexMove() {
     m.el.style.left = `${m.points[2 * m.index] * 100}%`;
     m.el.style.top = `${m.points[2 * m.index + 1] * 100}%`;
     return m;
+}
+
+/** Starts dragging a corner of the selected stamp (resizes it) or the handle that turns it; an outline follows. */
+function startStampMove(handle, e) {
+    const page = handle.closest('.page');
+    const r = page.getBoundingClientRect();
+    const corners = handle.dataset.corners.split(',').map((v, i) => Number(v) * (i % 2 === 0 ? r.width : r.height));
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'draw-preview');
+    svg.setAttribute('viewBox', '0 0 1 1');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    const preview = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    svg.appendChild(preview);
+    stampMoving = {
+        id: handle.dataset.stamp, corner: handle.dataset.turn ? -1 : Number(handle.dataset.corner), el: handle, page, corners,
+        degrees: Number(handle.dataset.degrees), left: handle.style.left, top: handle.style.top,
+        x: e.clientX, y: e.clientY, dx: 0, dy: 0, factor: 1, turned: 0, preview,
+    };
+}
+
+function moveStamp(e) {
+    const m = stampMoving;
+    const r = m.page.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return;
+    m.dx = e.clientX - m.x;
+    m.dy = e.clientY - m.y;
+    if (m.corner >= 0) {
+        const s = stampScaled(m.corners, m.corner, m.corners[2 * m.corner] + m.dx, m.corners[2 * m.corner + 1] + m.dy, r.width, r.height);
+        m.factor = s.factor;
+        showStamp(m, s.corners, r, s.corners[2 * m.corner], s.corners[2 * m.corner + 1]);
+        return;
+    }
+    const cx = (m.corners[0] + m.corners[4]) / 2, cy = (m.corners[1] + m.corners[5]) / 2;
+    const from = Math.atan2(m.y - r.top - cy, m.x - r.left - cx), to = Math.atan2(e.clientY - r.top - cy, e.clientX - r.left - cx);
+    // The page's own degrees go counter-clockwise, the screen's clockwise.
+    m.turned = m.degrees - snapTurn(m.degrees - (to - from) * 180 / Math.PI);
+    showStamp(m, stampTurned(m.corners, m.turned), r, e.clientX - r.left, e.clientY - r.top);
+}
+
+function showStamp(m, corners, r, x, y) {
+    m.el.style.left = `${x / r.width * 100}%`;
+    m.el.style.top = `${y / r.height * 100}%`;
+    let s = '';
+    for (let i = 0; i < 8; i += 2) s += `${corners[i] / r.width},${corners[i + 1] / r.height} `;
+    m.preview.setAttribute('points', s);
+    if (!m.preview.ownerSVGElement.isConnected) m.page.appendChild(m.preview.ownerSVGElement);
+}
+
+function endStampMove() {
+    const m = stampMoving;
+    if (!m) return null;
+    stampMoving = null;
+    m.preview.ownerSVGElement?.remove();
+    m.el.style.left = m.left;
+    m.el.style.top = m.top;
+    return m;
+}
+
+function commitStamp(m) {
+    if (m.corner >= 0) app.invokeMethodAsync('OnStampResize', m.id, m.corner, m.factor);
+    else app.invokeMethodAsync('OnStampTurn', m.id, m.degrees - m.turned);
+}
+
+const NUDGE_DONE_MS = 600;   // the arrow keys' steps are written together once they rest this long
+const HANDLES = '.vertex-handle[data-vertex], .callout-anchor[data-anchor], .stamp-handle[data-stamp]';
+
+/**
+ * An arrow key on the selected annotation or on one of its handles: it moves as if dragged, a CSS
+ * pixel (a degree) a press, ten with Shift. The presses of one go are one change, one undo step.
+ */
+function nudgeBy(el, [dx, dy]) {
+    if (nudge && nudge.el !== el) endNudge(true);
+    if (!nudge) {
+        if (owner) return;   // a pointer drags something now
+        const at = { clientX: 0, clientY: 0 };
+        if (el.dataset.vertex) startVertexMove(el, at);
+        else if (el.dataset.stamp) startStampMove(el, at);
+        else if (el.dataset.anchor) anchorMoving = { id: el.dataset.anchor, el, page: el.closest('.page'), x: 0, y: 0, dx: 0, dy: 0 };
+        else moving = { id: el.dataset.annot, el, x: 0, y: 0, dx: 0, dy: 0, page: el.closest('.page') };
+        nudge = { el, dx: 0, dy: 0, timer: 0 };
+    }
+    nudge.dx += dx;
+    nudge.dy += dy;
+    if (vertexMoving) moveVertex({ clientX: nudge.dx, clientY: nudge.dy });
+    else if (stampMoving) {
+        const m = stampMoving, r = m.page.getBoundingClientRect();
+        if (m.corner < 0) {
+            // Right and down turn clockwise.
+            m.turned = nudge.dx + nudge.dy;
+            showStamp(m, stampTurned(m.corners, m.turned), r, parseFloat(m.left) / 100 * r.width, parseFloat(m.top) / 100 * r.height);
+        } else {
+            // Right and up make it larger, whichever corner it is.
+            const c = m.corner, o = (c + 2) % 4;
+            const vx = m.corners[2 * c] - m.corners[2 * o], vy = m.corners[2 * c + 1] - m.corners[2 * o + 1];
+            const by = (nudge.dx - nudge.dy) / Math.max(1e-6, Math.hypot(vx, vy));
+            const s = stampScaled(m.corners, c, m.corners[2 * c] + vx * by, m.corners[2 * c + 1] + vy * by, r.width, r.height);
+            m.factor = s.factor;
+            showStamp(m, s.corners, r, s.corners[2 * c], s.corners[2 * c + 1]);
+        }
+    } else if (anchorMoving) {
+        anchorMoving.dx = nudge.dx;
+        anchorMoving.dy = nudge.dy;
+        anchorMoving.el.style.transform = `translate(${nudge.dx}px, ${nudge.dy}px)`;
+    } else moveAnnotation(nudge.dx, nudge.dy);
+    clearTimeout(nudge.timer);
+    nudge.timer = setTimeout(() => endNudge(true), NUDGE_DONE_MS);
+}
+
+/** Ends the arrow keys' move: written (keep), or put back. True when there was one. */
+function endNudge(keep) {
+    const n = nudge;
+    if (!n) return false;
+    nudge = null;
+    clearTimeout(n.timer);
+    if (!keep || (n.dx === 0 && n.dy === 0)) {
+        dropAction();
+        return true;
+    }
+    if (vertexMoving) commitVertex(endVertexMove());
+    else if (stampMoving) commitStamp(endStampMove());
+    else if (anchorMoving) {
+        const m = anchorMoving, r = m.page.getBoundingClientRect();
+        anchorMoving = null;
+        m.el.style.transform = '';
+        app.invokeMethodAsync('OnCalloutAnchorDrag', m.id, parseFloat(m.el.style.left) / 100 + m.dx / r.width, parseFloat(m.el.style.top) / 100 + m.dy / r.height);
+    } else if (moving) {
+        const m = moving, r = m.page.getBoundingClientRect();
+        moving = null;
+        m.el.style.transform = '';
+        app.invokeMethodAsync('OnAnnotationDrag', m.id, m.dx / r.width, m.dy / r.height);
+    }
+    return true;
+}
+
+function commitVertex(m) {
+    app.invokeMethodAsync('OnVertexDrag', m.id, m.index, m.moved[2 * m.index], m.moved[2 * m.index + 1]);
+}
+
+/** Keys on an annotation or a handle that has the focus (tabindex, Viewer.razor). True when the key was used. */
+function onAnnotationKey(e) {
+    const el = tool === 'select' ? e.target.closest?.(`.annot-hit[data-annot], ${HANDLES}`) : null;
+    if (!el) return false;
+    const step = e.ctrlKey || e.metaKey || e.altKey ? null : arrowStep(e.key, e.shiftKey);
+    if (step && (!el.dataset.annot || el.classList.contains('selected'))) {
+        // Without describedby the reader may not change it (Viewer.razor): the arrows then do nothing here.
+        if (el.hasAttribute('aria-describedby')) nudgeBy(el, step);
+        return true;
+    }
+    if (e.key === 'Escape') {
+        if (endNudge(false)) return true;
+        // The page's Esc unselects the annotation and its handles go: the focus stays on the annotation.
+        if (!el.dataset.annot) el.closest('.page').querySelector('.annot-hit.selected[data-annot]')?.focus({ preventScroll: true });
+        return false;
+    }
+    // Shift alone is on its way to a larger step; every other key finds the change written.
+    if (e.key !== 'Shift') endNudge(true);
+    if ((e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (el.dataset.annot) app.invokeMethodAsync('OnAnnotationPointer', el.dataset.annot);
+        return true;
+    }
+    return false;
 }
 
 function moveAnnotation(dx, dy) {
@@ -813,7 +978,9 @@ function initSelection() {
         if (!p || Math.abs(e.clientX - p.x) > 4 || Math.abs(e.clientY - p.y) > 4) return;
         app.invokeMethodAsync('OnPageClick', p.page);
     });
+    scroller.addEventListener('focusout', () => endNudge(true));
     scroller.addEventListener('pointerdown', e => {
+        endNudge(true);
         touched = e.pointerType === 'touch';
         fingerTaken = false;
         // One action at a time: a palm on the screen while a pen draws is ignored; a pen or a mouse takes over from a finger.
@@ -831,7 +998,7 @@ function initSelection() {
         // Form fields and the note editor take their own input.
         if (e.target.closest?.('.form-field, .annot-editor')) return;
         // The Select tool leaves a finger to the browser (scroll, zoom, taps), except on the handles.
-        if (touched && !takesTouch(tool) && !e.target.closest?.('.vertex-handle[data-vertex], .callout-anchor[data-anchor], .annot-hit.selected[data-annot]')) return;
+        if (touched && !takesTouch(tool) && !e.target.closest?.(`${HANDLES}, .annot-hit.selected[data-annot]`)) return;
         fingerTaken = touched;
         const own = () => { owner = { id: e.pointerId, type: e.pointerType }; };
         // A selected line's, polygon's or polyline's point: dragged to move only that point.
@@ -840,6 +1007,16 @@ function initSelection() {
             e.preventDefault();
             scroller.focus({ preventScroll: true });
             startVertexMove(vertexHit, e);
+            own();
+            scroller.setPointerCapture(e.pointerId);
+            return;
+        }
+        // A selected stamp's corner or turn handle.
+        const stampHit = e.target.closest?.('.stamp-handle[data-stamp]');
+        if (stampHit && tool === 'select') {
+            e.preventDefault();
+            scroller.focus({ preventScroll: true });
+            startStampMove(stampHit, e);
             own();
             scroller.setPointerCapture(e.pointerId);
             return;
@@ -919,6 +1096,7 @@ function initSelection() {
             if (pan && takesTouch(tool)) scroller.scrollBy(-pan[0], -pan[1]);
             return;
         }
+        if (nudge) return;   // the arrow keys move it, not a passing pointer
         if (!ownsEvent(owner, e.pointerId)) return;   // another pointer (a hovering pen or mouse, a palm) while one draws
         if (fingerTap) {
             if (fingerTap.id === e.pointerId && !isTap(fingerTap, e.clientX, e.clientY)) fingerTap = null; // a drag is not a tap
@@ -926,6 +1104,10 @@ function initSelection() {
         }
         if (vertexMoving) {
             moveVertex(e);
+            return;
+        }
+        if (stampMoving) {
+            moveStamp(e);
             return;
         }
         if (anchorMoving) {
@@ -966,6 +1148,7 @@ function initSelection() {
         const inGesture = fingers.gesture && e.pointerType === 'touch';
         fingers.up(e.pointerId);
         if (inGesture) return;   // what the first finger began was dropped when the second came down
+        if (nudge) return;
         if (!ownsEvent(owner, e.pointerId)) return;   // not the pointer that began the action
         owner = null;
         if (fingerTap) {
@@ -981,9 +1164,12 @@ function initSelection() {
         if (vertexMoving) {
             // Written on release only; a cancel (the browser took the pointer) keeps nothing.
             const m = endVertexMove();
-            if (e.type === 'pointerup' && isDrag(m.dx, m.dy)) {
-                app.invokeMethodAsync('OnVertexDrag', m.id, m.index, m.moved[2 * m.index], m.moved[2 * m.index + 1]);
-            }
+            if (e.type === 'pointerup' && isDrag(m.dx, m.dy)) commitVertex(m);
+            return;
+        }
+        if (stampMoving) {
+            const m = endStampMove();
+            if (e.type === 'pointerup' && isDrag(m.dx, m.dy)) commitStamp(m);
             return;
         }
         if (anchorMoving) {
@@ -1034,9 +1220,10 @@ function initSelection() {
     scroller.addEventListener('pointerup', end);
     scroller.addEventListener('pointercancel', end);
     scroller.addEventListener('keydown', e => {
+        if (onAnnotationKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
         // Esc while a point, a callout's anchor or an annotation is dragged: it goes back, nothing is
         // written, and the annotation stays selected (the page's Esc would unselect it).
-        if (e.key === 'Escape' && (vertexMoving || anchorMoving || moving)) { e.preventDefault(); e.stopPropagation(); dropAction(); return; }
+        if (e.key === 'Escape' && (vertexMoving || stampMoving || anchorMoving || moving)) { e.preventDefault(); e.stopPropagation(); dropAction(); return; }
         // Esc drops the callout's spot, and its box while it is dragged.
         if (e.key === 'Escape' && calloutAnchor) { e.preventDefault(); cancelDrawing(); clearCalloutAnchor(); return; }
         if (!drawing || !polyTools.has(tool)) return;

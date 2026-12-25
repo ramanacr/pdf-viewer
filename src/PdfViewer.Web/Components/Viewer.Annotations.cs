@@ -498,6 +498,8 @@ public sealed partial class Viewer
         _editingId = null;
         if (Change(s => s.Delete(a.Id))) _status = "Annotation deleted";
         _selectedId = null;
+        // The focus was on the annotation or one of its handles: keep it with the pages, not lost.
+        CanvasInterop.FocusElement("pages", select: false);
     }
 
     // ---------------------------------------------------------------- the pages (from viewer.js)
@@ -631,6 +633,58 @@ public sealed partial class Viewer
             || PageFrame(a.Page) is not (_, var width, var height)) return;
         Change(s => s.MoveVertex(id, index, new ViewerPoint(Math.Clamp(x, 0, 1) * width, Math.Clamp(y, 0, 1) * height)));
         StateHasChanged();
+    }
+
+    /// <summary>The reader dragged (or moved with the arrow keys) a corner of a stamp: resized as a whole, one undo step.</summary>
+    [JSInvokable]
+    public void OnStampResize(string id, int corner, double factor)
+    {
+        if (!CanEditAnnotations || _session?.Store.Find(id) is not { Kind: ViewerAnnotationKind.Stamp }) return;
+        Change(s => s.ResizeStamp(id, corner, factor));
+        StateHasChanged();
+    }
+
+    /// <summary>The reader turned a stamp to <paramref name="degrees"/> (counter-clockwise in the page's own coordinates): one undo step.</summary>
+    [JSInvokable]
+    public void OnStampTurn(string id, double degrees)
+    {
+        if (!CanEditAnnotations || _session?.Store.Find(id) is not { Kind: ViewerAnnotationKind.Stamp }) return;
+        Change(s => s.TurnStamp(id, degrees));
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// A stamp's handles on the shown page: its corners (points, and as fractions for viewer.js), the
+    /// place of the turn handle beyond its top edge (its bottom edge near the top of the page), its
+    /// turn, and that turn as the reader sees it, clockwise from upright.
+    /// </summary>
+    private sealed record StampHandles(IReadOnlyList<ViewerPoint> Shown, string Corners, ViewerPoint Turn, double Degrees, int Clockwise);
+
+    private StampHandles? StampHandlesOf(ViewerAnnotation a, ViewerPage page)
+    {
+        if (ViewerEditSession.StampFrame(a) is not var (_, _, degrees) || PageFrame(a.Page) is not (var g, _, _)) return null;
+        var shown = ViewerEditSession.StampCorners(a).Select(p => g.ToShown(p.X, p.Y)).Select(p => new ViewerPoint(p.X, p.Y)).ToList();
+        if (shown.Count != 4) return null;
+        double cx = shown.Average(p => p.X), cy = shown.Average(p => p.Y);
+        ViewerPoint Beyond(int i, int j)
+        {
+            double mx = (shown[i].X + shown[j].X) / 2, my = (shown[i].Y + shown[j].Y) / 2;
+            double length = Math.Max(1e-6, Math.Sqrt((mx - cx) * (mx - cx) + (my - cy) * (my - cy))), away = 28 / (_zoom * CssPerPoint);
+            return new ViewerPoint(mx + (mx - cx) / length * away, my + (my - cy) / length * away);
+        }
+        bool OnPage(ViewerPoint p) => p.X >= 0 && p.Y >= 0 && p.X <= page.Width && p.Y <= page.Height;
+        var turn = Beyond(0, 1);
+        if (!OnPage(turn)) turn = Beyond(2, 3);
+        turn = new ViewerPoint(Math.Clamp(turn.X, 0, page.Width), Math.Clamp(turn.Y, 0, page.Height));
+        int clockwise = ((int)Math.Round(g.Rotation - degrees) % 360 + 360) % 360;
+        return new StampHandles(shown, string.Join(',', shown.SelectMany(p => new[] { Frac(p.X / page.Width), Frac(p.Y / page.Height) })), turn, degrees, clockwise);
+    }
+
+    /// <summary>What a screen reader says for an annotation on the page.</summary>
+    private static string AnnotationName(ViewerAnnotation a)
+    {
+        string label = ViewerEditSession.Label(a);
+        return a.Contents.Length == 0 ? label : $"{label}: {(a.Contents.Length > 200 ? a.Contents[..200] + "…" : a.Contents)}";
     }
 
     private void Select(string id, bool user)

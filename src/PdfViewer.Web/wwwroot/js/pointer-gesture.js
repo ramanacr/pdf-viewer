@@ -150,3 +150,60 @@ export function withPointMoved(points, index, x, y) {
 export function isDrag(dx, dy, slop = 3) {
     return Math.abs(dx) > slop || Math.abs(dy) > slop;
 }
+
+/**
+ * A stamp's corners ([x0, y0, … x3, y3], CSS pixels, in order around it) with corner index dragged to
+ * (x, y): the stamp is scaled as a whole, the opposite corner stays, and it stays on a page of the
+ * given size (one that reaches past an edge already may stay as large as it is). minSide is the
+ * least length of its shorter side.
+ */
+export function stampScaled(corners, index, x, y, width, height, minSide = 8) {
+    const at = i => [corners[2 * i], corners[2 * i + 1]];
+    const [ox, oy] = at((index + 2) % 4), [cx, cy] = at(index);
+    const vx = cx - ox, vy = cy - oy;
+    const square = vx * vx + vy * vy;
+    if (!(square > 0)) return { factor: 1, corners: Array.from(corners) };
+    const side = Math.min(Math.hypot(corners[2] - corners[0], corners[3] - corners[1]), Math.hypot(corners[4] - corners[2], corners[5] - corners[3]));
+    let most = Infinity;
+    for (let i = 0; i < 4; i++) {
+        const [px, py] = at(i);
+        const dx = px - ox, dy = py - oy;
+        if (dx > 1e-6) most = Math.min(most, (width - ox) / dx); else if (dx < -1e-6) most = Math.min(most, ox / -dx);
+        if (dy > 1e-6) most = Math.min(most, (height - oy) / dy); else if (dy < -1e-6) most = Math.min(most, oy / -dy);
+    }
+    let factor = ((x - ox) * vx + (y - oy) * vy) / square;
+    if (!Number.isFinite(factor)) factor = 1;
+    factor = Math.min(Math.max(1, most), Math.max(Math.min(1, minSide / Math.max(side, 1e-6)), factor));
+    return { factor, corners: corners.map((v, i) => (i % 2 === 0 ? ox + (v - ox) * factor : oy + (v - oy) * factor)) };
+}
+
+/** A stamp's corners (CSS pixels) turned clockwise on the screen by degrees about their centre. */
+export function stampTurned(corners, degrees) {
+    const cx = (corners[0] + corners[2] + corners[4] + corners[6]) / 4, cy = (corners[1] + corners[3] + corners[5] + corners[7]) / 4;
+    const t = degrees * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+    const turned = [];
+    for (let i = 0; i < 8; i += 2) {
+        const dx = corners[i] - cx, dy = corners[i + 1] - cy;
+        turned.push(cx + dx * c - dy * s, cy + dx * s + dy * c);
+    }
+    return turned;
+}
+
+/** Degrees in [0, 360), drawn to a multiple of 15 within 4 of it (ViewerEditSession.SnapStampTurn). */
+export function snapTurn(degrees) {
+    if (!Number.isFinite(degrees)) return 0;
+    const d = ((degrees % 360) + 360) % 360, near = Math.round(d / 15) * 15;
+    return Math.abs(d - near) <= 4 ? near % 360 : d;
+}
+
+/** What an arrow key does to a handle, in CSS pixels (or degrees): [dx, dy], larger with Shift; null for another key. */
+export function arrowStep(key, shift) {
+    const n = shift ? 10 : 1;
+    switch (key) {
+        case 'ArrowLeft': return [-n, 0];
+        case 'ArrowRight': return [n, 0];
+        case 'ArrowUp': return [0, -n];
+        case 'ArrowDown': return [0, n];
+        default: return null;
+    }
+}

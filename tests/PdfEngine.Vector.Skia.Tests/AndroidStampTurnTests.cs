@@ -8,7 +8,8 @@ using Xunit;
 namespace PdfEngine.Vector.Skia.Tests;
 
 /// <summary>
-/// Turning a stamp with its rotation handle (the Android reader, PageView and MainActivity.Stamps.cs),
+/// Turning and resizing a stamp with its handles (the Android reader, PageView and MainActivity.Stamps.cs,
+/// and the web viewer, viewer.js),
 /// through the shared <see cref="ViewerEditSession.TurnStamp"/>: the turn snaps to 15 degrees within 4,
 /// the stamp keeps its own size and centre, its box becomes the turned stamp's, one undo step, the
 /// appearance is turned by its form's /Matrix when saved (new stamps and a file's), resizing keeps
@@ -186,6 +187,60 @@ public class AndroidStampTurnTests
         var p = await ReadStamp(await Copy(session));
         Assert.Equal(30, p.AppearanceRotation, 3);
         Assert.Equal(r.StampWidth, p.AppearanceSize!.Value.Width, 2);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 30)]
+    [InlineData(2, 90)]
+    [InlineData(3, 200)]
+    public async Task ResizeStamp_ScalesItAsAWhole_AndTheOppositeCornerStays(int corner, double turn)
+    {
+        var (doc, session) = await Start(Pages(1));
+        await using var _ = doc;
+        var a = session.AddStamp(1, new ViewerPoint(300, 400), PdfStamps.Standard[0]);
+        if (turn != 0) Assert.True(session.TurnStamp(a.Id, turn));
+        var before = session.Store.Find(a.Id)!;
+        var (w, h, _) = ViewerEditSession.StampFrame(before)!.Value;
+        var was = ViewerEditSession.StampCorners(before);
+
+        Assert.True(session.ResizeStamp(a.Id, corner, 1.5));
+        var after = session.Store.Find(a.Id)!;
+        var frame = ViewerEditSession.StampFrame(after)!.Value;
+        Assert.Equal(w * 1.5, frame.Width, 6);
+        Assert.Equal(h * 1.5, frame.Height, 6);
+        Assert.Equal(turn, frame.Degrees, 6);
+        var now = ViewerEditSession.StampCorners(after);
+        int opposite = (corner + 2) % 4;
+        Assert.Equal(was[opposite].X, now[opposite].X, 6);
+        Assert.Equal(was[opposite].Y, now[opposite].Y, 6);
+
+        // One undo step; the saved stamp has the new size.
+        Assert.True(session.Undo());
+        Assert.Equal(before.Box, session.Store.Find(a.Id)!.Box);
+        Assert.True(session.Redo());
+        var p = await ReadStamp(await Copy(session));
+        Assert.Equal(w * 1.5, p.AppearanceSize!.Value.Width, 2);
+        Assert.Equal(turn, p.AppearanceRotation, 3);
+    }
+
+    [Fact]
+    public async Task ResizeStamp_KeepsASmallestSize_AndRefusesWhatDoesNotFit()
+    {
+        var (doc, session) = await Start(Pages(1));
+        await using var _ = doc;
+        var a = session.AddStamp(1, new ViewerPoint(300, 400), PdfStamps.Standard[0]);
+        Assert.False(session.ResizeStamp(a.Id, 0, 1));
+        Assert.False(session.ResizeStamp(a.Id, 4, 2));
+        Assert.False(session.ResizeStamp(a.Id, 0, double.NaN));
+        Assert.Throws<ViewerAnnotationException>(() => session.ResizeStamp(a.Id, 0, 50));
+        Assert.Equal(a.Box, session.Store.Find(a.Id)!.Box);
+        Assert.True(session.ResizeStamp(a.Id, 0, -3));
+        var (w, h, _) = ViewerEditSession.StampFrame(session.Store.Find(a.Id)!)!.Value;
+        Assert.Equal(ViewerEditSession.MinStampDrag, Math.Min(w, h), 6);
+        Assert.Equal(a.Box.Width / a.Box.Height, w / h, 6);
+        var note = session.AddNote(1, new ViewerPoint(300, 300), "Note");
+        Assert.Throws<ViewerAnnotationException>(() => session.ResizeStamp(note.Id, 0, 2));
     }
 
     [Fact]

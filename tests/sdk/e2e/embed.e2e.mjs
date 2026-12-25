@@ -336,6 +336,86 @@ test('annotation manager: add, read, update, export and delete through the viewe
     });
 });
 
+test('0.9 handles: a stamp is resized and turned, and points move, with the mouse and with the keyboard', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
+    await withPage(async (page, errors) => {
+        await run(page, `
+            window.view = makeView({});
+            window.viewer = await view.previewFile({ content: { arrayBuffer: samplePdf() } }, { embedMode: 'SIZED_CONTAINER', enableAnnotationAPIs: true, defaultViewMode: 'FIT_PAGE' });
+            window.manager = await viewer.getAnnotationManager();
+            const at = (subtype, boundingBox, more) => ({ type: 'Annotation', motivation: 'commenting', bodyValue: '', target: { selector: { node: { index: 0 }, subtype, boundingBox, ...more } } });
+            const [stamp] = await manager.addAnnotations([at('stamp', [200, 400, 360, 440], { stampName: 'Approved' })]);
+            const [line] = await manager.addAnnotations([at('line', [100, 200, 300, 200], { vertices: [100, 200, 300, 200], strokeWidth: 2 })]);
+            window.ids = { stamp: stamp.id, line: line.id };
+        `);
+        const frame = page.frameLocator('#viewer iframe');
+        const read = id => run(page, `return (await manager.getAnnotations()).find(a => a.id === ids.${id}).target.selector;`);
+        const until = async (id, ok, message) => {
+            const end = Date.now() + 15_000;
+            for (;;) {
+                const s = await read(id);
+                if (ok(s)) return s;
+                if (Date.now() > end) assert.fail(`${message}: ${JSON.stringify(s)}`);
+                await new Promise(r => setTimeout(r, 100));
+            }
+        };
+        const size = s => [s.boundingBox[2] - s.boundingBox[0], s.boundingBox[3] - s.boundingBox[1]];
+        const drag = async (locator, dx, dy) => {
+            const b = await locator.boundingBox();
+            const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 });
+            await page.mouse.move(x + dx, y + dy, { steps: 3 });
+            await page.mouse.up();
+        };
+
+        // Reached and selected with the keyboard: its handles then follow it in the tab order.
+        const hit = frame.getByRole('button', { name: /^Approved|stamp/i }).and(frame.locator('.annot-hit'));
+        await hit.focus();
+        await page.keyboard.press('Enter');
+        const corner = frame.locator('.stamp-handle[data-corner="2"]');
+        await corner.waitFor();
+        await page.keyboard.press('Tab');
+        assert.equal(await frame.locator('.stamp-handle[data-corner="0"]').evaluate(e => e === document.activeElement), true, 'Tab goes on to the first handle');
+
+        await drag(corner, 40, 10);
+        const larger = await until('stamp', s => size(s)[0] > 170, 'the corner makes the stamp larger');
+        assert.ok(Math.abs(size(larger)[0] / size(larger)[1] - 4) < 0.05, 'in its own shape');
+        assert.ok(Math.abs(larger.boundingBox[0] - 200) < 0.1 && Math.abs(larger.boundingBox[3] - 440) < 0.1, 'the opposite corner stays');
+
+        // The keys of one go are one change; Escape gives them up.
+        await corner.focus();
+        await page.keyboard.press('Shift+ArrowLeft');
+        await page.keyboard.press('Shift+ArrowLeft');
+        const smaller = await until('stamp', s => size(s)[0] < size(larger)[0] - 10, 'Left makes it smaller');
+        await corner.focus();
+        await page.keyboard.press('Shift+ArrowRight');
+        await page.keyboard.press('Escape');
+        await new Promise(r => setTimeout(r, 900));
+        assert.deepEqual(await read('stamp'), smaller, 'Escape puts it back');
+
+        const turn = frame.getByRole('slider', { name: 'Turn the stamp' });
+        await turn.focus();
+        for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+ArrowRight');
+        await until('stamp', s => size(s)[1] > size(s)[0] * 3, 'nine steps of ten degrees stand it on its end');
+        await frame.locator('.stamp-handle.turn[aria-valuenow="90"]').waitFor();
+        await page.keyboard.press('Control+z');
+        await until('stamp', s => JSON.stringify(s) === JSON.stringify(smaller), 'one undo takes the whole turn back');
+
+        // The end of a line, by key and by mouse.
+        await frame.locator(`.annot-hit[data-annot="${await run(page, 'return ids.line;')}"]`).focus();
+        await page.keyboard.press('Space');
+        const point = frame.locator('.vertex-handle[data-index="1"]');
+        await point.focus();
+        await page.keyboard.press('Shift+ArrowUp');
+        const raised = await until('line', s => s.vertices[3] > 205, 'the key raises the point');
+        assert.deepEqual(raised.vertices.slice(0, 2), [100, 200], 'only that point');
+        await drag(point, 30, 0);
+        await until('line', s => s.vertices[2] > raised.vertices[2] + 10, 'and the mouse moves it');
+        assert.deepEqual(errors, []);
+    });
+});
+
 test('SAVE_API: Ctrl+S in the viewer hands the page the PDF with the changes', { skip, timeout: OPEN_TIMEOUT * 2 }, async () => {
     await withPage(async page => {
         await run(page, `
